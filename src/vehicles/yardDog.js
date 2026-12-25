@@ -1,11 +1,10 @@
 /**
- * Distribution Center Electric Yard Dogs (Terminal Tractors):
- *  - 2 Autonomous NPC Yard Dogs per DC physically hauling 53-ft trailers between the
- *    16-stall Trailer Yard (Y-05..Y-16) and Docks (D-01..D-06) as the Clerk finishes BOLs
- *  - 1 Player-Drivable Electric Yard Dog (plus you can hop into any idle apron Yard Dog with [F])
- *    featuring tight 3.1 m wheelbase shunt steering, articulated 53-ft trailer backing,
- *    1st-person Offset Spotting Cab / 3rd-person Chase views ([T]), [H]/[E] hitch & clean
- *    pull-out uncoupling, pulsing 3D Yard Target Beacons, and live Yard Move Orders paying Aero!
+ * File: src/vehicles/yardDog.js
+ * Distribution Center Electric Yard Dogs (Terminal Tractors) — Fleet Coordinator & Player Controls
+ *
+ * Delegates NPC waypoint AI & state machine to `./yardDogAI.js` and HUD/3D beacon visuals to
+ * `./yardDogHud.js`, while owning fleet attach/detach, player driving physics, articulated
+ * 53-ft trailer hitching/uncoupling, and spotting/chase cameras.
  */
 
 import * as THREE from 'three';
@@ -17,10 +16,9 @@ import {
     truck,
     forklift,
     yardDog,
-    uiState,
-    activeCylGroup
+    uiState
 } from '../state.js';
-import { wrapAngle, groundAt, facToWorld } from '../math.js';
+import { wrapAngle, groundAt } from '../math.js';
 import { positionOnCylinder } from '../world/assets.js';
 import { isBlocked3D, getSupportHeight } from '../world/collision.js';
 import {
@@ -35,223 +33,27 @@ import {
     setYardDogStatusProvider
 } from '../logistics/dcOps.js';
 import { dom, showToast } from '../ui/hud.js';
+import {
+    HITCH_OFFSET,
+    dcLocalToCyl,
+    cylToDcLocal,
+    getMoveEndpoints,
+    stepNpcYardDog
+} from './yardDogAI.js';
+import {
+    showYdHud,
+    hideYdHudAndBeacon,
+    hideYdBeaconOnly,
+    updateYdBeaconAndHud
+} from './yardDogHud.js';
 
-const YD_MAX_FWD = 13.5;   // ~30 mph brisk terminal shunt speed
+const YD_MAX_FWD = 13.5;
 const YD_MAX_REV = -6.8;
-const YD_WHEELBASE = 3.15; // ultra-tight yard tractor wheelbase
-const HITCH_OFFSET = 1.85; // 5th wheel sits 1.85 m behind tractor center
+const YD_WHEELBASE = 3.15;
 const TRAILER_AXLE_LEN = 12.6;
-const UNCOUPLE_CLEAR_DIST = 4.9; // Pull tractor cleanly ahead of trailer nose on drop (zero overlap!)
+const UNCOUPLE_CLEAR_DIST = 4.9;
 
-// Per-DC live Yard Dog fleet (keyed by dc.id)
 const dcYardFleet = new Map();
-let ydHudEl = null;
-let ydBeacon = null;
-let ydBeaconParent = null;
-
-/**
- * Convert DC local `(lx, lz)` & local heading to cylinder `(theta, z, worldHead)`.
- */
-function dcLocalToCyl(dc, lx, lz, localHead = 0) {
-    const [ws, wz] = facToWorld(dc, lx, lz);
-    return {
-        s: ws,
-        z: wz,
-        th: dc.thv + ws / CONFIG.RADIUS,
-        head: dc.head + localHead
-    };
-}
-
-/**
- * Convert cylinder `(theta, z)` back into DC local `(lx, lz)`.
- */
-function cylToDcLocal(dc, theta, z) {
-    const pS = wrapAngle(theta - dc.thv) * CONFIG.RADIUS;
-    const ds = pS - dc.s;
-    const dz = z - dc.z;
-    const cs = Math.cos(dc.head);
-    const sn = Math.sin(dc.head);
-    return {
-        lx: ds * cs + dz * sn,
-        lz: -ds * sn + dz * cs
-    };
-}
-
-/**
- * Build a clean, obstacle-free DC local waypoint route between two yard points
- * using the paved West Spine (`lx = -36`), Middle Aisle (`lz = -56`), and Dock Apron (`lz = -8`).
- */
-function buildYardWaypoints(fromLx, fromLz, toLx, toLz) {
-    const laneZFor = (lx, lz) => {
-        if (lx < -28) return lz < -32 ? -56 : -8;
-        if (lz < -50) return -56; // Row 0 (Y-01..Y-08) aisle
-        return -8;                // Row 1 (Y-09..Y-16) & Docks (D-01..D-06) apron
-    };
-
-    const pts = [];
-    const pushPt = (x, z) => {
-        const last = pts[pts.length - 1];
-        if (!last || Math.hypot(last.lx - x, last.lz - z) > 2.2) {
-            pts.push({ lx: x, lz: z });
-        }
-    };
-
-    const startLane = laneZFor(fromLx, fromLz);
-    const endLane = laneZFor(toLx, toLz);
-
-    // Pull straight out of current bay/stall into nearest lane
-    pushPt(fromLx, startLane);
-
-    // If changing between North Aisle (-56) and Dock Apron (-8), route cleanly via West Spine (lx = -36)
-    if (startLane !== endLane) {
-        pushPt(-36, startLane);
-        pushPt(-36, endLane);
-    }
-
-    // Drive along destination lane to target column, then pull into target
-    pushPt(toLx, endLane);
-    pushPt(toLx, toLz);
-    return pts;
-}
-
-/**
- * Compute DC-local pickup & dropoff coordinates for a trailer's active yard move (`AWAIT_SPOT` or `AWAIT_PULL`).
- */
-function getMoveEndpoints(dc, ops, tr) {
-    if (tr.state === 'AWAIT_SPOT') {
-        const st = ops.stalls[tr.stallIdx];
-        const dk = ops.docks[tr.dockIdx];
-        if (!st || !dk) return null;
-        const stLoc = cylToDcLocal(dc, dc.thv + st.s / CONFIG.RADIUS, st.z);
-        return {
-            kind: 'SPOT',
-            fromCode: st.code,
-            toCode: dk.code,
-            pickupLx: stLoc.lx,
-            pickupLz: stLoc.lz,
-            pickupHead: Math.PI * 0.5,  // stall trailers face +Z
-            dropLx: dk.lx,
-            dropLz: 9.2,                // docked kingpin sits at lz = +9.2 (rear doors flush at +24.0)
-            dropHead: -Math.PI * 0.5,   // docked trailer noses face -Z into yard
-            pay: 260
-        };
-    }
-
-    if (tr.state === 'AWAIT_PULL') {
-        const dk = ops.docks[tr.dockIdx];
-        // Pick an open yard stall (skipping semi dispatch slots 0..3)
-        const freeStall = ops.stalls.find(s => s.idx >= 4 && !s.trailerId) || ops.stalls[4];
-        if (!dk || !freeStall) return null;
-        const stLoc = cylToDcLocal(dc, dc.thv + freeStall.s / CONFIG.RADIUS, freeStall.z);
-        return {
-            kind: 'PULL',
-            fromCode: dk.code,
-            toCode: freeStall.code,
-            targetStallIdx: freeStall.idx,
-            pickupLx: dk.lx,
-            pickupLz: 9.2,
-            pickupHead: -Math.PI * 0.5,
-            dropLx: stLoc.lx,
-            dropLz: stLoc.lz,
-            dropHead: Math.PI * 0.5,
-            pay: 220
-        };
-    }
-
-    return null;
-}
-
-/**
- * Create pulsing 3D Yard Target Beacon (amber pickup / cyan-emerald dropoff).
- */
-function ensureYdBeacon() {
-    if (!ydBeacon) {
-        const g = new THREE.Group();
-        const ringGeo = new THREE.RingGeometry(2.6, 3.4, 24);
-        ringGeo.rotateX(-Math.PI / 2);
-        const ringMat = new THREE.MeshBasicMaterial({
-            color: 0xf59e0b,
-            transparent: true,
-            opacity: 0.85,
-            side: THREE.DoubleSide,
-            depthWrite: false
-        });
-        const ring = new THREE.Mesh(ringGeo, ringMat);
-        ring.position.y = 0.25;
-
-        const beamGeo = new THREE.CylinderGeometry(0.45, 1.2, 16, 12, 1, true);
-        beamGeo.translate(0, 8, 0);
-        const beamMat = new THREE.MeshBasicMaterial({
-            color: 0xf59e0b,
-            transparent: true,
-            opacity: 0.24,
-            side: THREE.DoubleSide,
-            depthWrite: false
-        });
-        const beam = new THREE.Mesh(beamGeo, beamMat);
-
-        const dia = new THREE.Mesh(
-            new THREE.OctahedronGeometry(1.1, 0),
-            new THREE.MeshBasicMaterial({ color: 0xf59e0b })
-        );
-        dia.position.y = 9.5;
-
-        g.add(ring, beam, dia);
-        g.userData = { ringMat, beamMat, diaMat: dia.material, dia };
-        ydBeacon = g;
-    }
-
-    const grp = activeCylGroup();
-    if (ydBeaconParent !== grp) {
-        if (ydBeacon.parent) ydBeacon.parent.remove(ydBeacon);
-        grp.add(ydBeacon);
-        ydBeaconParent = grp;
-    }
-    return ydBeacon;
-}
-
-/**
- * Create glassmorphic Player Yard Dog HUD (shown only while driving a Yard Dog).
- */
-function ensureYdHud() {
-    if (ydHudEl) return ydHudEl;
-    ydHudEl = document.createElement('div');
-    ydHudEl.id = 'yarddog-hud';
-    ydHudEl.className =
-        'fixed bottom-5 left-1/2 -translate-x-1/2 z-20 hidden w-[92vw] max-w-xl pointer-events-none';
-    ydHudEl.innerHTML = `
-        <div class="hud-panel rounded-2xl p-3 sm:p-4 border border-amber-400/40">
-            <div class="flex items-center justify-between gap-2 mb-1.5">
-                <div class="flex items-center gap-2 min-w-0">
-                    <span class="w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0 animate-pulse"></span>
-                    <span id="yd-title" class="text-xs font-bold uppercase tracking-wider text-amber-300 truncate">Yard Dog Shunt Operations</span>
-                </div>
-                <span id="yd-pay" class="mono text-xs font-bold text-emerald-300 shrink-0">+0 Aero</span>
-            </div>
-            <div class="flex items-center justify-between gap-3 bg-slate-900/75 rounded-xl px-3 py-2 mb-2">
-                <div class="min-w-0">
-                    <div id="yd-step" class="text-xs sm:text-sm font-semibold text-white truncate">Monitoring YMS dispatch...</div>
-                    <div id="yd-sub" class="text-[11px] text-slate-400 truncate">Waiting for Clerk BOL sign-off or dock assignment</div>
-                </div>
-                <div class="text-right mono shrink-0">
-                    <div id="yd-dir" class="text-sm font-bold text-sky-300">—</div>
-                    <div id="yd-hook" class="text-[10px] uppercase text-slate-300">Bobtail</div>
-                </div>
-            </div>
-            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] mono">
-                <span class="text-slate-300">SPD: <b id="yd-spd" class="text-white">0 mph</b></span>
-                <div class="text-[10px] text-slate-400">
-                    <span class="text-amber-300">[H/E]</span> Hitch / Drop &bull;
-                    <span class="text-amber-300">[T]</span> Cam &bull;
-                    <span class="text-amber-300">[G]</span> Claim Order &bull;
-                    <span class="text-amber-300">[F]</span> Exit
-                </div>
-            </div>
-        </div>
-    `;
-    document.body.appendChild(ydHudEl);
-    return ydHudEl;
-}
 
 /**
  * Attach 3 live Electric Yard Dogs (2 Autonomous NPC + 1 Player-ready) to a streamed DC.
@@ -277,7 +79,7 @@ export function attachDCYardDogs(dc, extGroup) {
         units.push({
             id: `${dc.id}-${sp.code}`,
             code: sp.code,
-            role: sp.role, // 'NPC' | 'PLAYER'
+            role: sp.role,
             homeLx: sp.homeLx,
             homeLz: sp.homeLz,
             lx: sp.homeLx,
@@ -288,8 +90,7 @@ export function attachDCYardDogs(dc, extGroup) {
             elev: bH + 0.20,
             head: startPos.head,
             mesh,
-            // NPC AI state
-            aiState: 'IDLE', // 'IDLE' | 'TO_PICKUP' | 'HITCHING' | 'TO_DROP' | 'UNHITCHING' | 'RETURN_HOME'
+            aiState: 'IDLE',
             aiTimer: 0,
             aiTrId: null,
             aiMove: null,
@@ -442,8 +243,16 @@ function exitYardDogImmediate() {
     yardDog.speed = 0;
     yardDog.steer = 0;
     yardDog.order = null;
-    if (ydHudEl) ydHudEl.classList.add('hidden');
-    if (ydBeacon) ydBeacon.visible = false;
+    hideYdHudAndBeacon();
+}
+
+function applyYardDogCameraMode() {
+    if (!yardDog.mesh || !yardDog.mesh.userData) return;
+    const inCab = Boolean(yardDog.active && yardDog.cabView);
+    if (yardDog.mesh.userData.cabExterior) yardDog.mesh.userData.cabExterior.visible = !inCab;
+    if (yardDog.mesh.userData.cabInterior) yardDog.mesh.userData.cabInterior.visible = inCab;
+    dom.reticle.style.display =
+        uiState.isPointerLocked && !uiState.isExteriorView && inCab ? 'block' : 'none';
 }
 
 /**
@@ -506,7 +315,7 @@ export function handleYardDogKey() {
     unit.aiState = 'IDLE';
     unit.statusText = 'PLAYER Operating';
 
-    ensureYdHud().classList.remove('hidden');
+    showYdHud();
     applyYardDogCameraMode();
     const ord = claimNextPlayerYardOrder();
     showToast(
@@ -515,15 +324,6 @@ export function handleYardDogKey() {
             : `Yard Dog ${unit.code} active! Waiting for Clerk to dispatch next yard move...`
     );
     return true;
-}
-
-function applyYardDogCameraMode() {
-    if (!yardDog.mesh || !yardDog.mesh.userData) return;
-    const inCab = Boolean(yardDog.active && yardDog.cabView);
-    if (yardDog.mesh.userData.cabExterior) yardDog.mesh.userData.cabExterior.visible = !inCab;
-    if (yardDog.mesh.userData.cabInterior) yardDog.mesh.userData.cabInterior.visible = inCab;
-    dom.reticle.style.display =
-        uiState.isPointerLocked && !uiState.isExteriorView && inCab ? 'block' : 'none';
 }
 
 export function toggleYardDogCam() {
@@ -544,9 +344,7 @@ export function cycleYardDogOrder() {
 }
 
 /**
- * Handle `[H]` or `[E]` while driving the Player Yard Dog: Hitch trailer or Spot/Drop trailer!
- * On drop-off, cleanly uncouples & pulls the Yard Dog forward out from under the trailer nose
- * onto the open apron/aisle so it never collides with or gets trapped inside the newly docked trailer.
+ * Handle `[H]` or `[E]` while driving the Player Yard Dog: Hitch trailer or Spot/Drop trailer.
  */
 export function handleYardDogHitch() {
     if (!yardDog.active || !yardDog.fleetEntry) return false;
@@ -559,7 +357,6 @@ export function handleYardDogHitch() {
         return true;
     }
 
-    // 5th wheel world position (-1.85 m behind tractor center)
     const fwS = -HITCH_OFFSET * Math.cos(yardDog.head);
     const fwZ = -HITCH_OFFSET * Math.sin(yardDog.head);
     const fwTh = yardDog.theta + fwS / CONFIG.RADIUS;
@@ -603,7 +400,6 @@ export function handleYardDogHitch() {
         return true;
     }
 
-    // Carrying a trailer -> check alignment with target Dock or Yard Stall
     const ord = yardDog.order;
     const dp = ord.dropoff;
     const tr = yardDog.trailer;
@@ -615,13 +411,10 @@ export function handleYardDogHitch() {
         return true;
     }
 
-    // Complete the Yard Move Order & pay Aero!
     finishYardMove(ops, ord.trId, ord.pay, ord.targetStallIdx);
     yardDog.trailer = null;
     yardDog.order = null;
 
-    // Pull the Yard Dog cleanly forward out from under the trailer nose into the open yard aisle
-    // (nose sits ~1.25 m ahead of kingpin; 4.9 m puts the tractor's rear bumper ~1.0 m clear of the nose!)
     const clearS = Math.cos(dp.head) * UNCOUPLE_CLEAR_DIST;
     const clearZ = Math.sin(dp.head) * UNCOUPLE_CLEAR_DIST;
     yardDog.theta = dp.th + clearS / CONFIG.RADIUS;
@@ -644,162 +437,12 @@ export function handleYardDogHitch() {
 }
 
 /**
- * Autonomous NPC Yard Dog state machine (runs smoothly in DC local space for each NPC unit).
- */
-function stepNpcYardDog(entry, u, ops, dt) {
-    const dc = entry.dc;
-    const bH = dc.baseH || 3.0;
-    const driveSpeed = 8.4; // smooth, realistic 18 mph yard shunt speed
-
-    const advanceAlongWaypoints = (speed) => {
-        if (u.aiWpIdx >= u.aiWaypoints.length) return true;
-        const tgt = u.aiWaypoints[u.aiWpIdx];
-        const dx = tgt.lx - u.lx;
-        const dz = tgt.lz - u.lz;
-        const dist = Math.hypot(dx, dz);
-        if (dist < 1.2) {
-            u.lx = tgt.lx;
-            u.lz = tgt.lz;
-            u.aiWpIdx++;
-            return u.aiWpIdx >= u.aiWaypoints.length;
-        }
-        const desiredHead = Math.atan2(dz, dx);
-        const diff = wrapAngle(desiredHead - u.localHead);
-        const turnRate = 3.2 * dt;
-        if (Math.abs(diff) <= turnRate) u.localHead = desiredHead;
-        else u.localHead = wrapAngle(u.localHead + Math.sign(diff) * turnRate);
-
-        const slowFactor = Math.max(0.32, 1 - Math.abs(diff) * 0.45);
-        const step = Math.min(dist, speed * slowFactor * dt);
-        u.lx += Math.cos(u.localHead) * step;
-        u.lz += Math.sin(u.localHead) * step;
-        return false;
-    };
-
-    const syncNpcMesh = (towing) => {
-        const cylP = dcLocalToCyl(dc, u.lx, u.lz, u.localHead);
-        u.theta = cylP.th;
-        u.z = cylP.z;
-        u.head = cylP.head;
-        u.elev = bH + 0.20;
-        if (u.mesh) {
-            positionOnCylinder(u.mesh, u.theta, u.z, u.elev, u.head);
-        }
-        if (towing && u.aiTrId) {
-            const trMesh = getDCExtTrailerMesh(ops, u.aiTrId);
-            if (trMesh) {
-                const kpLx = u.lx - HITCH_OFFSET * Math.cos(u.localHead);
-                const kpLz = u.lz - HITCH_OFFSET * Math.sin(u.localHead);
-                // Smooth articulated trailer follow behind the NPC Yard Dog
-                const rel = wrapAngle(u.localHead - u.aiTrailerHead);
-                u.aiTrailerHead = wrapAngle(u.aiTrailerHead + rel * Math.min(1, dt * 2.1));
-                const trCyl = dcLocalToCyl(dc, kpLx, kpLz, u.aiTrailerHead);
-                trMesh.visible = true;
-                positionOnCylinder(trMesh, trCyl.th, trCyl.z, bH + 0.26, trCyl.head);
-            }
-        }
-    };
-
-    if (u.aiState === 'IDLE') {
-        u.aiTimer -= dt;
-        if (u.aiTimer <= 0) {
-            u.aiTimer = 1.6;
-            const open = getOpenYardMoves(ops);
-            // Leave at least 1 move available if player is actively driving a Yard Dog with no order!
-            const reserveForPlayer = yardDog.active && !yardDog.order && open.length <= 1;
-            if (open.length && !reserveForPlayer) {
-                const tr = open[0];
-                const ep = getMoveEndpoints(dc, ops, tr);
-                if (ep && claimYardMove(ops, tr.id, u.id)) {
-                    u.aiTrId = tr.id;
-                    u.aiMove = ep;
-                    u.aiTrailerHead = ep.pickupHead;
-                    const hookLx = ep.pickupLx + HITCH_OFFSET * Math.cos(ep.pickupHead);
-                    const hookLz = ep.pickupLz + HITCH_OFFSET * Math.sin(ep.pickupHead);
-                    u.aiWaypoints = buildYardWaypoints(u.lx, u.lz, hookLx, hookLz);
-                    u.aiWpIdx = 0;
-                    u.aiState = 'TO_PICKUP';
-                    u.statusText = `En route to ${tr.id} (${ep.fromCode})`;
-                }
-            }
-        }
-        syncNpcMesh(false);
-        return;
-    }
-
-    if (u.aiState === 'TO_PICKUP') {
-        if (advanceAlongWaypoints(driveSpeed)) {
-            u.localHead = u.aiMove.pickupHead;
-            u.aiTimer = 1.4;
-            u.aiState = 'HITCHING';
-            u.statusText = `Hooking ${u.aiTrId} at ${u.aiMove.fromCode}`;
-        }
-        syncNpcMesh(false);
-        return;
-    }
-
-    if (u.aiState === 'HITCHING') {
-        u.aiTimer -= dt;
-        if (u.aiTimer <= 0) {
-            pickupYardTrailer(ops, u.aiTrId);
-            u.aiTrailerHead = u.aiMove.pickupHead;
-            const dropLx = u.aiMove.dropLx + HITCH_OFFSET * Math.cos(u.aiMove.dropHead);
-            const dropLz = u.aiMove.dropLz + HITCH_OFFSET * Math.sin(u.aiMove.dropHead);
-            u.aiWaypoints = buildYardWaypoints(u.lx, u.lz, dropLx, dropLz);
-            u.aiWpIdx = 0;
-            u.aiState = 'TO_DROP';
-            u.statusText = `Hauling ${u.aiTrId} -> ${u.aiMove.toCode}`;
-        }
-        syncNpcMesh(false);
-        return;
-    }
-
-    if (u.aiState === 'TO_DROP') {
-        if (advanceAlongWaypoints(driveSpeed * 0.84)) {
-            u.localHead = u.aiMove.dropHead;
-            u.aiTrailerHead = u.aiMove.dropHead;
-            u.aiTimer = 1.5;
-            u.aiState = 'UNHITCHING';
-            u.statusText = `Spotting ${u.aiTrId} into ${u.aiMove.toCode}`;
-        }
-        syncNpcMesh(true);
-        return;
-    }
-
-    if (u.aiState === 'UNHITCHING') {
-        u.aiTimer -= dt;
-        if (u.aiTimer <= 0) {
-            finishYardMove(ops, u.aiTrId, 0, u.aiMove.targetStallIdx);
-            u.aiTrId = null;
-            u.aiMove = null;
-            u.aiWaypoints = buildYardWaypoints(u.lx, u.lz, u.homeLx, u.homeLz);
-            u.aiWpIdx = 0;
-            u.aiState = 'RETURN_HOME';
-            u.statusText = 'Returning to Yard Dog Apron';
-        }
-        syncNpcMesh(u.aiState === 'UNHITCHING');
-        return;
-    }
-
-    if (u.aiState === 'RETURN_HOME') {
-        if (advanceAlongWaypoints(driveSpeed)) {
-            u.localHead = Math.PI * 0.5;
-            u.aiState = 'IDLE';
-            u.aiTimer = 2.0;
-            u.statusText = 'Standby on Apron';
-        }
-        syncNpcMesh(false);
-    }
-}
-
-/**
  * Per-frame global update for all NPC Yard Dogs AND the Player-Drivable Electric Yard Dog.
  */
 export function updateYardDogs(dt) {
     const nowSec = performance.now() * 0.001;
     const strobeOn = Math.sin(nowSec * 10.0) > 0.1;
 
-    // 1. Update all Autonomous NPC Yard Dogs at currently streamed Distribution Centers
     for (const entry of dcYardFleet.values()) {
         const ops = getDCOps(entry.dc);
         if (!ops) continue;
@@ -816,9 +459,8 @@ export function updateYardDogs(dt) {
         }
     }
 
-    // 2. Player-Drivable Electric Yard Dog physics, articulated trailer, beacon & HUD
     if (!yardDog.active) {
-        if (ydBeacon) ydBeacon.visible = false;
+        hideYdBeaconOnly();
         return;
     }
 
@@ -878,13 +520,11 @@ export function updateYardDogs(dt) {
         yardDog.speed *= -0.15;
     }
 
-    // Follow ground & bridges smoothly without ever popping up onto +1.22 m dock aprons or trailer decks!
     const gAtYd = groundAt(yardDog.theta, yardDog.z);
     const supH = getSupportHeight(yardDog.theta, yardDog.z, yardDog.elev, 0.90);
     const validSup = supH <= yardDog.elev + 0.45 ? supH : gAtYd;
     yardDog.elev = Math.max(gAtYd, validSup);
 
-    // Sync articulated 53-ft trailer smoothly behind the Yard Dog's lifting 5th wheel
     if (yardDog.trailer) {
         const tr = yardDog.trailer;
         const fwTh = yardDog.theta + (-HITCH_OFFSET * Math.cos(yardDog.head)) / CONFIG.RADIUS;
@@ -907,60 +547,11 @@ export function updateYardDogs(dt) {
         }
     }
 
-    // Keep player coords synced for streaming & HUD
     player.theta = yardDog.theta;
     player.z = yardDog.z;
     player.h = Math.max(0, yardDog.elev - gAtYd);
 
-    // Update 3D Yard Target Beacon & HUD
-    const marker = ensureYdBeacon();
-    const ord = yardDog.order;
-    const ydTitle = document.getElementById('yd-title');
-    const ydPay = document.getElementById('yd-pay');
-    const ydStep = document.getElementById('yd-step');
-    const ydSub = document.getElementById('yd-sub');
-    const ydDir = document.getElementById('yd-dir');
-    const ydHook = document.getElementById('yd-hook');
-    const ydSpd = document.getElementById('yd-spd');
-
-    const mph = Math.abs(yardDog.speed) * 2.23694;
-    if (ydSpd) ydSpd.textContent = `${mph.toFixed(0)} mph`;
-    dom.hudSpeed.textContent = `${mph.toFixed(0)} mph`;
-    if (ydHook) {
-        ydHook.textContent = yardDog.trailer ? `Towing ${yardDog.trailer.trId}` : 'Bobtail';
-        ydHook.className = 'text-[10px] uppercase ' + (yardDog.trailer ? 'text-emerald-300' : 'text-amber-300');
-    }
-
-    if (ord) {
-        const step = ord.stage === 'PICKUP' ? ord.pickup : ord.dropoff;
-        const colHex = ord.stage === 'PICKUP' ? 0xf59e0b : (ord.kind === 'SPOT' ? 0x38bdf8 : 0x34d399);
-        marker.visible = true;
-        positionOnCylinder(marker, step.th, step.z, yardDog.elev, 0);
-        marker.userData.ringMat.color.setHex(colHex);
-        marker.userData.beamMat.color.setHex(colHex);
-        marker.userData.diaMat.color.setHex(colHex);
-        marker.userData.dia.rotation.y = nowSec * 2.2;
-        marker.userData.dia.position.y = 9.0 + Math.sin(nowSec * 3.5) * 0.9;
-
-        if (ydTitle) ydTitle.textContent = `Yard Move • ${ord.bolNumber} (${ord.cargoName})`;
-        if (ydPay) ydPay.textContent = `+${ord.pay} Aero`;
-        if (ydStep) ydStep.textContent = step.label;
-        if (ydSub) ydSub.textContent = step.sub;
-
-        const dS = wrapAngle(step.th - yardDog.theta) * CONFIG.RADIUS;
-        const dZ = step.z - yardDog.z;
-        const dist = Math.hypot(dS, dZ);
-        const brg = wrapAngle(Math.atan2(dZ, dS) - yardDog.head);
-        const arrow = Math.abs(brg) < 0.45 ? '▲' : Math.abs(brg) > 2.65 ? '▼' : brg > 0 ? '▶' : '◀';
-        if (ydDir) ydDir.textContent = `${arrow} ${Math.round(dist)} m`;
-    } else {
-        marker.visible = false;
-        if (ydTitle) ydTitle.textContent = 'Yard Dog Standby';
-        if (ydPay) ydPay.textContent = '';
-        if (ydStep) ydStep.textContent = 'Awaiting Clerk BOL check-in or dock release...';
-        if (ydSub) ydSub.textContent = 'NPC Yard Dogs & Clerk are cycling loads — press [G] to check';
-        if (ydDir) ydDir.textContent = '—';
-    }
+    updateYdBeaconAndHud(nowSec);
 }
 
 /**
@@ -1016,7 +607,6 @@ export function updateYardDogCamera(camera, activeGroup) {
     }
 }
 
-// Register live Yard Dog telemetry provider for the Shipping & Receiving Paperwork Console UI
 setYardDogStatusProvider((dcId) => {
     const entry = dcYardFleet.get(dcId);
     if (!entry) return [];
