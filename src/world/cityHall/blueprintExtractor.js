@@ -5,26 +5,38 @@
  * Runs any building's actual interior builder (`registry.js`) in zero-GPU `_blueprintMode`
  * to capture every real structural wall, open archway, window, curtain wall, glass balustrade,
  * doorway, staircase, ramp, elevator, structural column, and interior fixture directly from
- * the 3D geometry — guaranteeing 100% accuracy between the 3D world and City Hall's 2D CAD plans.
+ * the 3D geometry — plus delegates Index 0 (`Site Plan • Exterior & Grounds`) to `sitePlanExtractor.js`.
  */
 
 import { buildInteriorByType } from '../interiors/registry.js';
+import { buildBuildingSitePlan } from './sitePlanExtractor.js';
 
 const BLUEPRINT_CACHE = new Map();
 
 /**
- * Compute exact floor elevation metadata for a building archetype.
+ * Compute exact floor elevation metadata for a building archetype,
+ * starting with Index 0: `Site Plan • Exterior & Grounds` right below Floor 1.
  */
 function buildFloorDefinitions(bldg, ledger) {
     const flCount = Math.max(1, bldg.floors || ledger.floors || 1);
     const fH = bldg.floorH || ledger.floorH || 3.4;
+    const siteDef = {
+        index: 0,
+        floorLevel: -1,
+        isSitePlan: true,
+        y0: 0,
+        floorH: 1.4,
+        cutY: 1.5,
+        label: 'Site Plan • Exterior & Grounds'
+    };
 
     if (bldg.type === 'tower') {
         const yBase = 0.34;
-        const defs = [];
+        const defs = [siteDef];
         for (let i = 0; i < flCount; i++) {
             defs.push({
-                index: i,
+                index: i + 1,
+                floorLevel: i,
                 y0: yBase + i * fH,
                 floorH: fH,
                 cutY: yBase + i * fH + 1.45,
@@ -34,7 +46,8 @@ function buildFloorDefinitions(bldg, ledger) {
             });
         }
         defs.push({
-            index: flCount,
+            index: flCount + 1,
+            floorLevel: flCount,
             y0: yBase + flCount * fH,
             floorH: 3.8,
             cutY: yBase + flCount * fH + 1.10,
@@ -47,58 +60,69 @@ function buildFloorDefinitions(bldg, ledger) {
     if (bldg.type === 'moving_storage') {
         const yBase = 0.28;
         return [
-            { index: 0, y0: yBase,          floorH: fH, cutY: yBase + 1.45,          label: 'Floor 1 • Lobby & Tier 1 Vaults' },
-            { index: 1, y0: yBase + fH,     floorH: fH, cutY: yBase + fH + 1.45,     label: 'Floor 2 • Tier 2 Estate Vaults' },
-            { index: 2, y0: yBase + fH * 2, floorH: fH, cutY: yBase + fH * 2 + 1.45, label: 'Floor 3 • Sovereign Penthouse VIP' }
+            siteDef,
+            { index: 1, floorLevel: 0, y0: yBase,          floorH: fH, cutY: yBase + 1.45,          label: 'Floor 1 • Lobby & Tier 1 Vaults' },
+            { index: 2, floorLevel: 1, y0: yBase + fH,     floorH: fH, cutY: yBase + fH + 1.45,     label: 'Floor 2 • Tier 2 Estate Vaults' },
+            { index: 3, floorLevel: 2, y0: yBase + fH * 2, floorH: fH, cutY: yBase + fH * 2 + 1.45, label: 'Floor 3 • Sovereign Penthouse VIP' }
         ];
     }
 
     if (bldg.type === 'shopping_mall') {
         const yBase = 0.28;
         return [
-            { index: 0, y0: yBase,      floorH: fH, cutY: yBase + 1.50,      label: 'Floor 1 • Main Concourse & Docks' },
-            { index: 1, y0: yBase + fH, floorH: fH, cutY: yBase + fH + 1.50, label: 'Floor 2 • Upper Gallery & Freight' }
+            siteDef,
+            { index: 1, floorLevel: 0, y0: yBase,      floorH: fH, cutY: yBase + 1.50,      label: 'Floor 1 • Main Concourse & Docks' },
+            { index: 2, floorLevel: 1, y0: yBase + fH, floorH: fH, cutY: yBase + fH + 1.50, label: 'Floor 2 • Upper Gallery & Freight' }
         ];
     }
 
     if (bldg.type === 'city_hall') {
-        const yBase = 0.28;
+        const yBase = (bldg.terraceH || 1.20) + 0.20;
         return [
-            { index: 0, y0: yBase,      floorH: fH, cutY: yBase + 1.50,      label: 'Floor 1 • Rotunda & Cartography Hall' },
-            { index: 1, y0: yBase + fH, floorH: fH, cutY: yBase + fH + 1.50, label: 'Floor 2 • Council Chamber & Planning' }
+            siteDef,
+            { index: 1, floorLevel: 0, y0: yBase,      floorH: fH, cutY: yBase + 1.50,      label: 'Floor 1 • Rotunda & Cartography Hall' },
+            { index: 2, floorLevel: 1, y0: yBase + fH, floorH: fH, cutY: yBase + fH + 1.50, label: 'Floor 2 • Council Chamber & Planning' }
         ];
     }
 
     if (bldg.type === 'apartment') {
         const yBase = 0.28;
-        return Array.from({ length: flCount }, (_, i) => ({
-            index: i,
-            y0: yBase + i * fH,
-            floorH: fH,
-            cutY: yBase + i * fH + 1.45,
-            label: i === 0 ? 'Floor 1 • Lobby & Suites' : `Floor ${i + 1} • Residential Suites`
-        }));
+        return [
+            siteDef,
+            ...Array.from({ length: flCount }, (_, i) => ({
+                index: i + 1,
+                floorLevel: i,
+                y0: yBase + i * fH,
+                floorH: fH,
+                cutY: yBase + i * fH + 1.45,
+                label: i === 0 ? 'Floor 1 • Lobby & Suites' : `Floor ${i + 1} • Residential Suites`
+            }))
+        ];
     }
 
     if (bldg.type === 'house') {
         const yBase = 0.26;
         return flCount >= 2
             ? [
-                { index: 0, y0: yBase,      floorH: fH, cutY: yBase + 1.45,      label: 'Floor 1 • Living, Kitchen & Garage' },
-                { index: 1, y0: yBase + fH, floorH: fH, cutY: yBase + fH + 1.45, label: 'Floor 2 • Bedrooms & Study' }
+                siteDef,
+                { index: 1, floorLevel: 0, y0: yBase,      floorH: fH, cutY: yBase + 1.45,      label: 'Floor 1 • Living, Kitchen & Garage' },
+                { index: 2, floorLevel: 1, y0: yBase + fH, floorH: fH, cutY: yBase + fH + 1.45, label: 'Floor 2 • Bedrooms & Study' }
               ]
             : [
-                { index: 0, y0: yBase, floorH: fH, cutY: yBase + 1.45, label: 'Floor 1 • Residence & Attached Garage' }
+                siteDef,
+                { index: 1, floorLevel: 0, y0: yBase, floorH: fH, cutY: yBase + 1.45, label: 'Floor 1 • Residence & Attached Garage' }
               ];
     }
 
     const yBase = 0.28;
-    return [{ index: 0, y0: yBase, floorH: fH, cutY: yBase + 1.45, label: 'Floor 1 • Main Level' }];
+    return [
+        siteDef,
+        { index: 1, floorLevel: 0, y0: yBase, floorH: fH, cutY: yBase + 1.45, label: 'Floor 1 • Main Level' }
+    ];
 }
 
 /**
- * Lightweight canonical room labels synced to each archetype's real coordinates
- * (strictly overlaid as readable CAD annotations — never replacing the real walls!).
+ * Lightweight canonical room labels synced to each archetype's real coordinates.
  */
 function getRoomAnnotations(bldg, floorIdx) {
     const hw = bldg.w * 0.5;
@@ -244,7 +268,7 @@ function getRoomAnnotations(bldg, floorIdx) {
  */
 export function extractBuildingBlueprint(bldg) {
     if (!bldg) return null;
-    const cacheKey = `${bldg.type}|${bldg.seed}|${bldg.w}|${bldg.d}|${bldg.floors || 1}|${bldg.facing || 1}|${bldg.garage ? bldg.garage.side : 0}`;
+    const cacheKey = `${bldg.type}|${bldg.seed}|${bldg.w}|${bldg.d}|${bldg.floors || 1}|${bldg.facing || 1}|${bldg.garage ? bldg.garage.side : 0}|${bldg.terraceH || 0}`;
     if (BLUEPRINT_CACHE.has(cacheKey)) {
         return BLUEPRINT_CACHE.get(cacheKey);
     }
@@ -274,7 +298,6 @@ export function extractBuildingBlueprint(bldg) {
     const mirror = ledger.mirror || built.mirror || 1;
     const facing = ledger.facing || bldg.facing || 1;
 
-    // Normalize elevator coordinates into canonical `(ux, uz)` so every element shares one coordinate system
     const elevators = rawElevs.map(el => ({
         ux: el.ux != null ? el.ux : (el.lx != null ? el.lx * mirror : 0),
         uz: el.uz != null ? el.uz : (el.lz != null ? el.lz * facing : 0),
@@ -292,7 +315,7 @@ export function extractBuildingBlueprint(bldg) {
         floorDefs,
         mirror,
         facing,
-        // Horizontal screen parity so Front Entrance sits at BOTTOM and 3D Right = Blueprint Right!
+        // Horizontal screen parity so Front Entrance sits at BOTTOM and 3D Right = Blueprint Right
         xSign: facing * mirror
     };
 
@@ -301,28 +324,32 @@ export function extractBuildingBlueprint(bldg) {
 }
 
 /**
- * Produce a clean 2D horizontal architectural section slice for `floorIdx`, including:
- *  - floor slabs (with exact stairwell/atrium cutouts preserved)
- *  - structural walls (real thicknesses!)
- *  - windows & curtain walls
- *  - open archways (wall openings with NO door!)
- *  - interactive doors (swing, sliding, overhead, fire exit)
- *  - glass railings / balustrades
- *  - staircases & ramps (with UP/DN arrows)
- *  - elevators
- *  - structural columns vs interior fixtures/furniture
- *  - exact 2D hitbox clearance colliders (`colliders`) for live Player/Bike clearance probing!
+ * Slice a building's extracted blueprint at `floorIdx` (`0 = Exterior Site Plan`, `1..N = Interior Floors`).
  */
-export function sliceBuildingFloor(bpData, floorIdx = 0) {
+export function sliceBuildingFloor(bpData, floorIdx = 1) {
     if (!bpData || !bpData.ledger) return null;
     const { bldg, ledger, elevators, floorDefs, xSign } = bpData;
     const clampedIdx = Math.max(0, Math.min(floorDefs.length - 1, floorIdx));
     const fDef = floorDefs[clampedIdx];
+
+    if (fDef.isSitePlan) {
+        return buildBuildingSitePlan(bpData, fDef, floorDefs.length);
+    }
+
+    const interiorLevel = fDef.floorLevel != null ? fDef.floorLevel : Math.max(0, clampedIdx - 1);
     const y0 = fDef.y0;
     const fH = fDef.floorH;
     const cutY = fDef.cutY;
 
-    // Map canonical (ux, uz) -> 2D blueprint meters (px right, py down where +py = Front Entrance at bottom)
+    // Keep interior floor plans cleanly cropped to the building + attached porch/portico/balcony/dock
+    const hw = bldg.w * 0.5;
+    const hd = bldg.d * 0.5;
+    const clipX = bldg.type === 'house' && bldg.garage ? hw + (bldg.garage.w || 3.7) + 1.5 : hw + 4.8;
+    const clipZFront = hd + 4.8;
+    const clipZBack = bldg.type === 'supermarket' || bldg.type === 'shopping_mall' ? hd + 4.8 : hd + 2.0;
+    const withinInteriorCrop = (ux, uz) =>
+        Math.abs(ux) <= clipX && uz <= clipZFront && uz >= -clipZBack;
+
     const mapX = (ux) => ux * xSign;
     const mapY = (uz) => uz;
 
@@ -337,13 +364,12 @@ export function sliceBuildingFloor(bpData, floorIdx = 0) {
     const ramps = [];
     const columns = [];
     const fixtures = [];
-    const colliders = []; // { kind: 'box' | 'cyl', cx, cy, hw, hd, r, label }
+    const colliders = [];
 
-    // Track overall bounding box in blueprint meters for exact auto-fit zoom
-    let minX = -bldg.w * 0.5;
-    let maxX = bldg.w * 0.5;
-    let minY = -bldg.d * 0.5;
-    let maxY = bldg.d * 0.5;
+    let minX = -hw;
+    let maxX = hw;
+    let minY = -hd;
+    let maxY = hd;
     const expandBounds = (x0, x1, yA, yB) => {
         if (x0 < minX) minX = x0;
         if (x1 > maxX) maxX = x1;
@@ -351,12 +377,14 @@ export function sliceBuildingFloor(bpData, floorIdx = 0) {
         if (yB > maxY) maxY = yB;
     };
 
-    // 1. Floor Slabs on this level (including balconies, porches, dais & Floor-1 loading docks)
+    // 1. Floor Slabs on this level
     for (let i = 0; i < ledger.slabs.length; i++) {
         const s = ledger.slabs[i];
         const dy = s.yTop - y0;
-        const isDockFloor0 = clampedIdx === 0 && dy > 0.45 && dy <= 1.15 && s.thickness >= 0.8;
+        const isDockFloor0 = interiorLevel === 0 && dy > 0.45 && dy <= 1.15 && s.thickness >= 0.8;
         if ((dy >= -0.45 && dy <= 0.52) || isDockFloor0) {
+            if (s.sx > clipX * 2 + 1.0 || s.sz > clipZFront + clipZBack + 1.0) continue;
+            if (!withinInteriorCrop(s.ux, s.uz)) continue;
             const cx = mapX(s.ux);
             const cy = mapY(s.uz);
             slabs.push({ cx, cy, w: s.sx, d: s.sz, style: s.style, isOverlay: s.thickness < 0.06 });
@@ -369,19 +397,13 @@ export function sliceBuildingFloor(bpData, floorIdx = 0) {
     for (let i = 0; i < ledger.doors.length; i++) {
         const d = ledger.doors[i];
         if (Math.abs(d.y0 - y0) <= 0.65) {
-            const cx = mapX(d.ux);
-            const cy = mapY(d.uz);
-            const rec = {
-                ...d,
-                cx,
-                cy
-            };
+            const rec = { ...d, cx: mapX(d.ux), cy: mapY(d.uz) };
             floorDoors.push(rec);
             doors.push(rec);
         }
     }
 
-    // 3. Solid Wall Segments slicing through `cutY` (or parapet walls on Roof Deck!)
+    // 3. Solid Wall Segments slicing through `cutY`
     for (let i = 0; i < ledger.walls.length; i++) {
         const w = ledger.walls[i];
         if (w.y0 <= cutY && w.y1 >= cutY) {
@@ -393,19 +415,17 @@ export function sliceBuildingFloor(bpData, floorIdx = 0) {
 
             const cx = (ax + bx) * 0.5;
             const cy = (ay + by) * 0.5;
-            const hw = w.alongX ? Math.abs(bx - ax) * 0.5 : w.thick * 0.5;
-            const hd = w.alongX ? w.thick * 0.5 : Math.abs(by - ay) * 0.5;
-            colliders.push({ kind: 'box', cx, cy, hw, hd, label: 'Wall' });
-            expandBounds(cx - hw, cx + hw, cy - hd, cy + hd);
+            const chw = w.alongX ? Math.abs(bx - ax) * 0.5 : w.thick * 0.5;
+            const chd = w.alongX ? w.thick * 0.5 : Math.abs(by - ay) * 0.5;
+            colliders.push({ kind: 'box', cx, cy, hw: chw, hd: chd, label: 'Wall' });
+            expandBounds(cx - chw, cx + chw, cy - chd, cy + chd);
         }
     }
 
-    // 4. Wall Openings -> Classify into Windows, Doorways (already drawn via `doors`), or OPEN ARCHWAYS!
+    // 4. Wall Openings -> Windows vs Open Archways (walk-through gaps without doors)
     for (let i = 0; i < ledger.openings.length; i++) {
         const op = ledger.openings[i];
-        // Check if opening belongs to this floor's wall slice
-        const inFloorWall = op.wallY0 <= cutY && op.wallY1 >= cutY;
-        if (!inFloorWall) continue;
+        if (op.wallY0 > cutY || op.wallY1 < cutY) continue;
 
         const ax = mapX(op.x0);
         const bx = mapX(op.x1);
@@ -415,23 +435,18 @@ export function sliceBuildingFloor(bpData, floorIdx = 0) {
         const cy = (ay + by) * 0.5;
 
         if (op.glass) {
-            // Architectural window / glass interior partition
             windows.push({ x0: ax, y0: ay, x1: bx, y1: by, thick: op.thick, alongX: op.alongX });
-            const hw = op.alongX ? Math.abs(bx - ax) * 0.5 : op.thick * 0.5;
-            const hd = op.alongX ? op.thick * 0.5 : Math.abs(by - ay) * 0.5;
-            colliders.push({ kind: 'box', cx, cy, hw, hd, label: 'Window / Glass Partition' });
+            const chw = op.alongX ? Math.abs(bx - ax) * 0.5 : op.thick * 0.5;
+            const chd = op.alongX ? op.thick * 0.5 : Math.abs(by - ay) * 0.5;
+            colliders.push({ kind: 'box', cx, cy, hw: chw, hd: chd, label: 'Window / Glass Partition' });
         } else if (op.sillH <= 0.25 && op.y1 >= y0 + 1.6) {
-            // Walk-through opening! Check whether an interactive door sits here
             const hasDoor = floorDoors.some(
                 d => d.alongX === op.alongX && Math.hypot(d.cx - cx, d.cy - cy) < Math.max(0.9, op.width * 0.35)
             );
             if (!hasDoor) {
                 archways.push({
                     x0: ax, y0: ay, x1: bx, y1: by,
-                    cx, cy,
-                    width: op.width,
-                    thick: op.thick,
-                    alongX: op.alongX
+                    cx, cy, width: op.width, thick: op.thick, alongX: op.alongX
                 });
             }
         }
@@ -443,23 +458,24 @@ export function sliceBuildingFloor(bpData, floorIdx = 0) {
         if (cw.y0 <= cutY && cw.y1 >= cutY) {
             const cx = mapX(cw.ux);
             const cy = mapY(cw.uz);
-            const hw = cw.alongX ? cw.width * 0.5 : 0.14;
-            const hd = cw.alongX ? 0.14 : cw.width * 0.5;
+            const chw = cw.alongX ? cw.width * 0.5 : 0.14;
+            const chd = cw.alongX ? 0.14 : cw.width * 0.5;
             curtainWalls.push({
-                x0: cw.alongX ? cx - hw : cx,
-                y0: cw.alongX ? cy : cy - hd,
-                x1: cw.alongX ? cx + hw : cx,
-                y1: cw.alongX ? cy : cy + hd,
+                x0: cw.alongX ? cx - chw : cx,
+                y0: cw.alongX ? cy : cy - chd,
+                x1: cw.alongX ? cx + chw : cx,
+                y1: cw.alongX ? cy : cy + chd,
                 alongX: cw.alongX,
                 paneCols: cw.paneCols
             });
-            colliders.push({ kind: 'box', cx, cy, hw, hd, label: 'Curtain Wall Glass' });
+            colliders.push({ kind: 'box', cx, cy, hw: chw, hd: chd, label: 'Curtain Wall Glass' });
         }
     }
 
-    // 6. Glass Railings & Balcony Balustrades (low glass seated on this floor slab)
+    // 6. Glass Railings & Balcony Balustrades
     for (let i = 0; i < ledger.glassRails.length; i++) {
         const gr = ledger.glassRails[i];
+        if (!withinInteriorCrop(gr.ux, gr.uz)) continue;
         if (gr.y0 >= y0 - 0.15 && gr.y0 <= y0 + 0.55 && gr.sy <= 1.8) {
             const cx = mapX(gr.ux);
             const cy = mapY(gr.uz);
@@ -473,6 +489,9 @@ export function sliceBuildingFloor(bpData, floorIdx = 0) {
     // 7. Staircases & Ramps touching this floor
     for (let i = 0; i < ledger.stairs.length; i++) {
         const st = ledger.stairs[i];
+        const midX = st.axis === 'z' ? st.ux : (st.uxStart + st.uxEnd) * 0.5;
+        const midZ = st.axis === 'z' ? (st.uzStart + st.uzEnd) * 0.5 : st.uz;
+        if (!withinInteriorCrop(midX, midZ)) continue;
         const sMinY = Math.min(st.yStart, st.yEnd);
         const sMaxY = Math.max(st.yStart, st.yEnd);
         if (sMaxY < y0 - 0.25 || sMinY > y0 + fH - 0.25) continue;
@@ -514,6 +533,7 @@ export function sliceBuildingFloor(bpData, floorIdx = 0) {
 
     for (let i = 0; i < ledger.ramps.length; i++) {
         const rp = ledger.ramps[i];
+        if (!withinInteriorCrop((rp.uxStart + rp.uxEnd) * 0.5, rp.uz)) continue;
         const rMinY = Math.min(rp.yStart, rp.yEnd);
         const rMaxY = Math.max(rp.yStart, rp.yEnd);
         if (rMaxY < y0 - 0.3 || rMinY > y0 + fH - 0.3) continue;
@@ -524,7 +544,9 @@ export function sliceBuildingFloor(bpData, floorIdx = 0) {
             x0: Math.min(xA, xB),
             x1: Math.max(xA, xB),
             y0: cy - rp.width * 0.5,
-            y1: cy + rp.width * 0.5
+            y1: cy + rp.width * 0.5,
+            fromX: xA,
+            toX: xB
         });
     }
 
@@ -532,7 +554,7 @@ export function sliceBuildingFloor(bpData, floorIdx = 0) {
     const floorElevators = [];
     for (let i = 0; i < elevators.length; i++) {
         const el = elevators[i];
-        if (clampedIdx <= el.maxFloor) {
+        if (interiorLevel <= el.maxFloor) {
             floorElevators.push({
                 cx: mapX(el.ux),
                 cy: mapY(el.uz),
@@ -543,18 +565,16 @@ export function sliceBuildingFloor(bpData, floorIdx = 0) {
         }
     }
 
-    // 9. Structural Columns vs Interior Fixtures / Furniture
+    // 9. Structural Columns vs Interior Fixtures
     for (let i = 0; i < ledger.fixtures.length; i++) {
         const fx = ledger.fixtures[i];
+        if (!withinInteriorCrop(fx.ux, fx.uz)) continue;
         const isTallColumn = fx.y0 <= cutY && fx.y1 >= cutY && fx.sy >= 2.25;
         const isFloorFixture = fx.y0 >= y0 - 0.28 && fx.y0 <= y0 + 1.55 && fx.sy >= 0.06 && fx.y0 < y0 + fH - 0.6;
-
         if (!isTallColumn && !isFloorFixture) continue;
 
         const cx = mapX(fx.ux);
         const cy = mapY(fx.uz);
-
-        // Skip exterior roof signs / canopies far above or non-colliding decorative stripes on tall shells
         if (isTallColumn && !fx.collide && (fx.sx > 3.0 || fx.sz > 3.0)) continue;
 
         if (isTallColumn) {
@@ -575,7 +595,6 @@ export function sliceBuildingFloor(bpData, floorIdx = 0) {
                 );
             }
         } else {
-            // Skip tiny floor trim strips (< 0.08 m thick & non-colliding) and ultra-thin wall monitors
             if (!fx.collide && fx.sy < 0.04 && (fx.sx < 0.35 || fx.sz < 0.35)) continue;
             fixtures.push({
                 kind: fx.kind,
@@ -587,7 +606,6 @@ export function sliceBuildingFloor(bpData, floorIdx = 0) {
                 collide: fx.collide,
                 isLowFloorDeco: !fx.collide && fx.sy <= 0.06
             });
-            // Match `collision.js` step-up rule (`stepUp = 0.50 m`): anything taller than y0 + 0.50 blocks the player!
             if (fx.collide && fx.y1 > y0 + 0.48) {
                 colliders.push(
                     fx.kind === 'cyl'
@@ -598,14 +616,14 @@ export function sliceBuildingFloor(bpData, floorIdx = 0) {
         }
     }
 
-    // 10. Room Annotations transformed cleanly into the exact blueprint frame
-    const annotations = getRoomAnnotations(bldg, clampedIdx).map(n => ({
+    const annotations = getRoomAnnotations(bldg, interiorLevel).map(n => ({
         ...n,
         cx: mapX(n.ux),
         cy: mapY(n.uz)
     }));
 
     return {
+        isSitePlan: false,
         floorDef: fDef,
         floorIdx: clampedIdx,
         totalFloors: floorDefs.length,
@@ -629,7 +647,7 @@ export function sliceBuildingFloor(bpData, floorIdx = 0) {
 
 /**
  * Test whether a circular probe of radius `probeR` at blueprint `(px, py)` collides with any
- * wall, column, railing, or solid fixture on the sliced floor.
+ * wall, column, railing, or solid fixture on the sliced floor or site plan.
  */
 export function testHitboxClearance(slice, px, py, probeR = 0.45) {
     if (!slice || !slice.colliders) return { blocked: false, hitLabel: '' };
@@ -641,7 +659,6 @@ export function testHitboxClearance(slice, px, py, probeR = 0.45) {
                 return { blocked: true, hitLabel: c.label || 'Obstacle' };
             }
         } else {
-            // Exact circle-vs-AABB intersection (matches collision.js OBB pad check!)
             const dx = Math.max(0, Math.abs(px - c.cx) - c.hw);
             const dy = Math.max(0, Math.abs(py - c.cy) - c.hd);
             if (dx * dx + dy * dy < probeR * probeR) {

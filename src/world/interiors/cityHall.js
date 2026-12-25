@@ -1,32 +1,33 @@
 /**
  * File: src/world/interiors/cityHall.js
- * City Hall — Self-Serve 2-Story Walk-In Civic Interior (Zero Clerks Required)
+ * City Hall — Self-Serve 2-Story Walk-In Civic Interior & Raised +1.20 m Civic Terrace
  *
  * Dimensions match `src/world/cityBlocks/cityHall.js` (`w = 58 m`, `d = 44 m`, `floors = 2`, `floorH = 5.0 m`):
- *  - FLOOR 1 (Ground — y = 0.28):
- *      * Grand Sunlit 2-Story Central Civic Rotunda (`18 m x 18 m` open well + glass skylight drum)
- *      * WEST WING — Urban Planning & Cartography Hall (self-serve, no clerk needed!):
- *          - Centerpiece: Large Illuminated Interactive **City Base Map Table** (`5.8 m x 4.0 m`)
- *            showing the live stylized glowing city grid & river canal (`[E]` or `[Tab]+Click`)
- *          - Wall-Mounted **2D Architectural Blueprint & Site Plan Kiosks** (`[E]` or `[Tab]+Click`)
- *          - Drafting tables, benches & civic display glass
- *      * EAST WING — Public Records & Zoning Archive Gallery (self-serve terminal, archive shelving, reading tables)
- *      * REAR VERTICAL CORE — Glass Civic Elevator + Walkable 2-Flight Concrete Stairwell + Rear Fire Exit
- *  - FLOOR 2 (Upper — y = 5.28):
- *      * Glass-Railed Mezzanine Rotunda Gallery overlooking the ground compass court
- *      * WEST WING — City Council Chamber (elevated council dais, speaker podium & public gallery seating)
- *      * EAST WING — Municipal Planning & Engineering Suites (drafting room & conference table, future-ready!)
+ *  - EXTERIOR TERRACE (`y = +1.20 m`):
+ *      * `68 m × 56.5 m` Travertine Civic Terrace plinth, `15.6 m` monumental front stairs,
+ *        flanking sloped limestone ADA ramps, rear stairs, glass balustrades, 4 corner planters,
+ *        2 ceremonial civic obelisk flagpoles, 4 terrace benches & 6 illuminated bollards.
+ *  - FLOOR 1 (`y = +1.40 m`):
+ *      * Grand Sunlit Central Civic Rotunda (`14 m × 14 m` open well) with zero-z-fighting compass
+ *        medallion & 4 Classical Civic Columns (`±7.65 m`) seated cleanly beneath the Floor 2 slab
+ *      * WEST WING — Urban Planning & Cartography Hall (5 m open archway, illuminated 3D City Base
+ *        Map Table, grounded Rear-Wall Blueprint Kiosk, drafting table & benches)
+ *      * EAST WING — Public Records & Zoning Archive (5 m open archway, grounded Dual-Sided Civic
+ *        Directory Kiosk, archive shelves & reading table)
+ *      * REAR VERTICAL CORE — Glass Civic Elevator + Walkable 2-Flight Concrete Stairwell + Fire Exit
+ *  - FLOOR 2 (`y = +6.40 m`):
+ *      * Spacious `4.25 m` Glass-Railed Mezzanine Gallery + 4 matching Classical Civic Columns
+ *      * WEST WING — City Council Chamber (elevated dais, podium & gallery benches, enclosed rear wall)
+ *      * EAST WING — Municipal Planning & Engineering Suites (conference table & desks, enclosed rear wall)
  */
 
-import * as THREE from 'three';
 import { createInteriorBuilder } from './builder.js';
 import { createShopInteractable } from './mallShops/registry.js';
 import { openCityHallUI } from '../cityHall/cityHallUI.js';
 
 /**
- * Helper: Build a multi-tiered architectural Classical Civic Column
- * (square plinth base, molded base collar, cylindrical limestone shaft,
- * necking ring, and flared abacus capital — zero overlapping faces).
+ * Multi-tiered Classical Civic Column (square plinth, molded collar, cylindrical shaft,
+ * necking ring, and flared abacus capital — zero coplanar faces).
  */
 function addCivicColumn(B, ux, y0, uz, totalH) {
     const plinthH = 0.24;
@@ -43,17 +44,118 @@ function addCivicColumn(B, ux, y0, uz, totalH) {
     B.addBox(ux, y0 + totalH - capH, uz, 1.02, capH, 1.02, '#cbd5e1', false);
 }
 
+/**
+ * Build the walkable exterior +1.20 m Civic Terrace, monumental stairs, flanking ADA ramps,
+ * rear service stairs, balustrades, corner planters, obelisks, benches & bollards.
+ */
+function buildCivicTerraceExterior(B, { yTerrace, y1, innerH1, hd }) {
+    // Main +1.20 m Raised Travertine Civic Terrace Plinth (`68 m × 56.5 m`, uz: -25.5 .. +31.0)
+    B.addFloorSlab(0, yTerrace, 2.75, 68.0, 56.5, 'concrete', yTerrace + 0.08, true);
+    B.addBox(0, 0.50, 31.04, 68.12, 0.18, 0.08, '#475569', false);
+    B.addBox(0, 0.50, -25.54, 68.12, 0.18, 0.08, '#475569', false);
+    B.addBox(-34.04, 0.50, 2.75, 0.08, 0.18, 56.58, '#475569', false);
+    B.addBox(34.04, 0.50, 2.75, 0.08, 0.18, 56.58, '#475569', false);
+
+    // Grand Monumental 15.6 m Front Staircase rising from Lower Plaza (+0.04 m) up to Terrace (+1.20 m)
+    B.addStaircaseZ(0, 35.8, 31.0, 0.04, yTerrace, 15.6, '#d6d0c4', 0, true);
+
+    for (const side of [-1, 1]) {
+        // Stepped Limestone Cheek Walls & Glowing Civic Lantern Caps flanking the grand stairs
+        B.addBox(side * 8.15, 0.04, 33.4, 0.68, 1.46, 4.85, '#cbd5e1', true);
+        B.addBox(side * 8.15, 1.50, 35.55, 0.50, 0.28, 0.50, '#38bdf8', false);
+        B.addBox(side * 8.15, 1.78, 35.55, 0.58, 0.08, 0.58, '#334155', false);
+
+        // Smooth Sloped Limestone ADA Ramps + Flush Top Landings flanking the grand stairs
+        B.addFloorSlab(side * 9.65, yTerrace, 32.2, 2.35, 2.40, 'concrete', yTerrace + 0.08, true);
+        B.addRampX(side * 20.4, side * 10.82, 32.2, 0.04, yTerrace, 2.20, '#cbd5e1', 2);
+
+        // Front Landing Guardrail
+        B.addBox(side * 9.65, yTerrace, 33.32, 2.30, 0.14, 0.12, '#64748b', true, true);
+        B.addGlass(side * 9.65, yTerrace + 0.14, 33.32, 2.26, 0.86, 0.06, true);
+        B.addBox(side * 9.65, yTerrace + 1.00, 33.32, 2.34, 0.07, 0.12, '#334155', false, true);
+    }
+
+    // Rear Service Staircase descending cleanly from Rear Terrace (-25.5) down to Rear Plaza (-28.9)
+    B.addStaircaseZ(0, -28.9, -25.5, 0.04, yTerrace, 3.6, '#cbd5e1', 2, true);
+
+    // Non-Overlapping Perimeter Terrace Glass-and-Steel Balustrades
+    const addRailX = (x0, x1, uz) => {
+        const len = Math.abs(x1 - x0);
+        const cx = (x0 + x1) * 0.5;
+        B.addBox(cx, yTerrace, uz, len, 0.14, 0.14, '#64748b', true, true);
+        B.addGlass(cx, yTerrace + 0.14, uz, len, 0.86, 0.06, true);
+        B.addBox(cx, yTerrace + 1.00, uz, len, 0.07, 0.14, '#334155', false, true);
+    };
+    const addRailZ = (z0, z1, ux) => {
+        const len = Math.abs(z1 - z0);
+        const cz = (z0 + z1) * 0.5;
+        B.addBox(ux, yTerrace, cz, 0.14, 0.14, len, '#64748b', true, true);
+        B.addGlass(ux, yTerrace + 0.14, cz, 0.06, 0.86, len, true);
+        B.addBox(ux, yTerrace + 1.00, cz, 0.14, 0.07, len, '#334155', false, true);
+    };
+    addRailX(-33.75, -10.88, 30.85);
+    addRailX(10.88, 33.75, 30.85);
+    addRailX(-33.75, -1.90, -25.35);
+    addRailX(1.90, 33.75, -25.35);
+    addRailZ(-25.25, 30.75, -33.85);
+    addRailZ(-25.25, 30.75, 33.85);
+    for (const sx of [-33.85, 33.85]) {
+        for (const sz of [-25.35, 30.85]) {
+            B.addBox(sx, yTerrace, sz, 0.22, 1.10, 0.22, '#334155', true, true);
+        }
+    }
+
+    // 4 Corner Stone Planter Beds, 2 Ceremonial Civic Obelisk Flagpoles, 4 Benches & 6 Bollards
+    for (const side of [-1, 1]) {
+        for (const pz of [28.2, -22.8]) {
+            const px = side * 31.0;
+            B.addBox(px, yTerrace, pz, 2.8, 0.72, 2.8, '#cbd5e1', true);
+            B.addBox(px, yTerrace + 0.72, pz, 2.96, 0.10, 2.96, '#e2e8f0', false);
+            B.addBox(px, yTerrace + 0.68, pz, 2.35, 0.08, 2.35, '#4a3728', false);
+            B.addCyl(px, yTerrace + 0.76, pz, 0.18, 1.25, '#5c4033', true);
+            B.addCyl(px, yTerrace + 1.75, pz, 1.02, 1.55, '#3d7d47', false);
+            B.addCyl(px, yTerrace + 2.85, pz, 0.66, 0.95, '#4d9454', false);
+        }
+
+        const ox = side * 15.2;
+        B.addBox(ox, yTerrace, 28.4, 1.38, 0.78, 1.38, '#cbd5e1', true);
+        B.addBox(ox, yTerrace + 0.78, 28.4, 1.50, 0.10, 1.50, '#475569', false);
+        B.addCyl(ox, yTerrace + 0.88, 28.4, 0.11, 6.0, '#94a3b8', true);
+        B.addBox(ox, yTerrace + 6.88, 28.4, 0.40, 0.40, 0.40, '#38bdf8', false);
+
+        B.addBench(side * 23.2, yTerrace, 28.6, 3.6, true, { color: '#7a5c3a' });
+        B.addBench(side * 31.6, yTerrace, 4.0, 3.6, false, { color: '#7a5c3a' });
+
+        for (const [bxB, bzB] of [[12.8, 25.4], [20.4, 25.4], [12.8, 29.5]]) {
+            B.addBox(side * bxB, yTerrace, bzB, 0.24, 0.88, 0.24, '#334155', true, true);
+            B.addBox(side * bxB, yTerrace + 0.88, bzB, 0.26, 0.18, 0.26, '#38bdf8', false);
+            B.addBox(side * bxB, yTerrace + 1.06, bzB, 0.30, 0.08, 0.30, '#1e293b', false, true);
+        }
+    }
+
+    // Preserve Exterior Portico Canopy, 6 Columns & Roof Signboard while inside
+    B.addBox(0, yTerrace + 10.45, hd + 0.42, 28.0, 1.95, 0.80, '#0f172a', false);
+    B.addBox(0, yTerrace + 11.25, hd + 0.84, 24.0, 0.36, 0.20, '#38bdf8', false);
+    B.addBox(0, y1 + innerH1, hd + 2.2, 22.0, 0.34, 4.4, '#1e293b', false, true);
+    B.addBox(0, y1 + innerH1 - 0.03, hd + 4.3, 21.2, 0.24, 0.22, '#38bdf8', false);
+    B.addFloorSlab(0, y1, hd + 2.2, 22.4, 4.6, 'concrete', 0.22, true);
+    for (const cxOff of [-9.5, -5.7, -2.4, 2.4, 5.7, 9.5]) {
+        B.addBox(cxOff, y1, hd + 3.8, 0.65, innerH1, 0.65, '#e6e2d8', true);
+    }
+}
+
 export function buildCityHallInterior(bldg) {
     const B = createInteriorBuilder(bldg, 1);
     const hw = bldg.w / 2;       // 29 m (58 m wide)
     const hd = bldg.d / 2;       // 22 m (44 m deep)
     const fH = bldg.floorH || 5.0;
-    const y1 = 0.28;
+    const yTerrace = bldg.terraceH || 1.20;
+    const y1 = yTerrace + 0.20;  // 1.40 m (gentle 0.20 m threshold step above +1.20 m terrace)
     const slabT = 0.26;
     const roofT = 0.28;
     const extT = 0.32;
-    const y2 = y1 + fH;          // 5.28 m
-    const yRoof = y1 + fH * 2;   // 10.28 m
+    const y2 = y1 + fH;          // 6.40 m
+    const yRoof = y1 + fH * 2;   // 11.40 m
     const innerH1 = fH - slabT;  // 4.74 m
     const innerH2 = fH - roofT;  // 4.72 m
 
@@ -62,8 +164,9 @@ export function buildCityHallInterior(bldg) {
     const inZ0 = -hd + extT;
     const inZ1 = hd - extT;
 
-    // Central 14 m x 14 m Skylight Rotunda Well + spacious 4.25 m Floor 2 Gallery Walkways
+    // Central 14 m × 14 m Skylight Rotunda Well + spacious 4.25 m Floor 2 Gallery Walkways
     const rotH = 7.0;
+    const colOff = 7.65;
     const wingX = 11.5;
     const rearWallZ = -11.5;
     const wingCenterX = (wingX + inX1) * 0.5; // ~20.09 m
@@ -74,45 +177,34 @@ export function buildCityHallInterior(bldg) {
     const swCX = (sw.x0 + sw.x1) * 0.5;
     const swDoorZ = (sw.landZ + sw.z1) * 0.5;
 
-    // Preserve Exterior Portico Canopy, 6 Columns & Roof Signboard while inside
-    B.addBox(0, 10.45, hd + 0.42, 28.0, 1.95, 0.80, '#0f172a', false);
-    B.addBox(0, 11.25, hd + 0.84, 24.0, 0.36, 0.20, '#38bdf8', false);
-    B.addBox(0, 4.75, hd + 2.2, 22.0, 0.34, 4.4, '#1e293b', false, true);
-    B.addBox(0, 4.72, hd + 4.3, 21.2, 0.24, 0.22, '#38bdf8', false);
-    B.addFloorSlab(0, y1, hd + 2.2, 22.4, 4.6, 'concrete', 0.28, true);
-    for (const cxOff of [-9.5, -5.7, -2.4, 2.4, 5.7, 9.5]) {
-        B.addBox(cxOff, y1, hd + 3.8, 0.65, 4.75, 0.65, '#e6e2d8', true);
-    }
+    buildCivicTerraceExterior(B, { yTerrace, y1, innerH1, hd });
 
     /* ========================================================================
-     * FLOOR 1 (y = 0.28): GRAND ROTUNDA, CARTOGRAPHY HALL & PUBLIC RECORDS
+     * FLOOR 1 (y = 1.40): GRAND ROTUNDA, CARTOGRAPHY HALL & PUBLIC RECORDS
      * ======================================================================== */
-    B.addFloorSlab(0, y1, 0, bldg.w, bldg.d, 'tile', 0.44, true);
+    B.addFloorSlab(0, y1, 0, bldg.w, bldg.d, 'tile', 0.24, true);
 
-    // Exterior Perimeter Walls (Floor 1 — every window strictly clear of interior wing walls at ±11.5 & z = -11.5!)
+    // Exterior Perimeter Walls (Floor 1 — every window strictly clear of interior wing walls at ±11.5 and z = -11.5!)
     B.addWallX(-hw, hw, hd - 0.16, y1, fH, extT, '#e6e2d8', [
         { uCenter: 0, width: 4.8, yBottom: 0, yTop: 3.1, glass: false },
-        { uCenter: -6.4, width: 4.4, yBottom: 0.80, yTop: 3.6, glass: true },
-        { uCenter: 6.4, width: 4.4, yBottom: 0.80, yTop: 3.6, glass: true },
-        { uCenter: -20.1, width: 11.6, yBottom: 0.80, yTop: 3.6, glass: true },
-        { uCenter: 20.1, width: 11.6, yBottom: 0.80, yTop: 3.6, glass: true }
+        { uCenter: -6.4, width: 4.4, yBottom: 0.75, yTop: 3.5, glass: true },
+        { uCenter: 6.4, width: 4.4, yBottom: 0.75, yTop: 3.5, glass: true },
+        { uCenter: -20.1, width: 11.6, yBottom: 0.75, yTop: 3.5, glass: true },
+        { uCenter: 20.1, width: 11.6, yBottom: 0.75, yTop: 3.5, glass: true }
     ]);
     B.addWallX(-hw, hw, -hd + 0.16, y1, fH, extT, '#e6e2d8', [
-        { uCenter: 0, width: 2.2, yBottom: 0, yTop: 2.55, glass: false },
-        { uCenter: -7.5, width: 6.0, yBottom: 0.90, yTop: 3.4, glass: true },
-        { uCenter: 7.5, width: 6.0, yBottom: 0.90, yTop: 3.4, glass: true }
+        { uCenter: 0, width: 2.2, yBottom: 0, yTop: 2.55, glass: false }
     ]);
     B.addWallZ(inZ0, inZ1, -hw + 0.16, y1, fH, extT, '#e6e2d8', [
-        { uCenter: -2.0, width: 10.0, yBottom: 0.85, yTop: 3.6, glass: true },
-        { uCenter: 12.5, width: 10.0, yBottom: 0.85, yTop: 3.6, glass: true },
-        { uCenter: -16.6, width: 5.0, yBottom: 1.0, yTop: 3.5, glass: true }
+        { uCenter: -2.0, width: 10.0, yBottom: 0.85, yTop: 3.5, glass: true },
+        { uCenter: 12.5, width: 10.0, yBottom: 0.85, yTop: 3.5, glass: true }
     ]);
     B.addWallZ(inZ0, inZ1, hw - 0.16, y1, fH, extT, '#e6e2d8', [
-        { uCenter: -2.0, width: 10.0, yBottom: 0.85, yTop: 3.6, glass: true },
-        { uCenter: 12.5, width: 10.0, yBottom: 0.85, yTop: 3.6, glass: true },
-        { uCenter: -16.6, width: 5.0, yBottom: 1.0, yTop: 3.5, glass: true }
+        { uCenter: -2.0, width: 10.0, yBottom: 0.85, yTop: 3.5, glass: true },
+        { uCenter: 12.5, width: 10.0, yBottom: 0.85, yTop: 3.5, glass: true }
     ]);
 
+    // Grand Front Automatic Glass Entrance & Rear Fire Exit
     B.addDoor({
         ux: 0, y0: y1, uz: hd - 0.16, width: 4.8, height: 3.1, wallThick: extT, alongX: true,
         label: 'City Hall Main Entrance', isSliding: true, isExterior: true
@@ -122,98 +214,93 @@ export function buildCityHallInterior(bldg) {
         label: 'City Hall Rear Fire Exit', isFireExit: true, isExterior: true
     });
 
-    // Central Civic Rotunda Compass Medallion (strict non-overlapping vertical tiers — zero z-fighting!)
-    B.addCyl(0, y1 + 0.002, 0, 5.2, 0.012, '#cbd5e1', false);
-    B.addCyl(0, y1 + 0.014, 0, 4.2, 0.010, '#1e3a5f', false);
-    B.addCyl(0, y1 + 0.024, 0, 3.4, 0.010, '#e2e8f0', false);
-    // 4 separate cardinal compass rays stopping cleanly at the center hub (never crossing!)
-    B.addBox(-1.95, y1 + 0.034, 0, 2.60, 0.008, 0.22, '#38bdf8', false);
-    B.addBox(1.95, y1 + 0.034, 0, 2.60, 0.008, 0.22, '#38bdf8', false);
-    B.addBox(0, y1 + 0.034, -1.95, 0.22, 0.008, 2.60, '#38bdf8', false);
-    B.addBox(0, y1 + 0.034, 1.95, 0.22, 0.008, 2.60, '#38bdf8', false);
-    // Raised central compass medallion cap
-    B.addCyl(0, y1 + 0.034, 0, 0.72, 0.014, '#1e3a5f', false);
-    B.addCyl(0, y1 + 0.048, 0, 0.42, 0.008, '#38bdf8', false);
+    // Central Rotunda Compass Medallion (strictly stepped 10 mm tiers & non-overlapping rays -> ZERO z-fighting!)
+    B.addCyl(0, y1 + 0.008, 0, 5.4, 0.010, '#94a3b8', false);
+    B.addCyl(0, y1 + 0.018, 0, 5.1, 0.010, '#e2e8f0', false);
+    B.addCyl(0, y1 + 0.028, 0, 3.8, 0.010, '#1e3a5f', false);
+    B.addCyl(0, y1 + 0.038, 0, 2.9, 0.010, '#f8fafc', false);
+    // 4 disjoint cyan compass rays stopping cleanly outside the raised central hub
+    B.addBox(0, y1 + 0.048, 1.55, 0.22, 0.010, 2.00, '#38bdf8', false);
+    B.addBox(0, y1 + 0.048, -1.55, 0.22, 0.010, 2.00, '#38bdf8', false);
+    B.addBox(1.55, y1 + 0.048, 0, 2.00, 0.010, 0.22, '#38bdf8', false);
+    B.addBox(-1.55, y1 + 0.048, 0, 2.00, 0.010, 0.22, '#38bdf8', false);
+    B.addCyl(0, y1 + 0.048, 0, 0.56, 0.020, '#1e3a5f', false);
+    B.addCyl(0, y1 + 0.068, 0, 0.34, 0.010, '#38bdf8', false);
 
-    // 4 Grand Classical Civic Columns seated 100% underneath the Floor 2 structural slab (`±7.65 > rotH = 7.0`)
-    const colOff = rotH + 0.65; // 7.65 m (plinth inner edge = 7.14 m, completely covered by Floor 2 slab!)
+    // 4 Classical Civic Columns seated 100% beneath the Floor 2 structural slab (`±7.65 m`)
     for (const sx of [-colOff, colOff]) {
         for (const sz of [-colOff, colOff]) {
             addCivicColumn(B, sx, y1, sz, innerH1);
         }
     }
-    B.addPlant(-7.8, y1, 18.5);
-    B.addPlant(7.8, y1, 18.5);
+    B.addPlant(-7.2, y1, 18.8);
+    B.addPlant(7.2, y1, 18.8);
 
-    // Interior Glass-Framed Wing Partitions (wide 5.0 m archways into Cartography & Records!)
-    B.addWallZ(rearWallZ, inZ1, -wingX, y1, innerH1, 0.22, '#cbd5e1', [
-        { uCenter: 4.0, width: 5.0, yBottom: 0, yTop: 3.4, glass: false },
-        { uCenter: 14.2, width: 7.6, yBottom: 0.9, yTop: 3.4, glass: true },
-        { uCenter: -4.8, width: 6.4, yBottom: 0.9, yTop: 3.4, glass: true }
-    ]);
-    B.addWallZ(rearWallZ, inZ1, wingX, y1, innerH1, 0.22, '#cbd5e1', [
-        { uCenter: 4.0, width: 5.0, yBottom: 0, yTop: 3.4, glass: false },
-        { uCenter: 14.2, width: 7.6, yBottom: 0.9, yTop: 3.4, glass: true },
-        { uCenter: -4.8, width: 6.4, yBottom: 0.9, yTop: 3.4, glass: true }
-    ]);
+    // Floor 1 Wing Partition Walls (`ux = ±11.5`) with 5 m Open Ceremonial Archways (NO doors!)
+    for (const side of [-1, 1]) {
+        B.addWallZ(rearWallZ, inZ1, side * wingX, y1, innerH1, 0.22, '#cbd5e1', [
+            { uCenter: 4.0, width: 5.0, yBottom: 0, yTop: 3.6, glass: false },
+            { uCenter: 14.2, width: 7.6, yBottom: 0.9, yTop: 3.2, glass: true },
+            { uCenter: -4.8, width: 6.4, yBottom: 0.9, yTop: 3.2, glass: true }
+        ]);
+    }
 
-    // Rear Enclosing Walls for BOTH Floor 1 Wings (`z = -11.5`) — cleanly closing off the Elevator & Stairwell Hall!
+    // Floor 1 Rear Wing Enclosing Walls (`z = -11.5`) closing off both wings cleanly from the rear vertical core
     B.addWallX(inX0, -wingX, rearWallZ, y1, innerH1, 0.22, '#cbd5e1', [
-        { uCenter: -13.6, width: 1.8, yBottom: 0, yTop: 2.55, glass: false }
+        { uCenter: -13.6, width: 1.6, yBottom: 0, yTop: 2.50, glass: false }
     ]);
     B.addDoor({
-        ux: -13.6, y0: y1, uz: rearWallZ, width: 1.8, height: 2.55, wallThick: 0.22, alongX: true,
-        label: 'Cartography Hall (Rear)', isSliding: true
+        ux: -13.6, y0: y1, uz: rearWallZ, width: 1.6, height: 2.50, wallThick: 0.22, alongX: true,
+        label: 'Cartography Hall (Rear Door)', color: '#475569'
     });
     B.addWallX(wingX, inX1, rearWallZ, y1, innerH1, 0.22, '#cbd5e1', [
-        { uCenter: 13.6, width: 1.8, yBottom: 0, yTop: 2.55, glass: false }
+        { uCenter: 13.6, width: 1.6, yBottom: 0, yTop: 2.50, glass: false },
+        { uCenter: 21.2, width: 6.4, yBottom: 0.9, yTop: 3.2, glass: true }
     ]);
     B.addDoor({
-        ux: 13.6, y0: y1, uz: rearWallZ, width: 1.8, height: 2.55, wallThick: 0.22, alongX: true,
-        label: 'Public Records (Rear)', isSliding: true
+        ux: 13.6, y0: y1, uz: rearWallZ, width: 1.6, height: 2.50, wallThick: 0.22, alongX: true,
+        label: 'Public Records (Rear Door)', color: '#475569'
     });
 
-    // ---------- WEST WING (Floor 1): URBAN PLANNING & CARTOGRAPHY HALL ----------
-    // Centerpiece: Large Illuminated Interactive 3D City Base Map Table (`ux = -20.1, uz = +4.0`)
+    // ---------- WEST WING (Floor 1): URBAN PLANNING & CARTOGRAPHY HALL (Self-Serve) ----------
     const mapUX = -wingCenterX;
     const mapUZ = 4.0;
-    B.addBox(mapUX, y1, mapUZ, 5.6, 0.88, 3.8, '#1e293b', true, true);
-    B.addBox(mapUX, y1 + 0.88, mapUZ, 5.8, 0.08, 4.0, '#475569', false, true);
-    B.addBox(mapUX, y1 + 0.96, mapUZ, 5.2, 0.03, 3.4, '#07182b', false);
+    // Centerpiece Illuminated 3D City Base Map Table (`5.6 m × 3.8 m`)
+    B.addBox(mapUX, y1, mapUZ, 4.6, 0.84, 2.8, '#1e293b', true, true);
+    B.addBox(mapUX, y1 + 0.84, mapUZ, 5.6, 0.14, 3.8, '#334155', true, true);
+    B.addBox(mapUX, y1 + 0.98, mapUZ, 5.2, 0.015, 3.4, '#0f172a', false);
     // Glowing stylized circular city terrace & street grid relief right on top of the table
-    B.addCyl(mapUX, y1 + 0.99, mapUZ, 1.45, 0.022, '#0ea5e9', false);
-    B.addCyl(mapUX, y1 + 1.012, mapUZ, 1.32, 0.018, '#0f2942', false);
-    B.addBox(mapUX, y1 + 1.030, mapUZ, 2.5, 0.014, 0.08, '#38bdf8', false);
-    B.addBox(mapUX, y1 + 1.032, mapUZ, 0.08, 0.014, 2.5, '#38bdf8', false);
-    B.addBox(mapUX - 0.45, y1 + 1.030, mapUZ + 0.35, 0.24, 0.16, 0.24, '#22d3ee', false);
-    B.addBox(mapUX + 0.35, y1 + 1.030, mapUZ - 0.25, 0.20, 0.24, 0.20, '#38bdf8', false);
-    B.addBox(mapUX - 0.15, y1 + 1.030, mapUZ - 0.55, 0.34, 0.12, 0.22, '#f59e0b', false);
-    B.addBox(mapUX + 0.55, y1 + 1.030, mapUZ + 0.45, 0.28, 0.05, 0.28, '#34d399', false);
+    B.addCyl(mapUX, y1 + 0.995, mapUZ, 1.45, 0.022, '#0ea5e9', false);
+    B.addCyl(mapUX, y1 + 1.017, mapUZ, 1.32, 0.018, '#0f2942', false);
+    B.addBox(mapUX, y1 + 1.035, mapUZ, 2.5, 0.014, 0.08, '#38bdf8', false);
+    B.addBox(mapUX, y1 + 1.037, mapUZ, 0.08, 0.014, 2.5, '#38bdf8', false);
+    B.addBox(mapUX - 0.45, y1 + 1.035, mapUZ + 0.35, 0.24, 0.16, 0.24, '#22d3ee', false);
+    B.addBox(mapUX + 0.35, y1 + 1.035, mapUZ - 0.25, 0.20, 0.24, 0.20, '#38bdf8', false);
+    B.addBox(mapUX - 0.15, y1 + 1.035, mapUZ - 0.55, 0.34, 0.12, 0.22, '#f59e0b', false);
+    B.addBox(mapUX + 0.55, y1 + 1.035, mapUZ + 0.45, 0.28, 0.05, 0.28, '#34d399', false);
 
-    // Grounded Wall-Mounted Blueprint & Site Plan Kiosk Terminal anchored flush to the Rear Wall (`z = -11.5`)!
+    // Grounded Wall-Mounted Blueprint & Site Plan Kiosk Terminal anchored flush to Rear Wall (`z = -11.5`)
     const wallKioskUX = -20.8;
     const wallKioskUZ = -10.94;
     B.addBox(wallKioskUX, y1, wallKioskUZ, 4.6, 0.96, 0.84, '#1e293b', true, true);
     B.addBox(wallKioskUX, y1 + 0.96, wallKioskUZ + 0.02, 4.72, 0.06, 0.90, '#475569', false, true);
-    // Solid steel vertical monitor support stanchions connecting console tabletop cleanly to wall display
     B.addBox(wallKioskUX - 1.35, y1 + 1.02, -11.22, 0.14, 0.34, 0.14, '#64748b', false, true);
     B.addBox(wallKioskUX + 1.35, y1 + 1.02, -11.22, 0.14, 0.34, 0.14, '#64748b', false, true);
     B.addBox(wallKioskUX, y1 + 1.28, -11.29, 4.2, 1.65, 0.14, '#0f172a', false, true);
     B.addBox(wallKioskUX, y1 + 1.40, -11.20, 3.85, 1.38, 0.04, '#0284c7', false);
 
-    // Public Drafting Tables & Seating inside Cartography Hall
+    // Public Drafting Table & Seating inside Cartography Hall
     B.addTableAndChairs(-wingCenterX, y1, 14.5, 3.6, 1.5, 4);
     B.addBench(-14.6, y1, -5.8, 3.2, false, { color: '#475569' });
     B.addPlant(-26.8, y1, 19.5);
     B.addPlant(-26.8, y1, -9.8);
 
     // ---------- EAST WING (Floor 1): PUBLIC RECORDS & ZONING ARCHIVE ----------
-    // Grounded Dual-Sided Self-Serve Terminal with Steel Support Stanchions (zero floating screen!)
     const eastKioskUX = wingCenterX;
     const eastKioskUZ = 4.0;
     B.addBox(eastKioskUX, y1, eastKioskUZ, 2.2, 0.96, 1.12, '#1e293b', true, true);
     B.addBox(eastKioskUX, y1 + 0.96, eastKioskUZ, 2.32, 0.06, 1.22, '#475569', false, true);
-    // Twin steel stanchions + central spine physically anchoring the monitor housing to the counter
+    // Solid steel vertical support stanchions physically anchoring the dual-sided monitor to the console
     B.addBox(eastKioskUX - 0.56, y1 + 1.02, eastKioskUZ, 0.12, 0.36, 0.14, '#64748b', false, true);
     B.addBox(eastKioskUX + 0.56, y1 + 1.02, eastKioskUZ, 0.12, 0.36, 0.14, '#64748b', false, true);
     B.addBox(eastKioskUX, y1 + 1.02, eastKioskUZ, 0.24, 0.36, 0.10, '#334155', false, true);
@@ -221,7 +308,6 @@ export function buildCityHallInterior(bldg) {
     B.addBox(eastKioskUX, y1 + 1.43, eastKioskUZ + 0.095, 1.64, 0.76, 0.03, '#38bdf8', false);
     B.addBox(eastKioskUX, y1 + 1.43, eastKioskUZ - 0.095, 1.64, 0.76, 0.03, '#38bdf8', false);
 
-    // Archive Shelving Banks & Public Reading Tables
     for (const sx of [17.5, 23.8]) {
         B.addBox(sx, y1, -7.2, 4.2, 2.6, 0.75, '#475569', true, true);
     }
@@ -239,9 +325,8 @@ export function buildCityHallInterior(bldg) {
     B.addLightPanel(0, y1 + innerH1 - 0.05, -16.5, 4.2, 2.0);
 
     /* ========================================================================
-     * FLOOR 2 (y = 5.28): MEZZANINE ROTUNDA, COUNCIL CHAMBER & PLANNING OFFICES
+     * FLOOR 2 (y = 6.40): MEZZANINE ROTUNDA, COUNCIL CHAMBER & PLANNING OFFICES
      * ======================================================================== */
-    // Floor 2 Slab with exact disjoint cutouts for BOTH the 14x14 Rotunda Well AND Rear Stairwell!
     B.addFloorSlab(0, y2, (rotH + inZ1) * 0.5, inX1 - inX0, inZ1 - rotH, 'tile', slabT, true);
     B.addFloorSlab((inX0 - rotH) * 0.5, y2, 0, (-rotH) - inX0, rotH * 2, 'tile', slabT, true);
     B.addFloorSlab((rotH + inX1) * 0.5, y2, 0, inX1 - rotH, rotH * 2, 'tile', slabT, true);
@@ -250,7 +335,7 @@ export function buildCityHallInterior(bldg) {
     B.addFloorSlab(swCX, y2, (sw.landZ - rotH) * 0.5, sw.x1 - sw.x0, (-rotH) - sw.landZ, 'tile', slabT, true);
     B.addFloorSlab(swCX, y2, (inZ0 + sw.z0) * 0.5, sw.x1 - sw.x0, sw.z0 - inZ0, 'concrete', slabT, true);
 
-    // Exterior Perimeter Walls (Floor 2 — every window strictly clear of interior wing walls!)
+    // Exterior Perimeter Walls (Floor 2 — strictly clear of interior wing walls)
     B.addWallX(-hw, hw, hd - 0.16, y2, innerH2, extT, '#e6e2d8', [
         { uCenter: 0, width: 12.0, yBottom: 0.75, yTop: 3.6, glass: true },
         { uCenter: -20.1, width: 11.6, yBottom: 0.75, yTop: 3.6, glass: true },
@@ -270,14 +355,14 @@ export function buildCityHallInterior(bldg) {
         { uCenter: -16.6, width: 5.0, yBottom: 1.0, yTop: 3.5, glass: true }
     ]);
 
-    // Matching Floor 2 Classical Civic Columns rising directly above Floor 1 columns to support the Skylight Drum!
+    // Matching Floor 2 Classical Civic Columns rising directly above Floor 1 columns
     for (const sx of [-colOff, colOff]) {
         for (const sz of [-colOff, colOff]) {
             addCivicColumn(B, sx, y2, sz, innerH2);
         }
     }
 
-    // Crisp Non-Overlapping Glass & Steel Balcony Balustrades framing the 14 m x 14 m Rotunda Well
+    // Crisp Non-Overlapping Glass & Steel Balcony Balustrades framing the 14 m × 14 m Rotunda Well
     const railPos = rotH + 0.08;
     const railSpan = rotH * 2 - 0.02;
     for (const sx of [-railPos, railPos]) {
@@ -318,7 +403,7 @@ export function buildCityHallInterior(bldg) {
         label: 'Municipal Planning Office', isSliding: true
     });
 
-    // Rear Enclosing Walls for BOTH Floor 2 Rooms (`z = -11.5`) — zero unintended open back gaps!
+    // Rear Enclosing Walls for BOTH Floor 2 Rooms (`z = -11.5`)
     B.addWallX(inX0, -wingX, rearWallZ, y2, innerH2, 0.20, '#cbd5e1', [
         { uCenter: -13.6, width: 1.6, yBottom: 0, yTop: 2.50, glass: false }
     ]);
@@ -335,7 +420,7 @@ export function buildCityHallInterior(bldg) {
         label: 'Planning Office (Rear Door)', color: '#475569'
     });
 
-    // City Council Chamber Interior (West Wing): Elevated Dais, Podium & Public Gallery Benches
+    // City Council Chamber Interior (West Wing)
     B.addFloorSlab(-25.8, y2 + 0.36, 4.0, 5.0, 14.0, 'wood', 0.36, true);
     B.addBox(-24.4, y2 + 0.36, 4.0, 1.15, 1.02, 11.2, '#5a3e28', true);
     B.addBox(-20.4, y2, 4.0, 0.85, 1.15, 1.05, '#334155', true);
@@ -364,7 +449,6 @@ export function buildCityHallInterior(bldg) {
         const fy = fl === 0 ? y1 : y2;
         const fh = fl === 0 ? innerH1 : innerH2;
 
-        // Glass Civic Elevator (opens +X into rear hall)
         const eHW = elev.hw;
         B.addWallZ(elev.uz - eHW, elev.uz + eHW, elev.ux - eHW, fy, fh, 0.18, '#334155', [
             { uCenter: elev.uz, width: 2.2, yBottom: 0.4, yTop: fh - 0.5, glass: true }
@@ -379,7 +463,6 @@ export function buildCityHallInterior(bldg) {
         B.addBox(elev.ux + eHW + 0.12, fy + 2.90, elev.uz, 0.08, 0.22, 1.4, '#38bdf8', false);
         B.addLightPanel(elev.ux, fy + fh - 0.05, elev.uz, 1.5, 1.5);
 
-        // Concrete Stairwell (opens -X into rear hall)
         B.addWallX(sw.x0 - 0.12, sw.x1 + 0.12, sw.z0, fy, fh, 0.20, '#64748b', []);
         B.addWallX(sw.x0 - 0.12, sw.x1 + 0.12, sw.z1, fy, fh, 0.20, '#64748b', []);
         B.addWallZ(sw.z0, sw.z1, sw.x1, fy, fh, 0.20, '#64748b', []);
@@ -398,7 +481,6 @@ export function buildCityHallInterior(bldg) {
             B.addStaircaseZ(swCX + 1.45, sw.landZ, sw.midZ, fy, yMid, 2.55, '#94a3b8', -1);
             B.addStaircaseZ(swCX - 1.45, sw.midZ, sw.landZ, yMid, y2, 2.55, '#94a3b8', 1);
         } else {
-            // Open tubular steel top-landing guardrail grounded cleanly on Floor 2
             const railX0 = swCX - 0.18;
             const railX1 = sw.x1 - 0.11;
             const railW = railX1 - railX0;
@@ -463,10 +545,7 @@ export function buildCityHallInterior(bldg) {
         };
     }
 
-    const interactables = [];
-
-    // Register Self-Serve Interactive City Hall Terminals (Zero Clerks Required!)
-    interactables.push(
+    const interactables = [
         createShopInteractable({
             B,
             grp: compiled.grp,
@@ -509,7 +588,7 @@ export function buildCityHallInterior(bldg) {
             hitOffsetY: 1.1,
             onInteract: () => openCityHallUI(bldg.c, { initialView: 'map' })
         })
-    );
+    ];
 
     return {
         compiled,

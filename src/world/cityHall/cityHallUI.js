@@ -108,17 +108,22 @@ export function openCityHallUI(city, { initialView = 'map' } = {}) {
 
         const e = selectedEntity;
         const labels = getEntityFloorLabels(e);
+        const interiorLevels = e.kind === 'building' ? Math.max(1, labels.length - 1) : labels.length;
         const btnLabel = e.kind === 'park'
             ? 'Open 2D Park Site Plan'
             : e.kind === 'plot'
                 ? 'Open 2D Lot Survey'
-                : `Open 2D Floor Plan (${labels.length} ${labels.length === 1 ? 'Level' : 'Levels'})`;
+                : `Open 2D Floor Plan (${interiorLevels} ${interiorLevels === 1 ? 'Floor' : 'Floors'})`;
 
         const extraLine = e.kind === 'park'
             ? `Solar Hoverbike Charger: <b class="${e.hasCharger ? 'text-emerald-300' : 'text-slate-400'}">${e.hasCharger ? 'Installed' : 'None'}</b>`
             : e.kind === 'building'
-                ? `Footprint: <b class="text-sky-200">${Math.round(e.w)} m × ${Math.round(e.d)} m</b> &bull; Levels: <b class="text-cyan-200">${labels.length}</b>`
+                ? `Footprint: <b class="text-sky-200">${Math.round(e.w)} m × ${Math.round(e.d)} m</b> &bull; Site + <b class="text-cyan-200">${interiorLevels}F</b>`
                 : `Status: <b class="text-amber-300">Reserved Empty Lot</b>`;
+
+        const siteBtnHtml = e.kind === 'building'
+            ? `<button type="button" data-open-site class="w-full py-1.5 rounded-xl text-[11px] font-bold bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200 border border-emerald-400/45 cursor-pointer transition">Open 2D Exterior Site Plan</button>`
+            : '';
 
         sidebarInfoEl.innerHTML =
             `<div class="bg-slate-900/90 rounded-xl p-3 border border-cyan-400/45 space-y-2">` +
@@ -130,12 +135,22 @@ export function openCityHallUI(city, { initialView = 'map' } = {}) {
                     `</div>` +
                 `</div>` +
                 `<div class="text-[10px] mono text-slate-300 bg-slate-950/70 rounded-lg px-2.5 py-1.5 border border-slate-800">${extraLine}</div>` +
-                `<button type="button" data-open-plan class="w-full py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-cyan-500 to-sky-500 hover:from-cyan-400 hover:to-sky-400 text-white shadow-md shadow-cyan-500/20 cursor-pointer transition">${btnLabel}</button>` +
+                `<div class="space-y-1.5">` +
+                    `<button type="button" data-open-plan class="w-full py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-cyan-500 to-sky-500 hover:from-cyan-400 hover:to-sky-400 text-white shadow-md shadow-cyan-500/20 cursor-pointer transition">${btnLabel}</button>` +
+                    siteBtnHtml +
+                `</div>` +
             `</div>`;
 
         const openBtn = sidebarInfoEl.querySelector('[data-open-plan]');
         if (openBtn) {
             openBtn.addEventListener('click', () => {
+                currentFloorIdx = e.kind === 'building' && labels.length > 1 ? 1 : 0;
+                switchView('plan');
+            });
+        }
+        const siteBtn = sidebarInfoEl.querySelector('[data-open-site]');
+        if (siteBtn) {
+            siteBtn.addEventListener('click', () => {
                 currentFloorIdx = 0;
                 switchView('plan');
             });
@@ -193,8 +208,9 @@ export function openCityHallUI(city, { initialView = 'map' } = {}) {
                 const id = btn.getAttribute('data-dir-id');
                 const found = allEntities.find(it => it.id === id);
                 if (!found) return;
+                const stayOnSite = activeView === 'plan' && currentFloorIdx === 0;
                 selectedEntity = found;
-                currentFloorIdx = 0;
+                currentFloorIdx = found.kind === 'building' && !stayOnSite ? 1 : 0;
                 if (mapCtrl) mapCtrl.setSelected(found.id, true);
                 renderSidebarSelected();
                 renderDirectory();
@@ -409,7 +425,7 @@ export function openCityHallUI(city, { initialView = 'map' } = {}) {
                     if (!planTelemetryEl) return;
                     const parts = [];
                     if (t.floorDef) {
-                        parts.push(`ELEV +${t.floorDef.y0.toFixed(2)}m`);
+                        parts.push(t.floorDef.isSitePlan ? 'SHEET: EXTERIOR SITE PLAN' : `ELEV +${t.floorDef.y0.toFixed(2)}m`);
                     }
                     parts.push(`ZOOM ${t.zoom.toFixed(1)}×`);
                     if (t.hoverPt) {
