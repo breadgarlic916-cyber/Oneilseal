@@ -113,9 +113,9 @@ const DISPLAY_BAYS = [
         accentHex: '#ef4444',
         theme: 'crimson',
         badgeText: 'Mid-Tier Track Racer',
-        tagline: 'Matte Black & Crimson Carbon Racer (#07) • 90 mph ApexJet Drive, MotoGP Winglets & 10.4 Track Grip',
-        highlightLabel: 'ACCEL / GRIP',
-        highlightValue: '19.5 m/s² • 10.4',
+        tagline: 'Matte Black & Crimson Carbon Racer (#07) • 90 mph ApexJet Drive, MotoGP Winglets & Track Drift Tuning',
+        highlightLabel: 'ACCEL / DRIFT',
+        highlightValue: '19.5 m/s² • 2.8 Grip',
         rotY: 0.14,
         spin: false
     },
@@ -146,8 +146,8 @@ const DISPLAY_BAYS = [
         theme: 'trophy',
         badgeText: 'Limited N° 01/50',
         tagline: 'Royal Purple & 24K Gold Trophy Hyperbike • 380 mph Singularity Drive, 1,200 Wh Gold-State Vault & 34 m/s² Launch',
-        highlightLabel: 'LAUNCH / GRIP',
-        highlightValue: '34 m/s² • 12.8',
+        highlightLabel: 'LAUNCH / DRIFT',
+        highlightValue: '34 m/s² • 2.6 Grip',
         rotY: 0.06,
         spin: false
     }

@@ -119,7 +119,13 @@ function findNearestYardSign(maxDist = 3.2) {
     return best;
 }
 
-export function findNearestInteraction() {
+/**
+ * Find the nearest `[E]` / `[Q]` / `[R]` / `[G]` / `[X]` environment interaction
+ * (doors, elevators, terminals, shop counters, yard signs, chargers, shutters, LumaStats).
+ * Strictly separated from `[F]` vehicle prompts so a parked hoverbike/forklift/yard dog
+ * right beside a doorway NEVER hijacks or blocks opening the door!
+ */
+function findNearestEInteraction() {
     if (uiState.isExteriorView || truck.active || forklift.active || yardDog.active || uiState.ride || bike.on) {
         return null;
     }
@@ -229,13 +235,6 @@ export function findNearestInteraction() {
     const nearCharger = findNearestParkCharger(3.6);
     if (nearCharger) return { kind: 'park_charger', charger: nearCharger };
 
-    const nearBike = findNearbyDeployedBike(4.2);
-    if (nearBike) return { kind: 'hoverbike', bikeItem: nearBike };
-
-    const nearFl = findNearbyForklift(4.5);
-    if (nearFl) return { kind: 'forklift', hit: nearFl };
-    const nearYd = findNearbyYardDog(5.2);
-    if (nearYd) return { kind: 'yarddog', hit: nearYd };
     if (bestDoor && (!bestShutter || bestDoorDist <= bestShutterDist + 0.35)) return bestDoor;
     if (bestCustom) return bestCustom;
     if (bestShutter) return bestShutter;
@@ -261,6 +260,30 @@ export function findNearestInteraction() {
     return null;
 }
 
+/**
+ * Find the nearest mountable `[F]` vehicle (deployed hoverbike, forklift, or Yard Dog).
+ */
+function findNearestVehicleInteraction() {
+    if (uiState.isExteriorView || truck.active || forklift.active || yardDog.active || uiState.ride || bike.on) {
+        return null;
+    }
+
+    const nearBike = findNearbyDeployedBike(4.2);
+    if (nearBike) return { kind: 'hoverbike', bikeItem: nearBike };
+
+    const nearFl = findNearbyForklift(4.5);
+    if (nearFl) return { kind: 'forklift', hit: nearFl };
+
+    const nearYd = findNearbyYardDog(5.2);
+    if (nearYd) return { kind: 'yarddog', hit: nearYd };
+
+    return null;
+}
+
+export function findNearestInteraction() {
+    return findNearestEInteraction() || findNearestVehicleInteraction();
+}
+
 /* ============================================================================
  * ELEVATOR TRAVEL & KEYBOARD INTERACTION DISPATCH
  * ============================================================================ */
@@ -280,7 +303,7 @@ function moveElevator(entry, el, nextFloor) {
 }
 
 export function interactInterior(code) {
-    const hit = findNearestInteraction();
+    const hit = findNearestEInteraction();
 
     if (code === 'KeyX') {
         if (hit && hit.kind === 'lumastat') {
@@ -399,88 +422,116 @@ export function interactInterior(code) {
  * PER-FRAME PROMPT FORMATTING
  * ============================================================================ */
 
+function formatEInteractionPrompt(hit) {
+    if (!hit) return '';
+    if (hit.kind === 'elevator') {
+        const el = hit.elevator;
+        const fLabel = el.floorLabels
+            ? el.floorLabels[hit.curFloor]
+            : hit.curFloor === 0 ? 'Lobby' : hit.curFloor === el.maxFloor ? 'Roof' : `Floor ${hit.curFloor + 1}`;
+        const topKeyLabel = el.floorLabels ? 'Top Floor' : 'Roof';
+        return el.maxFloor === 1 && el.floorLabels
+            ? `Elevator (${fLabel}) — [E] ${el.floorLabels[1]} • [Q] ${el.floorLabels[0]}`
+            : `Elevator (${fLabel}) — [E] Up • [Q] Down • [R] ${topKeyLabel} • [G] Lobby`;
+    }
+    if (hit.kind === 'dc_terminal') {
+        return '[E] / [Tab]+Click: Open BOL Paperwork & Yard Console';
+    }
+    if (hit.kind === 'storage_kiosk') {
+        return '[E] / [Tab]+Click: Orbital Vault Moving & Storage Leasing Desk';
+    }
+    if (hit.kind === 'custom_interactable') {
+        return hit.item.prompt || `[E] / [Tab]+Click: ${hit.item.label || 'Interact'}`;
+    }
+    if (hit.kind === 'yard_sign') {
+        const b = hit.sign.bldg;
+        const owned = ownsBuilding(getBuildingKey(b));
+        return owned
+            ? `[E] Manage Owned ${b.label} (Sell / Property Status)`
+            : `[E] For Sale Sign — ${b.label} (${getHousePrice(b).toLocaleString()} Aero)`;
+    }
+    if (hit.kind === 'park_charger') {
+        const backBike = getEquippedHoverbike();
+        const chLabel = hit.charger.label || 'Park Hoverbike Recharge Station';
+        if (backBike && !bike.deployed) {
+            const st = computeHoverbikeStats(backBike);
+            const pct = Math.min(100, Math.round((backBike.chargeWh / Math.max(1, st.capacityWh)) * 100));
+            return pct < 100
+                ? `[E] Dock ${backBike.makeName} — ${backBike.modelName} to Charge (${pct}%) • [Tab]+Click Console`
+                : `[E] / [Tab]+Click: ${chLabel} (100% Full)`;
+        }
+        return `[E] / [Tab]+Click: ${chLabel}`;
+    }
+    if (hit.kind === 'lumastat') {
+        return `${hit.ls.label} LumaStat — Press [Tab] for Mouse Cursor & Click Panel`;
+    }
+    if (hit.kind === 'shutter') {
+        const zState = getZoneState(hit.entry.key, hit.sh.zoneId);
+        return `[E] / [X] ${zState.shuttersClosed ? 'Open' : 'Close'} ${hit.sh.label}`;
+    }
+    if (hit.kind === 'door') {
+        const access = getDoorAccess(hit.entry, hit.door);
+        if (!access.allowed) {
+            return `Locked — ${hit.door.label} (${access.reason})`;
+        }
+        const tag = access.isPlayerHome && hit.door.accessTag === 'apt_unit'
+            ? ' (Your Apartment)'
+            : access.isPlayerHome && hit.door.accessTag === 'storage_unit'
+                ? ' (Your Storage Vault)'
+                : '';
+        return `[E] ${hit.door.open ? 'Close' : 'Open'} ${hit.door.label}${tag}`;
+    }
+    if (hit.kind === 'enter_unloaded') {
+        if (hit.target.type === 'house' && !ownsBuilding(hit.target._key)) {
+            return `Locked — ${hit.target.label} (Private Residence)`;
+        }
+        return `[E] Enter ${hit.target.label}`;
+    }
+    return '';
+}
+
+function formatVehiclePrompt(hit, compact = false) {
+    if (!hit) return '';
+    if (hit.kind === 'hoverbike') {
+        const shortName = hit.bikeItem ? hit.bikeItem.modelName : 'Hoverbike';
+        const fullName = hit.bikeItem ? `${hit.bikeItem.makeName} — ${hit.bikeItem.modelName}` : 'Hoverbike';
+        const cargoCount = hit.bikeItem && Array.isArray(hit.bikeItem.storedItems) ? hit.bikeItem.storedItems.length : 0;
+        if (compact) {
+            return cargoCount > 0
+                ? `[F] Ride ${shortName}`
+                : `[F] Ride ${shortName} • [B] Stow`;
+        }
+        return cargoCount > 0
+            ? `[F] Ride ${fullName} (${cargoCount} Cargo Loaded — Unload at Storage to Stow)`
+            : `[F] Ride ${fullName} • [B] Stow on Back`;
+    }
+    if (hit.kind === 'forklift') {
+        return compact ? '[F] Drive Forklift' : '[F] Drive Electric Forklift (Warehouse Work Orders)';
+    }
+    if (hit.kind === 'yarddog') {
+        return compact
+            ? `[F] Drive ${hit.hit.unit.code}`
+            : `[F] Drive Electric Yard Dog ${hit.hit.unit.code} (Yard Move Orders)`;
+    }
+    return '';
+}
+
 export function updateInteractionPrompt() {
     if (uiState.cursorMode) {
         setPrompt('');
         return;
     }
 
-    const hit = findNearestInteraction();
-    if (!hit) {
+    const eHit = findNearestEInteraction();
+    const vHit = findNearestVehicleInteraction();
+
+    if (eHit && vHit) {
+        setPrompt(`${formatEInteractionPrompt(eHit)}  |  ${formatVehiclePrompt(vHit, true)}`);
+    } else if (eHit) {
+        setPrompt(formatEInteractionPrompt(eHit));
+    } else if (vHit) {
+        setPrompt(formatVehiclePrompt(vHit, false));
+    } else {
         setPrompt('');
-    } else if (hit.kind === 'elevator') {
-        const el = hit.elevator;
-        const fLabel = el.floorLabels
-            ? el.floorLabels[hit.curFloor]
-            : hit.curFloor === 0 ? 'Lobby' : hit.curFloor === el.maxFloor ? 'Roof' : `Floor ${hit.curFloor + 1}`;
-        const topKeyLabel = el.floorLabels ? 'Top Floor' : 'Roof';
-        setPrompt(
-            el.maxFloor === 1 && el.floorLabels
-                ? `Elevator (${fLabel}) — [E] ${el.floorLabels[1]} • [Q] ${el.floorLabels[0]}`
-                : `Elevator (${fLabel}) — [E] Up • [Q] Down • [R] ${topKeyLabel} • [G] Lobby`
-        );
-    } else if (hit.kind === 'dc_terminal') {
-        setPrompt('[E] / [Tab]+Click: Open BOL Paperwork & Yard Console');
-    } else if (hit.kind === 'storage_kiosk') {
-        setPrompt('[E] / [Tab]+Click: Orbital Vault Moving & Storage Leasing Desk');
-    } else if (hit.kind === 'custom_interactable') {
-        setPrompt(hit.item.prompt || `[E] / [Tab]+Click: ${hit.item.label || 'Interact'}`);
-    } else if (hit.kind === 'yard_sign') {
-        const b = hit.sign.bldg;
-        const owned = ownsBuilding(getBuildingKey(b));
-        setPrompt(
-            owned
-                ? `[E] Manage Owned ${b.label} (Sell / Property Status)`
-                : `[E] For Sale Sign — ${b.label} (${getHousePrice(b).toLocaleString()} Aero)`
-        );
-    } else if (hit.kind === 'park_charger') {
-        const backBike = getEquippedHoverbike();
-        const chLabel = hit.charger.label || 'Park Hoverbike Recharge Station';
-        if (backBike && !bike.deployed) {
-            const st = computeHoverbikeStats(backBike);
-            const pct = Math.min(100, Math.round((backBike.chargeWh / Math.max(1, st.capacityWh)) * 100));
-            setPrompt(
-                pct < 100
-                    ? `[E] Dock ${backBike.makeName} — ${backBike.modelName} to Charge (${pct}%) • [Tab]+Click Console`
-                    : `[E] / [Tab]+Click: ${chLabel} (100% Full)`
-            );
-        } else {
-            setPrompt(`[E] / [Tab]+Click: ${chLabel}`);
-        }
-    } else if (hit.kind === 'hoverbike') {
-        const bName = hit.bikeItem ? `${hit.bikeItem.makeName} — ${hit.bikeItem.modelName}` : 'Hoverbike';
-        const cargoCount = hit.bikeItem && Array.isArray(hit.bikeItem.storedItems) ? hit.bikeItem.storedItems.length : 0;
-        setPrompt(
-            cargoCount > 0
-                ? `[F] Ride ${bName} (${cargoCount} Cargo Loaded — Unload at Storage to Stow)`
-                : `[F] Ride ${bName} • [B] Stow on Back`
-        );
-    } else if (hit.kind === 'forklift') {
-        setPrompt('[F] Drive Electric Forklift (Warehouse Work Orders)');
-    } else if (hit.kind === 'yarddog') {
-        setPrompt(`[F] Drive Electric Yard Dog ${hit.hit.unit.code} (Yard Move Orders)`);
-    } else if (hit.kind === 'lumastat') {
-        setPrompt(`${hit.ls.label} LumaStat — Press [Tab] for Mouse Cursor & Click Panel`);
-    } else if (hit.kind === 'shutter') {
-        const zState = getZoneState(hit.entry.key, hit.sh.zoneId);
-        setPrompt(`[E] / [X] ${zState.shuttersClosed ? 'Open' : 'Close'} ${hit.sh.label}`);
-    } else if (hit.kind === 'door') {
-        const access = getDoorAccess(hit.entry, hit.door);
-        if (!access.allowed) {
-            setPrompt(`Locked — ${hit.door.label} (${access.reason})`);
-        } else {
-            const tag = access.isPlayerHome && hit.door.accessTag === 'apt_unit'
-                ? ' (Your Apartment)'
-                : access.isPlayerHome && hit.door.accessTag === 'storage_unit'
-                    ? ' (Your Storage Vault)'
-                    : '';
-            setPrompt(`[E] ${hit.door.open ? 'Close' : 'Open'} ${hit.door.label}${tag}`);
-        }
-    } else if (hit.kind === 'enter_unloaded') {
-        if (hit.target.type === 'house' && !ownsBuilding(hit.target._key)) {
-            setPrompt(`Locked — ${hit.target.label} (Private Residence)`);
-        } else {
-            setPrompt(`[E] Enter ${hit.target.label}`);
-        }
     }
 }

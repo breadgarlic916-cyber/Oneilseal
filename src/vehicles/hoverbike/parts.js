@@ -222,7 +222,7 @@ export const SHEARS = {
         tier: 2,
         massKg: 4.8,
         turnRateRad: 2.30,
-        grip: 8.8,
+        grip: 4.6,
         bankAngleRad: 0.30
     },
     sh_velox_trackvane: {
@@ -232,7 +232,7 @@ export const SHEARS = {
         tier: 2,
         massKg: 4.1,
         turnRateRad: 2.65,
-        grip: 10.4,
+        grip: 2.8,
         bankAngleRad: 0.38
     },
     sh_meridian_glidewing: {
@@ -252,7 +252,7 @@ export const SHEARS = {
         tier: 3,
         massKg: 5.5,
         turnRateRad: 2.75,
-        grip: 12.8,
+        grip: 2.6,
         bankAngleRad: 0.39
     },
     sh_strider_carve2: {
