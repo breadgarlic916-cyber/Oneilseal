@@ -1,4 +1,5 @@
 /**
+ * File: src/world/weather.js
  * Mirror-Driven Orbital Weather & Rain Engine
  *
  * When the giant exterior sunlight mirrors angle shut in the evening (17:00 -> 19:30),
@@ -444,7 +445,7 @@ export function updateWeather(dt) {
 
     // Determine exact player elevation (works accurately even hovering below 0 m over carved river reaches!)
     const gAt = groundAt(player.theta, player.z);
-    const playerElev = (bike.on ? Math.max(gAt, -0.5) : gAt) + player.h;
+    const playerElev = gAt + player.h;
     const surfaceBelow = Math.max(-5.5, getSupportHeight(player.theta, player.z, playerElev, 0.5));
     const altAboveSurface = Math.max(0, playerElev - surfaceBelow);
     const playerCeil = getCeilingHeight(player.theta, player.z, playerElev, 0.35);

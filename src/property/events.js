@@ -4,8 +4,14 @@
 
 const ownershipListeners = new Set();
 
+/**
+ * Subscribe to ownership, lease, or storage-crate updates.
+ * Returns an unsubscribe callback for clean interior unload disposal.
+ */
 export function registerOwnershipListener(fn) {
-    if (typeof fn === 'function') ownershipListeners.add(fn);
+    if (typeof fn !== 'function') return () => {};
+    ownershipListeners.add(fn);
+    return () => ownershipListeners.delete(fn);
 }
 
 export function notifyOwnershipChanged(eventInfo = {}) {

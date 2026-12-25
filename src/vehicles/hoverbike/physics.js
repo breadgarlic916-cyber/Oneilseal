@@ -1,13 +1,16 @@
 /**
+ * File: src/vehicles/hoverbike/physics.js
  * Component-Driven Hoverbike Deploy/Stow ([B]), Mount/Dismount ([F]),
- * Flight Physics, Shear Drift/Grip, Inertial Regen & Live Component Animations
+ * Flight Physics, Shear Drift/Grip, Inertial Regen & Anti-Softlock Safeguards
  *
  * Vehicle Workflow:
- *  - Press [B] on foot to place your equipped Back-slot hoverbike down in front of you
- *    (idling softly above the ground on its glowing Casimir Null Drive rings).
+ *  - Press [B] on foot to place your equipped Back-slot hoverbike down in front of you.
  *  - Walk up to your deployed hoverbike and press [F] to mount & ride (or [B] to stow back onto your back).
- *  - While riding, descend close to a surface and press [F] to dismount cleanly onto the ground
- *    while leaving the hoverbike parked right where you stepped off!
+ *  - If cargo is loaded in the bike's Cargo Mod slots, you cannot stow it on your back;
+ *    double-pressing [B] remotely recalls it right in front of you with its cargo intact!
+ *  - While riding, press [F] near any surface to dismount cleanly. If ever wedged or hovering
+ *    off-ground where you can't descend, double-tap [F] to force-dismount or double-tap [B]
+ *    to emergency-stow & unstick!
  */
 
 import { CONFIG, SPEED_MODES } from '../../config.js';
@@ -24,21 +27,21 @@ import {
 } from '../../state.js';
 import { wrapAngle, groundAt } from '../../math.js';
 import { positionOnCylinder } from '../../world/assets.js';
-import { cityBlocked, getSupportHeight, getCeilingHeight } from '../../world/streaming.js';
-import { isBlocked3D } from '../../world/collision.js';
+import { isBlocked3D, getSupportHeight, getCeilingHeight } from '../../world/collision.js';
 import { dom, showToast } from '../../ui/hud.js';
 import { createHoverbikeItem, computeHoverbikeStats } from './parts.js';
 import { makeHoverbikeMesh, disposeHoverbikeMesh } from './mesh.js';
 
-const PARK_HOVER_OFFSET = 0.14; // Keeps underside Casimir pods & Shears hovering ~26 cm above pavement
+const PARK_HOVER_OFFSET = 0.14;
 let lastFarRecallMs = 0;
+let lastForceDismountMs = 0;
+let lastRideStowMs = 0;
 let lowBatWarned = false;
 
-/**
- * Retrieve the currently equipped hoverbike from `equipment.back`.
- * Before the Equipment Manager initializes `equipment.initialized`, automatically
- * provisions the default Viceroy — The Hobbyist into `equipment.back`.
- */
+function hasLoadedCargo(bikeItem) {
+    return Boolean(bikeItem && Array.isArray(bikeItem.storedItems) && bikeItem.storedItems.length > 0);
+}
+
 export function getEquippedHoverbike() {
     if (!equipment.initialized && !equipment.back) {
         equipment.back = createHoverbikeItem('viceroy_hobbyist');
@@ -48,10 +51,6 @@ export function getEquippedHoverbike() {
         : null;
 }
 
-/**
- * Compatibility no-op: hoverbikes hold their charge when stowed and now recharge at
- * City Park Hoverbike Recharge Stations (or partially via Inertial Dampener regen braking).
- */
 export function applyStowedBatteryRecharge(bikeItem, nowMs = performance.now()) {
     if (!bikeItem) return;
     bikeItem.lastStowedAt = nowMs;
@@ -117,7 +116,6 @@ export function forceStowBike(silent = false) {
 
 /**
  * Check if the player is standing right beside their deployed (parked) hoverbike.
- * Returns the equipped hoverbike item if within `maxDist` meters, else `null`.
  */
 export function findNearbyDeployedBike(maxDist = 4.2) {
     if (
@@ -142,15 +140,12 @@ export function findNearbyDeployedBike(maxDist = 4.2) {
     const dist = Math.hypot(dS, dZ);
     const dY = Math.abs(pElev - (bike.elev - PARK_HOVER_OFFSET));
 
-    if (dist <= maxDist && dY <= 2.4) {
+    if (dist <= maxDist && dY <= 2.6) {
         return bikeItem;
     }
     return null;
 }
 
-/**
- * Find a clean, obstacle-free spot directly in front of the player to place the hoverbike down.
- */
 function findPlacementSpot() {
     const curG = groundAt(player.theta, player.z);
     const curElev = curG + player.h;
@@ -175,10 +170,8 @@ function findPlacementSpot() {
         const dz = fwdZ * fOff + rightZ * rOff;
         const th = player.theta + ds / CONFIG.RADIUS;
         const z = Math.max(-CONFIG.LENGTH / 2 + 120, Math.min(CONFIG.LENGTH / 2 - 120, player.z + dz));
-        const gAt = groundAt(th, z);
         const supH = getSupportHeight(th, z, curElev + 0.55, 0.55);
 
-        if (gAt < -0.9 && supH < -0.5) continue;
         if (Math.abs(supH - curElev) > 1.35) continue;
         if (!isBlocked3D(th, z, supH + 0.05, 0.72, 1.35)) {
             return { th, z, supH };
@@ -186,20 +179,84 @@ function findPlacementSpot() {
     }
 
     const supH = getSupportHeight(player.theta, player.z, curElev + 0.55, 0.45);
-    if (curG < -0.9 && supH < -0.5) return null;
     return { th: player.theta, z: player.z, supH };
 }
 
 /**
- * Press [B]: Place your Back-slot hoverbike down in front of you, or stow your parked hoverbike back on your back.
+ * Cleanly step the player off a riding hoverbike onto `supH` (or free-fall cleanly if mid-air).
+ */
+function completeRideDismount(supH, { stowIfEmpty = false, forceFreeFall = false } = {}) {
+    const bikeItem = getEquippedHoverbike();
+    const cargoCount = hasLoadedCargo(bikeItem) ? bikeItem.storedItems.length : 0;
+
+    if (stowIfEmpty && cargoCount === 0) {
+        forceStowBike(true);
+        showToast('Force-dismounted & stowed hoverbike onto your back!');
+        return;
+    }
+
+    if (bikeItem) bikeItem.lastStowedAt = performance.now();
+
+    bike.on = false;
+    bike.deployed = true;
+    bike.cyl = player.cylinder;
+    bike.theta = player.theta;
+    bike.z = player.z;
+    bike.elev = supH + PARK_HOVER_OFFSET;
+    bike.speed = 0;
+    bike.vs = 0;
+    bike.vz = 0;
+    bike.vy = 0;
+    bike.bank = 0;
+
+    if (bike.mesh) {
+        bike.mesh.visible = true;
+        if (bike.mesh.userData?.inner) bike.mesh.userData.inner.rotation.set(0, 0, 0);
+        positionOnCylinder(bike.mesh, bike.theta, bike.z, bike.elev, bike.head);
+    }
+
+    const leftS = -Math.sin(bike.head) * 1.3;
+    const leftZ = Math.cos(bike.head) * 1.3;
+    const exitCandidates = [
+        [bike.theta + leftS / CONFIG.RADIUS, bike.z + leftZ],
+        [bike.theta - leftS / CONFIG.RADIUS, bike.z - leftZ],
+        [bike.theta, bike.z]
+    ];
+    for (let i = 0; i < exitCandidates.length; i++) {
+        const [exTh, exZ] = exitCandidates[i];
+        if (!isBlocked3D(exTh, exZ, supH + 0.05, 0.42, 1.75) || i === exitCandidates.length - 1) {
+            player.theta = exTh;
+            player.z = exZ;
+            break;
+        }
+    }
+
+    const exitG = groundAt(player.theta, player.z);
+    if (forceFreeFall) {
+        player.vh = 0;
+        player.onGround = false;
+    } else {
+        const exitSup = getSupportHeight(player.theta, player.z, supH + 0.55, 0.42);
+        player.h = Math.max(0, exitSup - exitG);
+        player.vh = 0;
+        player.onGround = true;
+    }
+
+    dom.hudSpeed.textContent = SPEED_MODES[uiState.speedModeIndex].speed + ' m/s';
+    const bName = bikeItem ? `${bikeItem.makeName} — ${bikeItem.modelName}` : 'Hoverbike';
+    showToast(
+        cargoCount > 0
+            ? `Dismounted ${bName} (${cargoCount} cargo loaded)`
+            : `Dismounted ${bName} • Press [B] to stow on back`
+    );
+}
+
+/**
+ * Press [B]: Place your Back-slot hoverbike down, stow an empty parked hoverbike back onto your back,
+ * recall a distant hoverbike, OR double-tap [B] while riding to emergency-stow & unstick!
  */
 export function toggleBike() {
     if (uiState.ride || uiState.isExteriorView || truck.active || forklift.active || yardDog.active) return;
-
-    if (bike.on) {
-        showToast('Dismount first ([F]) before stowing your hoverbike on your back');
-        return;
-    }
 
     const bikeItem = getEquippedHoverbike();
     if (!bikeItem) {
@@ -207,9 +264,36 @@ export function toggleBike() {
         return;
     }
 
+    const cargoCount = hasLoadedCargo(bikeItem) ? bikeItem.storedItems.length : 0;
+
+    if (bike.on) {
+        const now = performance.now();
+        if (now - lastRideStowMs < 3000) {
+            lastRideStowMs = 0;
+            const gAt = groundAt(player.theta, player.z);
+            const curElev = gAt + player.h;
+            const supH = getSupportHeight(player.theta, player.z, curElev + 0.4, 0.85);
+            completeRideDismount(supH, { stowIfEmpty: true, forceFreeFall: true });
+            return;
+        }
+        lastRideStowMs = now;
+        showToast(
+            cargoCount > 0
+                ? 'Dismount with [F] (or press [B] again to emergency-dismount & unstick)'
+                : 'Dismount with [F] (or press [B] again to emergency-stow onto your back!)'
+        );
+        return;
+    }
+
     if (bike.deployed) {
         const near = findNearbyDeployedBike(5.5);
         if (near) {
+            if (cargoCount > 0) {
+                showToast(
+                    `Cannot stow on back while carrying ${cargoCount} cargo item${cargoCount === 1 ? '' : 's'} — unload at a Storage Vault or House Garage first!`
+                );
+                return;
+            }
             forceStowBike(false);
             return;
         }
@@ -217,28 +301,53 @@ export function toggleBike() {
         const now = performance.now();
         if (now - lastFarRecallMs < 3000) {
             lastFarRecallMs = 0;
+            if (cargoCount > 0) {
+                const spot = findPlacementSpot();
+                const stats = computeHoverbikeStats(bikeItem);
+                attachBikeToCylinder(bikeItem, stats, player.cylinder);
+                bike.deployed = true;
+                bike.on = false;
+                bike.charging = false;
+                bike.cyl = player.cylinder;
+                bike.theta = spot.th;
+                bike.z = spot.z;
+                bike.elev = spot.supH + PARK_HOVER_OFFSET;
+                bike.head = Math.atan2(Math.cos(player.yaw), Math.sin(player.yaw));
+                bike.speed = 0;
+                bike.vs = 0;
+                bike.vz = 0;
+                bike.vy = 0;
+                bike.bank = 0;
+                bike.mesh.visible = true;
+                if (bike.mesh.userData?.inner) bike.mesh.userData.inner.rotation.set(0, 0, 0);
+                syncBatteryGaugeVisual(bike.mesh.userData, bikeItem.chargeWh, stats.capacityWh);
+                positionOnCylinder(bike.mesh, bike.theta, bike.z, bike.elev, bike.head);
+                showToast(
+                    `Recalled ${bikeItem.makeName} — ${bikeItem.modelName} right in front of you (${cargoCount} cargo loaded — cannot stow on back)`
+                );
+                return;
+            }
             forceStowBike(true);
             showToast(`Recalled & stowed ${bikeItem.makeName} — ${bikeItem.modelName} on your back`);
             return;
         }
         lastFarRecallMs = now;
 
+        const recallHint = cargoCount > 0
+            ? 'press [B] again to recall nearby (cargo stays loaded)'
+            : 'press [B] again to remote-recall';
         if (bike.cyl !== player.cylinder) {
-            showToast(`Hoverbike is parked in Cylinder ${bike.cyl} (press [B] again to remote-recall)`);
+            showToast(`Hoverbike is parked in Cylinder ${bike.cyl} (${recallHint})`);
         } else {
             const dS = wrapAngle(player.theta - bike.theta) * CONFIG.RADIUS;
             const dZ = player.z - bike.z;
             const dist = Math.round(Math.hypot(dS, dZ));
-            showToast(`Hoverbike is parked ${dist} m away — walk to it, or press [B] again to recall`);
+            showToast(`Hoverbike is parked ${dist} m away — walk to it, or ${recallHint}`);
         }
         return;
     }
 
     const spot = findPlacementSpot();
-    if (!spot) {
-        showToast('Cannot place hoverbike over deep water');
-        return;
-    }
 
     applyStowedBatteryRecharge(bikeItem);
     const stats = computeHoverbikeStats(bikeItem);
@@ -272,7 +381,7 @@ export function toggleBike() {
 }
 
 /**
- * Dock the equipped Back-slot hoverbike cleanly onto a specific Park Recharge Pad spot.
+ * Dock the equipped Back-slot hoverbike cleanly onto a specific Park / EV Recharge Pad spot.
  */
 export function dockBikeAtSpot(cylLetter, thv, s, z, padTopElev, head) {
     if (uiState.ride || uiState.isExteriorView || truck.active || forklift.active || yardDog.active) {
@@ -317,8 +426,8 @@ export function dockBikeAtSpot(cylLetter, thv, s, z, padTopElev, head) {
 }
 
 /**
- * Press [F]: Mount a nearby deployed hoverbike, or dismount while riding (leaving it parked in the world!).
- * Returns `true` if handled, `false` to fall through to Forklift / Yard Dog / Semi.
+ * Press [F]: Mount a nearby deployed hoverbike, or dismount while riding.
+ * Includes a double-tap [F] force-dismount safeguard so you can NEVER get stuck off-ground!
  */
 export function handleBikeMountKey() {
     if (uiState.isExteriorView || uiState.ride || truck.active || forklift.active || yardDog.active) {
@@ -326,71 +435,32 @@ export function handleBikeMountKey() {
     }
 
     if (bike.on) {
+        const now = performance.now();
+        const isForceTap = now - lastForceDismountMs < 3000;
         const speedMag = Math.hypot(bike.vs, bike.vz);
-        if (speedMag > 4.5) {
-            showToast('Slow down before dismounting ([F])');
-            return true;
-        }
 
         const gAt = groundAt(player.theta, player.z);
-        const baseG = Math.max(gAt, -0.5);
-        const curElev = baseG + player.h;
-        const supH = getSupportHeight(player.theta, player.z, curElev + 0.4, 0.65);
+        const curElev = gAt + player.h;
+        // Match `updateBike`'s 0.85 support radius so dismount & hover floor never disagree!
+        const supH = getSupportHeight(player.theta, player.z, curElev + 0.45, 0.85);
+        const tooHigh = curElev - supH > 2.8;
 
-        if (gAt < -0.9 && supH < -0.5) {
-            showToast('Cannot dismount over water');
+        if (!isForceTap && speedMag > 4.8) {
+            lastForceDismountMs = now;
+            showToast('Slow down to dismount (or press [F] again to force-dismount)');
             return true;
         }
-        if (curElev - supH > 2.6) {
-            showToast('Descend closer to the ground ([Shift]) before dismounting ([F])');
+        if (!isForceTap && tooHigh) {
+            lastForceDismountMs = now;
+            showToast('Not on ground — descend with [Shift], or press [F] again to force-dismount!');
             return true;
         }
 
-        const bikeItem = getEquippedHoverbike();
-        if (bikeItem) bikeItem.lastStowedAt = performance.now();
-
-        bike.on = false;
-        bike.deployed = true;
-        bike.cyl = player.cylinder;
-        bike.theta = player.theta;
-        bike.z = player.z;
-        bike.elev = supH + PARK_HOVER_OFFSET;
-        bike.speed = 0;
-        bike.vs = 0;
-        bike.vz = 0;
-        bike.vy = 0;
-        bike.bank = 0;
-
-        if (bike.mesh) {
-            bike.mesh.visible = true;
-            if (bike.mesh.userData?.inner) bike.mesh.userData.inner.rotation.set(0, 0, 0);
-            positionOnCylinder(bike.mesh, bike.theta, bike.z, bike.elev, bike.head);
-        }
-
-        const leftS = -Math.sin(bike.head) * 1.3;
-        const leftZ = Math.cos(bike.head) * 1.3;
-        const exitCandidates = [
-            [bike.theta + leftS / CONFIG.RADIUS, bike.z + leftZ],
-            [bike.theta - leftS / CONFIG.RADIUS, bike.z - leftZ],
-            [bike.theta, bike.z]
-        ];
-        for (let i = 0; i < exitCandidates.length; i++) {
-            const [exTh, exZ] = exitCandidates[i];
-            if (!isBlocked3D(exTh, exZ, supH + 0.05, 0.42, 1.75) || i === exitCandidates.length - 1) {
-                player.theta = exTh;
-                player.z = exZ;
-                break;
-            }
-        }
-        const exitG = groundAt(player.theta, player.z);
-        const exitSup = getSupportHeight(player.theta, player.z, supH + 0.55, 0.42);
-        player.h = Math.max(0, exitSup - exitG);
-        player.vh = 0;
-        player.onGround = true;
-
-        dom.hudSpeed.textContent = SPEED_MODES[uiState.speedModeIndex].speed + ' m/s';
-        const bName = bikeItem ? `${bikeItem.makeName} — ${bikeItem.modelName}` : 'Hoverbike';
-        showToast(`Dismounted ${bName} • Press [B] to stow on back`);
+        lastForceDismountMs = 0;
+        completeRideDismount(supH, {
+            stowIfEmpty: tooHigh,
+            forceFreeFall: tooHigh
+        });
         return true;
     }
 
@@ -412,7 +482,7 @@ export function handleBikeMountKey() {
     player.theta = bike.theta;
     player.z = bike.z;
     player.yaw = Math.atan2(Math.cos(bike.head), Math.sin(bike.head));
-    const gAt = Math.max(groundAt(player.theta, player.z), -0.5);
+    const gAt = groundAt(player.theta, player.z);
     const targetElev = Math.max(gAt + 0.85, (bike.elev - PARK_HOVER_OFFSET) + 0.85);
     player.h = Math.max(0.85, targetElev - gAt);
     player.vh = 0;
@@ -427,7 +497,6 @@ export function handleBikeMountKey() {
 
 /**
  * Per-frame idle animation for a deployed (parked) hoverbike.
- * Battery holds its exact charge unless parked on a Park Hoverbike Recharge Pad.
  */
 export function updateParkedBike(dt) {
     if (!bike.deployed || bike.on) return;
@@ -455,7 +524,6 @@ export function updateParkedBike(dt) {
             ud.inner.rotation.x *= Math.max(0, 1 - dt * 8);
             ud.inner.rotation.z *= Math.max(0, 1 - dt * 8);
         }
-        // Soft idle pulse on Casimir Null Drive rings & underside aura
         const idlePulse = 0.82 + 0.22 * Math.sin(t * 3.4);
         if (ud.nullGlowMat) ud.nullGlowMat.emissiveIntensity = idlePulse;
         if (ud.nullAuraMat) ud.nullAuraMat.opacity = 0.14 + 0.10 * idlePulse;
@@ -463,7 +531,6 @@ export function updateParkedBike(dt) {
             const sc = 0.94 + 0.04 * Math.sin(t * 3.4);
             ud.nullAura.scale.set(sc, 1, sc);
         }
-        // Gentle idle spin on the copper Inertial Dampener gyro-sphere
         if (ud.dampenerCore) {
             ud.dampenerCore.rotation.z += dt * 0.85;
             ud.dampenerCore.rotation.x += dt * 0.42;
@@ -471,7 +538,6 @@ export function updateParkedBike(dt) {
         if (ud.dampenerMat) {
             ud.dampenerMat.emissiveIntensity += (0.06 - ud.dampenerMat.emissiveIntensity) * Math.min(1, dt * 6);
         }
-        // Return Shear vectoring vanes smoothly to neutral
         if (ud.shearPivots) {
             for (let i = 0; i < ud.shearPivots.length; i++) {
                 ud.shearPivots[i].rotation.y *= Math.max(0, 1 - dt * 8);
@@ -483,7 +549,8 @@ export function updateParkedBike(dt) {
 }
 
 /**
- * Per-frame active riding physics driven strictly by installed hoverbike components.
+ * Per-frame active riding physics driven strictly by installed hoverbike components,
+ * including anti-wedge escape movement if the bike ever clips into tight geometry.
  */
 export function updateBike(dt, fw, rt) {
     const bikeItem = getEquippedHoverbike();
@@ -498,7 +565,7 @@ export function updateBike(dt, fw, rt) {
     const hasPower = bikeItem.chargeWh > 0.05;
     if (!hasPower && !lowBatWarned) {
         lowBatWarned = true;
-        showToast('Hoverbike battery depleted (Reserve Limp Mode) — recharge at any City Park Station!');
+        showToast('Hoverbike battery depleted (Reserve Limp Mode) — recharge at any Park or EV Rest Area!');
     } else if (bikeItem.chargeWh > 3.0) {
         lowBatWarned = false;
     }
@@ -554,7 +621,7 @@ export function updateBike(dt, fw, rt) {
     bike.vz = sinH * vFwd + cosH * vLat;
     bike.speed = vFwd;
 
-    const gAtPre = Math.max(groundAt(player.theta, player.z), -0.5);
+    const gAtPre = groundAt(player.theta, player.z);
     const curElev = gAtPre + player.h;
 
     const upInput = (keys['Space'] ? 1 : 0) - (keys['ShiftLeft'] || keys['ShiftRight'] ? 1 : 0);
@@ -594,14 +661,19 @@ export function updateBike(dt, fw, rt) {
     const nz = Math.max(-CONFIG.LENGTH / 2 + 120, Math.min(CONFIG.LENGTH / 2 - 120, player.z + dz));
     const nt = player.theta + ds / CONFIG.RADIUS;
 
-    if (!cityBlocked(nt, nz, 1.0)) {
+    // Anti-wedge safeguard: if already overlapping a collider, allow smooth slow escape instead of freezing!
+    const wedgedNow = isBlocked3D(player.theta, player.z, absElev, 0.95, 1.65);
+    if (wedgedNow) {
+        player.z = Math.max(-CONFIG.LENGTH / 2 + 120, Math.min(CONFIG.LENGTH / 2 - 120, player.z + dz * 0.55));
+        player.theta = player.theta + (ds * 0.55) / CONFIG.RADIUS;
+    } else if (!isBlocked3D(nt, nz, absElev, 1.0, 1.65)) {
         player.z = nz;
         player.theta = nt;
-    } else if (!cityBlocked(player.theta, nz, 1.0)) {
+    } else if (!isBlocked3D(player.theta, nz, absElev, 1.0, 1.65)) {
         player.z = nz;
         bike.vs *= 0.2;
         bike.vz *= 0.45;
-    } else if (!cityBlocked(nt, player.z, 1.0)) {
+    } else if (!isBlocked3D(nt, player.z, absElev, 1.0, 1.65)) {
         player.theta = nt;
         bike.vs *= 0.45;
         bike.vz *= 0.2;
@@ -610,7 +682,7 @@ export function updateBike(dt, fw, rt) {
         bike.vz *= 0.1;
     }
 
-    const gAt = Math.max(groundAt(player.theta, player.z), -0.5);
+    const gAt = groundAt(player.theta, player.z);
     const newSup = getSupportHeight(player.theta, player.z, absElev, 0.85);
     const newMinElev = Math.max(gAt + 0.85, newSup + 0.85);
     if (absElev < newMinElev) absElev = newMinElev;
@@ -626,7 +698,6 @@ export function updateBike(dt, fw, rt) {
     bike.z = player.z;
     bike.elev = gAt + player.h;
 
-    // Update 3D Sportbike Pose, Turn Banking & Live Component Animations
     positionOnCylinder(bike.mesh, bike.theta, bike.z, bike.elev, bike.head);
     const targetBank = rt * stats.bankAngleRad * speedRatio;
     bike.bank += (targetBank - bike.bank) * Math.min(1, 7.5 * dt);
@@ -636,7 +707,6 @@ export function updateBike(dt, fw, rt) {
         ud.inner.rotation.x = bike.bank;
         ud.inner.rotation.z = Math.max(-0.14, Math.min(0.14, bike.vy * 0.012));
 
-        // 1. Casimir Null Drive Emitter Rings & Underside Glow Aura
         const pulse = 0.88 + 0.12 * Math.sin(performance.now() * 0.0085);
         const driveGlow = (0.95 + 0.95 * throttleLoad + 0.45 * liftLoad) * (hasPower ? 1 : 0.35) * pulse;
         if (ud.nullGlowMat) ud.nullGlowMat.emissiveIntensity = driveGlow;
@@ -646,7 +716,6 @@ export function updateBike(dt, fw, rt) {
             ud.nullAura.scale.set(sc, 1, sc);
         }
 
-        // 2. Front Shear Vectoring Plates articulate dynamically with steering & braking!
         if (ud.shearPivots) {
             const targetYaw = -rt * 0.34;
             const targetFlare = brakingActive ? 0.24 : 0;
@@ -658,7 +727,6 @@ export function updateBike(dt, fw, rt) {
             }
         }
 
-        // 3. Copper Inertial Dampener Sphere spins fast & glows warmly during regenerative braking!
         if (ud.dampenerCore) {
             const spinSpeed = brakingActive ? 14.0 : (1.5 + speedRatio * 5.0);
             ud.dampenerCore.rotation.z -= dt * spinSpeed;
@@ -669,7 +737,6 @@ export function updateBike(dt, fw, rt) {
             ud.dampenerMat.emissiveIntensity += (targetGlow - ud.dampenerMat.emissiveIntensity) * Math.min(1, dt * 9);
         }
 
-        // 4. Mid-Frame EV Battery live charge indicator bar
         syncBatteryGaugeVisual(ud, bikeItem.chargeWh, stats.capacityWh);
     }
 

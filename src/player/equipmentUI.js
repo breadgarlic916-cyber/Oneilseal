@@ -4,8 +4,8 @@
  * Displays:
  *  - Wallet Slot: Personal Aero Card (Card ID, live Aero balance, contracts & residency summary)
  *  - Back Slot: Equipped Hoverbike (Make, Model, Battery, Mass/Volume, full 5-component spec
- *               breakdown: Null Drive, Shear, Inertial Dampener, Battery, Frame) + Unequip button
- *  - Carried Pack: Unequipped items ready to re-equip to Back or store in Orbital Vault later
+ *               breakdown: Null Drive, Shear, Inertial Dampener, Battery, Frame) + Cargo Mod Slots
+ *  - Hand-Carried Personal Items: Compact items ready to carry or box in storage
  */
 
 import { economy, home, bike, uiState } from '../state.js';
@@ -189,7 +189,31 @@ function renderPanelContent() {
             : bike.deployed
                 ? 'bg-amber-500/25 text-amber-200 border-amber-400/45'
                 : 'bg-sky-500/20 text-sky-200 border-sky-400/40';
-        const canUnequip = !bike.on;
+
+        let maxCargoSlots = 0;
+        for (let i = 0; i < stats.builtInMods.length; i++) {
+            const m = stats.builtInMods[i];
+            if (m && m.type === 'cargo_storage' && m.maxItemSlots > 0) maxCargoSlots += m.maxItemSlots;
+        }
+        const cargoItems = Array.isArray(backItem.storedItems) ? backItem.storedItems : [];
+        const cargoListHtml = maxCargoSlots > 0
+            ? `<div class="mt-2.5 bg-slate-950/70 rounded-lg p-2.5 border border-amber-400/35 space-y-1.5">` +
+                `<div class="flex items-center justify-between text-[10px] uppercase tracking-wider">` +
+                    `<span class="text-amber-300 font-bold">Hoverbike Cargo Slots</span>` +
+                    `<span class="mono text-slate-400">${cargoItems.length} / ${maxCargoSlots} used</span>` +
+                `</div>` +
+                (cargoItems.length
+                    ? cargoItems.map(ci => {
+                        const nm = ci.itemType === 'hoverbike' ? `${ci.makeName} — ${ci.modelName}` : (ci.name || ci.uid);
+                        return `<div class="flex items-center justify-between text-[11px] bg-slate-900/80 rounded px-2 py-1 border border-slate-800">` +
+                            `<span class="font-semibold text-amber-100 truncate">${nm}</span>` +
+                            `<span class="mono text-[10px] text-slate-400">${ci.massKg || 0} kg</span>` +
+                        `</div>`;
+                    }).join('') +
+                    `<div class="text-[10px] text-amber-200/80">Cargo loaded — bike cannot be stowed on your back (recall [B]×2 brings it nearby). Unload at a Storage Vault or Owned House Garage.</div>`
+                    : `<div class="text-[10px] text-slate-500">Empty — can haul up to ${maxCargoSlots} hoverbike${maxCargoSlots === 1 ? '' : 's'} or cargo crate${maxCargoSlots === 1 ? '' : 's'}.</div>`) +
+              `</div>`
+            : '';
 
         backHtml =
             `<div class="bg-slate-900/80 rounded-xl p-3.5 border border-slate-700/75">` +
@@ -208,14 +232,11 @@ function renderPanelContent() {
                 `</div>` +
 
                 renderComponentGrid(stats) +
+                cargoListHtml +
 
-                `<div class="mt-3 flex items-center justify-between gap-2">` +
+                `<div class="mt-3 flex flex-wrap items-center justify-between gap-2">` +
                     `<span class="text-[10px] text-slate-400">Press <b class="text-sky-300">[B]</b> on foot to place down, <b class="text-sky-300">[F]</b> to ride</span>` +
-                    `<button type="button" data-unequip-back ${canUnequip ? '' : 'disabled'} class="px-3 py-1.5 rounded-lg text-xs font-bold transition ` +
-                        (canUnequip
-                            ? 'bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 border border-rose-400/45 cursor-pointer'
-                            : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed') +
-                    `">${canUnequip ? 'Unequip to Pack' : 'Dismount [F] to Unequip'}</button>` +
+                    `<span class="text-[10px] text-slate-400 italic">Store or swap at Orbital Vault / House Garage</span>` +
                 `</div>` +
             `</div>`;
     } else {
@@ -226,17 +247,17 @@ function renderPanelContent() {
                         `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-slate-800 text-slate-400 border border-slate-700">Back Slot</span>` +
                         `<span class="text-xs font-bold text-slate-300">Empty</span>` +
                     `</div>` +
-                    `<div class="text-[11px] text-slate-400 mt-1">Equip a hoverbike from your Carried Pack below to deploy it with [B].</div>` +
+                    `<div class="text-[11px] text-slate-400 mt-1">Retrieve a hoverbike from your Orbital Vault or House Garage, or buy one at Solstice Galleria Suite 101.</div>` +
                 `</div>` +
             `</div>`;
     }
 
-    // 3. CARRIED PACK
+    // 3. HAND-CARRIED PERSONAL ITEMS (Compact items only — hoverbikes use Back Slot / Bike Cargo / Storage)
     let carriedBodyHtml = '';
     if (!carried.length) {
         carriedBodyHtml =
             `<div class="text-[11px] text-slate-500 bg-slate-950/50 rounded-lg px-3 py-2.5 border border-slate-800/80">` +
-            `No unequipped items in your pack. Unequip your hoverbike above to carry or prepare it for storage.` +
+            `No hand-carried personal items right now. Compact tools, parcels, and everyday goods you carry appear here.` +
             `</div>`;
     } else {
         carriedBodyHtml = carried.map(item => {
@@ -276,7 +297,7 @@ function renderPanelContent() {
     const carriedHtml =
         `<div class="bg-slate-900/75 rounded-xl p-3.5 border border-slate-700/70 space-y-2">` +
             `<div class="flex items-center justify-between gap-2">` +
-                `<span class="text-xs font-bold uppercase tracking-wider text-slate-300">Carried Personal Items</span>` +
+                `<span class="text-xs font-bold uppercase tracking-wider text-slate-300">Hand-Carried Personal Items</span>` +
                 `<span class="mono text-[10px] text-slate-400">${carried.length} item${carried.length === 1 ? '' : 's'} &bull; ${carriedMass} kg</span>` +
             `</div>` +
             `<div class="space-y-2">${carriedBodyHtml}</div>` +

@@ -1,4 +1,5 @@
 /**
+ * File: src/world/groundWetness.js
  * Drop 4 — Ground Rain Response Engine
  *
  * Drives all surface-level visual reactions to mirror-closing orbital storms:
@@ -558,7 +559,7 @@ function updateRainSplashes(dt, rain) {
     ensureSplashPool();
 
     const gAt = groundAt(player.theta, player.z);
-    const playerElev = (bike.on ? Math.max(gAt, -0.5) : gAt) + player.h;
+    const playerElev = gAt + player.h;
     const grp = activeCylGroup();
     const V = grp && grp.userData && grp.userData.valleys
         ? grp.userData.valleys[((Math.round(player.theta / (2 * Math.PI / 3)) % 3) + 3) % 3]

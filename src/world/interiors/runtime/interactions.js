@@ -2,8 +2,9 @@
  * Interior Proximity Scanner, Key Interaction Dispatcher, Elevators & HUD Prompts
  *
  * Handles on-foot interaction priority (DC terminals, Orbital Vault desk, plug-in shop
- * counters, yard signs, deployed hoverbike, forklifts, yard dogs, doors, shutters,
- * LumaStats, and multi-elevator travel) plus the bottom-center interaction prompt pill.
+ * counters & room-bounded storage interactables, yard signs, hoverbike chargers, deployed
+ * hoverbike, forklifts, yard dogs, doors, shutters, LumaStats, and multi-elevator travel)
+ * plus the bottom-center interaction prompt pill.
  */
 
 import { CONFIG } from '../../../config.js';
@@ -82,6 +83,18 @@ export function setPrompt(text) {
  * PROXIMITY INTERACTION SCANNING
  * ============================================================================ */
 
+function isInsideRoomBounds(pl, rb) {
+    if (!rb) return true;
+    return (
+        pl.x >= rb.minX &&
+        pl.x <= rb.maxX &&
+        pl.z >= rb.minZ &&
+        pl.z <= rb.maxZ &&
+        pl.y >= rb.y0 &&
+        pl.y <= rb.y1
+    );
+}
+
 function findNearestYardSign(maxDist = 3.2) {
     const pElev = groundAt(player.theta, player.z) + player.h;
     let best = null;
@@ -154,6 +167,7 @@ export function findNearestInteraction() {
                 const item = entry.interactables[ii];
                 if (!item || typeof item.onInteract !== 'function') continue;
                 if (item.canInteract && !item.canInteract(entry)) continue;
+                if (item.roomBounds && !isInsideRoomBounds(pl, item.roomBounds)) continue;
                 if (Math.abs(pl.y - item.y0) >= 2.4) continue;
                 const d = Math.hypot(pl.x - item.lx, pl.z - item.lz);
                 const maxR = item.radius != null ? item.radius : 3.2;
@@ -202,7 +216,12 @@ export function findNearestInteraction() {
 
     if (bestDcTerm) return bestDcTerm;
     if (bestStorageKiosk) return bestStorageKiosk;
-    if (bestCustom) return bestCustom;
+
+    // Resolve door vs storage/shop interactable cleanly by actual proximity so nearby boxes
+    // or workbenches NEVER hijack an apartment or garage door you are standing in front of!
+    if (bestCustom && (!bestDoor || bestCustomDist + 0.15 < bestDoorDist)) {
+        return bestCustom;
+    }
 
     const nearSign = findNearestYardSign(3.2);
     if (nearSign) return { kind: 'yard_sign', sign: nearSign };
@@ -218,6 +237,7 @@ export function findNearestInteraction() {
     const nearYd = findNearbyYardDog(5.2);
     if (nearYd) return { kind: 'yarddog', hit: nearYd };
     if (bestDoor && (!bestShutter || bestDoorDist <= bestShutterDist + 0.35)) return bestDoor;
+    if (bestCustom) return bestCustom;
     if (bestShutter) return bestShutter;
     if (bestLuma) return bestLuma;
 
@@ -429,7 +449,12 @@ export function updateInteractionPrompt() {
         }
     } else if (hit.kind === 'hoverbike') {
         const bName = hit.bikeItem ? `${hit.bikeItem.makeName} — ${hit.bikeItem.modelName}` : 'Hoverbike';
-        setPrompt(`[F] Ride ${bName} • [B] Stow on Back`);
+        const cargoCount = hit.bikeItem && Array.isArray(hit.bikeItem.storedItems) ? hit.bikeItem.storedItems.length : 0;
+        setPrompt(
+            cargoCount > 0
+                ? `[F] Ride ${bName} (${cargoCount} Cargo Loaded — Unload at Storage to Stow)`
+                : `[F] Ride ${bName} • [B] Stow on Back`
+        );
     } else if (hit.kind === 'forklift') {
         setPrompt('[F] Drive Electric Forklift (Warehouse Work Orders)');
     } else if (hit.kind === 'yarddog') {

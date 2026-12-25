@@ -1,4 +1,5 @@
 /**
+ * File: src/world/interiors/mallShops/hoverbikeWorkshop.js
  * Solstice Galleria — Suite 101: Apex Grav-Craft Hoverbike Workshop
  *
  * Self-contained mall retail showroom & workshop module:
@@ -12,10 +13,12 @@
  *      * Bay 06 (Top-Tier Cruiser Plinth): **Meridian Grand — The Monarch** (42,000 Aero, 360 mph / 1,100 Wh flagship cruiser)
  *      * Bay 07 (Limited Edition Trophy Plinth): **Verona Atelier — The Zenith** (68,000 Aero, 380 mph / 1,200 Wh N° 01/50 hyperbike)
  *  - Interactive Sales & Workshop Counter + per-bay pedestal inspection ([E] or [Tab]+Click)
+ *  - Grounded Purchase Delivery: Equip to empty Back slot, load into equipped bike's Cargo Mod slots,
+ *    or crate-deliver directly to your Orbital Vault or Owned House Garage!
  */
 
 import * as THREE from 'three';
-import { economy, bike } from '../../../state.js';
+import { economy, equipment, home, bike, player } from '../../../state.js';
 import { openDevicePanel } from '../../../ui/cursorMode.js';
 import { showToast, updateEconomyHud } from '../../../ui/hud.js';
 import {
@@ -25,12 +28,16 @@ import {
     makeHoverbikeMesh,
     disposeHoverbikeMesh
 } from '../../../vehicles/hoverbike.js';
-import { initPlayerEquipment, addCarriedItem } from '../../../player/equipment.js';
+import {
+    initPlayerEquipment,
+    addCarriedItem,
+    getHoverbikeFreeCargoSlots
+} from '../../../player/equipment.js';
+import { depositItemToStorage, canFitInStorageTarget } from '../../../property/storageBoxes.js';
 import { registerMallTenant } from './registry.js';
 
 const WORKSHOP_SUITE = 101;
 
-// 7 Showroom Display Bays inside Suite 101 (xMin = -34.84 .. xMax = -18.16, zMin = 12.12 .. zMax = 21.88)
 const DISPLAY_BAYS = [
     {
         bay: 1,
@@ -217,17 +224,35 @@ function getThemeClasses(theme) {
     };
 }
 
-/**
- * Open the glassmorphic Hoverbike Workshop Showroom & Purchase Panel,
- * pre-focused on `initialModelId` (defaulting to Bay 01) with live bay switching.
- */
 function openHoverbikeWorkshopUI(initialModelId = 'kestrel_courier') {
     initPlayerEquipment();
     const occupiedBays = DISPLAY_BAYS.filter(b => Boolean(b.modelId));
     let selectedBay = occupiedBays.find(b => b.modelId === initialModelId) || occupiedBays[0];
     let bodyEl = null;
 
-    const handlePurchase = (equipNow) => {
+    const getDeliveryTargets = () => {
+        const targets = [];
+        if (home.storageLease) {
+            targets.push({
+                id: 'vault',
+                kind: 'vault',
+                label: `Orbital Vault (${home.storageLease.unitLabel})`
+            });
+        }
+        for (const key of home.ownedBuildings) {
+            const det = home.ownedHomeDetails.get(key);
+            targets.push({
+                id: `house:${key}`,
+                kind: 'house',
+                buildingKey: key,
+                floors: det && det.label && det.label.includes('2-Story') ? 2 : 1,
+                label: `${det ? det.label : 'Owned House'} Garage`
+            });
+        }
+        return targets;
+    };
+
+    const handlePurchase = (mode, deliveryTarget = null) => {
         const model = HOVERBIKE_MODELS[selectedBay.modelId];
         if (!model) return;
         const price = model.price || 3800;
@@ -238,22 +263,44 @@ function openHoverbikeWorkshopUI(initialModelId = 'kestrel_courier') {
             render();
             return;
         }
-        if (equipNow && bike.on) {
-            showToast('Dismount your current hoverbike first, or purchase directly to your Pack');
-            return;
-        }
-
-        economy.aero -= price;
-        updateEconomyHud();
 
         const freshBike = createHoverbikeItem(selectedBay.modelId);
-        addCarriedItem(freshBike, { autoEquipBack: equipNow });
 
-        showToast(
-            equipNow
-                ? `Purchased & equipped ${freshBike.makeName} — ${freshBike.modelName}! Press [B] outside to place it down.`
-                : `Purchased ${freshBike.makeName} — ${freshBike.modelName}! Open Gear [P] anytime to equip it.`
-        );
+        if (mode === 'back') {
+            if (equipment.back) {
+                showToast('Your Back slot is already occupied — store your current bike or deliver to storage!');
+                return;
+            }
+            economy.aero -= price;
+            updateEconomyHud();
+            addCarriedItem(freshBike, { autoEquipBack: true });
+            showToast(`Purchased & equipped ${freshBike.makeName} — ${freshBike.modelName}! Press [B] outside to place it down.`);
+        } else if (mode === 'cargo') {
+            if (!equipment.back || !bike.deployed || bike.cyl !== player.cylinder) {
+                showToast('Place your hoverbike down ([B]) before loading a new hoverbike into its cargo slots!');
+                render();
+                return;
+            }
+            const cargo = getHoverbikeFreeCargoSlots(equipment.back);
+            if (cargo.freeSlots <= 0) {
+                showToast('No free cargo mod slots on your equipped hoverbike!');
+                return;
+            }
+            economy.aero -= price;
+            updateEconomyHud();
+            addCarriedItem(freshBike, { loadToBikeCargo: true });
+            showToast(`Purchased ${freshBike.makeName} — ${freshBike.modelName} and loaded into ${equipment.back.modelName} cargo!`);
+        } else if (mode === 'deliver' && deliveryTarget) {
+            if (!canFitInStorageTarget(deliveryTarget, freshBike)) {
+                showToast(`${deliveryTarget.label} does not have enough weight capacity!`);
+                return;
+            }
+            economy.aero -= price;
+            updateEconomyHud();
+            depositItemToStorage(deliveryTarget, freshBike);
+            showToast(`Purchased ${freshBike.makeName} — ${freshBike.modelName}! Crated & delivered to ${deliveryTarget.label}.`);
+        }
+
         render();
     };
 
@@ -267,6 +314,12 @@ function openHoverbikeWorkshopUI(initialModelId = 'kestrel_courier') {
         const { nullDrive, shear, inertialDampener, battery, frame } = stats.parts;
         const builtInMod = stats.builtInMods[0] || null;
         const tc = getThemeClasses(selectedBay.theme);
+
+        const backEmpty = !equipment.back;
+        const bikeCargo = getHoverbikeFreeCargoSlots(equipment.back);
+        const bikeDeployedHere = Boolean(equipment.back && bike.deployed && bike.cyl === player.cylinder);
+        const deliveryTargets = getDeliveryTargets();
+        const primaryDelivery = deliveryTargets[0] || null;
         const noModDesc = selectedBay.modelId === 'verona_zenith'
             ? 'Coachbuilt N° 01/50 Royal Purple & 24K Gold Trophy Hyperbike — zero cargo bags, featherweight 62.0 kg chassis engineered for sheer speed, agility & prestige.'
             : selectedBay.modelId === 'velox_redline'
@@ -362,16 +415,28 @@ function openHoverbikeWorkshopUI(initialModelId = 'kestrel_courier') {
                     `</div>` +
 
                     `<div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">` +
-                        `<button type="button" data-buy-equip ${!canAfford ? 'disabled' : ''} class="py-2 rounded-xl text-xs font-bold transition ${
-                            canAfford
-                                ? `bg-gradient-to-r ${tc.buyGrad} text-white shadow-md cursor-pointer`
-                                : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
-                        }">${canAfford ? `Buy &amp; Equip (${price.toLocaleString()} Aero)` : `Need ${price.toLocaleString()} Aero`}</button>` +
-                        `<button type="button" data-buy-pack ${!canAfford ? 'disabled' : ''} class="py-2 rounded-xl text-xs font-bold transition ${
-                            canAfford
-                                ? 'bg-sky-500/25 hover:bg-sky-500/40 text-sky-100 border border-sky-400/45 cursor-pointer'
-                                : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
-                        }">Buy to Carried Pack</button>` +
+                        (backEmpty
+                            ? `<button type="button" data-buy-back ${!canAfford ? 'disabled' : ''} class="py-2 rounded-xl text-xs font-bold transition ${
+                                canAfford
+                                    ? `bg-gradient-to-r ${tc.buyGrad} text-white shadow-md cursor-pointer`
+                                    : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
+                              }">${canAfford ? `Buy &amp; Equip to Back (${price.toLocaleString()} Aero)` : `Need ${price.toLocaleString()} Aero`}</button>`
+                            : bikeCargo.freeSlots > 0
+                                ? (bikeDeployedHere
+                                    ? `<button type="button" data-buy-cargo ${!canAfford ? 'disabled' : ''} class="py-2 rounded-xl text-xs font-bold transition ${
+                                        canAfford
+                                            ? `bg-gradient-to-r ${tc.buyGrad} text-white shadow-md cursor-pointer`
+                                            : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
+                                      }">${canAfford ? `Load to ${equipment.back.modelName} Cargo (${bikeCargo.usedSlots}/${bikeCargo.maxSlots})` : `Need ${price.toLocaleString()} Aero`}</button>`
+                                    : `<button type="button" disabled class="py-2 rounded-xl text-xs font-bold bg-slate-800 text-amber-200/80 border border-amber-400/35 cursor-not-allowed">Place ${equipment.back.modelName} ([B]) to Load Cargo</button>`)
+                                : `<button type="button" disabled class="py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed">Back Slot Full (Store Bike First)</button>`) +
+                        (primaryDelivery
+                            ? `<button type="button" data-buy-deliver ${!canAfford ? 'disabled' : ''} class="py-2 rounded-xl text-xs font-bold transition ${
+                                canAfford
+                                    ? 'bg-sky-500/25 hover:bg-sky-500/40 text-sky-100 border border-sky-400/45 cursor-pointer'
+                                    : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
+                              }">Deliver to ${primaryDelivery.label}</button>`
+                            : `<button type="button" disabled class="py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed">No Storage Vault / House Garage</button>`) +
                     `</div>` +
                 `</div>` +
             `</div>`;
@@ -387,10 +452,14 @@ function openHoverbikeWorkshopUI(initialModelId = 'kestrel_courier') {
             });
         });
 
-        const buyEquipBtn = bodyEl.querySelector('[data-buy-equip]');
-        if (buyEquipBtn) buyEquipBtn.addEventListener('click', () => handlePurchase(true));
-        const buyPackBtn = bodyEl.querySelector('[data-buy-pack]');
-        if (buyPackBtn) buyPackBtn.addEventListener('click', () => handlePurchase(false));
+        const buyBackBtn = bodyEl.querySelector('[data-buy-back]');
+        if (buyBackBtn) buyBackBtn.addEventListener('click', () => handlePurchase('back'));
+        const buyCargoBtn = bodyEl.querySelector('[data-buy-cargo]');
+        if (buyCargoBtn) buyCargoBtn.addEventListener('click', () => handlePurchase('cargo'));
+        const buyDeliverBtn = bodyEl.querySelector('[data-buy-deliver]');
+        if (buyDeliverBtn && primaryDelivery) {
+            buyDeliverBtn.addEventListener('click', () => handlePurchase('deliver', primaryDelivery));
+        }
     };
 
     openDevicePanel({
@@ -428,7 +497,7 @@ registerMallTenant(WORKSHOP_SUITE, {
         B.addBox(cx, y0 + 3.45, zMax - 0.12, w - 1.4, 0.14, 0.06, '#f97316', false);
         B.addBox(cx, y0 + 3.45, zMin + 0.12, w - 1.4, 0.14, 0.06, '#f97316', false);
 
-        // 1. Spawn live 3D hovering display bikes on every occupied showroom pedestal (Bays 01–07)
+        // 2. 7 Illuminated Showroom Display Pedestals (Bays 01–07)
         for (let i = 0; i < DISPLAY_BAYS.length; i++) {
             const bay = DISPLAY_BAYS[i];
             const isOccupied = Boolean(bay.modelId);
@@ -490,7 +559,7 @@ registerMallTenant(WORKSHOP_SUITE, {
         const { B, y0 } = ctx;
         const displayedBikes = [];
 
-        // 1. Spawn live 3D hovering display bikes on every occupied showroom pedestal (Bays 01–06)
+        // 1. Spawn live 3D hovering display bikes on every occupied showroom pedestal (Bays 01–07)
         for (let i = 0; i < DISPLAY_BAYS.length; i++) {
             const bay = DISPLAY_BAYS[i];
             if (!bay.modelId) continue;
@@ -582,7 +651,6 @@ registerMallTenant(WORKSHOP_SUITE, {
             }
         });
 
-        // Cleanly dispose all showroom display bikes on mall unload
         ctx.addOnUnload(() => {
             for (let i = 0; i < displayedBikes.length; i++) {
                 disposeHoverbikeMesh(displayedBikes[i].mesh);

@@ -1,4 +1,5 @@
 /**
+ * File: src/main.js
  * O'NEILL CYLINDER (ISLAND THREE) — Main Three.js Entrypoint & Simulation Loop
  * Keeps Spawn Plaza intact while starting the player in a randomly assigned city apartment
  * inside Cylinder A's starting city, with modular Back-slot hoverbike ([B] place / [F] ride),
@@ -37,12 +38,12 @@ import { assignStarterApartment } from './world/ownership.js';
 import { updateHomeBeacon } from './world/homeBeacon.js';
 import { updateWeather } from './world/weather.js';
 import { updateGroundWetness } from './world/groundWetness.js';
+import { updateWorldStreaming } from './world/streaming.js';
 import {
-    updateWorldStreaming,
-    cityBlocked,
+    isBlocked3D,
     getSupportHeight,
     getCeilingHeight
-} from './world/streaming.js';
+} from './world/collision.js';
 import { updateRide, updateMaglevCamera } from './vehicles/maglev.js';
 import { updateBike, updateParkedBike } from './vehicles/hoverbike.js';
 import { updateParkChargers } from './world/cityBlocks/parkChargers.js';
@@ -326,12 +327,12 @@ function animate() {
                         const nz = Math.max(-CONFIG.LENGTH / 2 + 120, Math.min(CONFIG.LENGTH / 2 - 120, player.z + dz));
                         const nt = player.theta - ds / CONFIG.RADIUS;
 
-                        if (moveSpeed > 40 || !cityBlocked(nt, nz)) {
+                        if (moveSpeed > 40 || !isBlocked3D(nt, nz, prevAbsElev, 0.45, 1.75)) {
                             player.z = nz;
                             player.theta = nt;
-                        } else if (!cityBlocked(player.theta, nz)) {
+                        } else if (!isBlocked3D(player.theta, nz, prevAbsElev, 0.45, 1.75)) {
                             player.z = nz;
-                        } else if (!cityBlocked(nt, player.z)) {
+                        } else if (!isBlocked3D(nt, player.z, prevAbsElev, 0.45, 1.75)) {
                             player.theta = nt;
                         }
                     }
@@ -381,7 +382,7 @@ function animate() {
                 const worldTheta = player.theta + activeGroup.rotation.z;
                 const gAt = groundAt(player.theta, player.z);
                 const eyeOffset = bike.on ? 1.55 : CONFIG.PLAYER_HEIGHT;
-                const eyeR = CONFIG.RADIUS - eyeOffset - player.h - (bike.on ? Math.max(gAt, -0.5) : gAt);
+                const eyeR = CONFIG.RADIUS - eyeOffset - player.h - gAt;
 
                 const px = activeGroup.position.x + Math.sin(worldTheta) * eyeR;
                 const py = activeGroup.position.y - Math.cos(worldTheta) * eyeR;
