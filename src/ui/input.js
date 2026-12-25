@@ -1,7 +1,7 @@
 /**
  * Keyboard, pointer-lock mouse look (on-foot, hoverbike, semi cab/chase, maglev cab/chase),
  * wheel zoom, touch controls, weather audio unlock/mute, Home Sky-Beacon ([K]),
- * and 4-stage mirror time skip wiring.
+ * Personal Equipment & Aero Card ([P]), and 4-stage mirror time skip wiring.
  */
 
 import { CONFIG, SPEED_MODES } from '../config.js';
@@ -10,7 +10,7 @@ import { dom, showToast } from './hud.js';
 import { advanceMirrorPhase, cycleTimeSpeed } from '../world/cylinder.js';
 import { initWeatherAudio, toggleWeatherMute } from '../world/weather.js';
 import { boardMaglev, toggleMaglevCam } from '../vehicles/maglev.js';
-import { toggleBike } from '../vehicles/hoverbike.js';
+import { toggleBike, handleBikeMountKey } from '../vehicles/hoverbike.js';
 import { handleTruckKey, handleHitchKey, toggleTruckCam, gotoNearestDC } from '../vehicles/semi.js';
 import {
     handleForkliftKey,
@@ -26,6 +26,7 @@ import {
 } from '../vehicles/yardDog.js';
 import { toggleBeaconMode } from '../logistics/dispatch.js';
 import { initHomeBeaconUI, toggleHomeBeacon } from '../world/homeBeacon.js';
+import { initEquipmentUI, toggleEquipmentUI } from '../player/equipmentUI.js';
 import { interactInterior, unloadActiveInterior, toggleAutoInteriors } from '../world/interiors.js';
 import { initCursorMode, toggleCursorMode, exitCursorMode, closeDevicePanel } from './cursorMode.js';
 
@@ -55,6 +56,7 @@ export function swapCylinder() {
     player.vh = 0;
     player.onGround = true;
     player.cylinder = player.cylinder === 'A' ? 'B' : 'A';
+    if (bike.on) bike.cyl = player.cylinder;
     const label = player.cylinder === 'A' ? 'Cyl A (CW)' : 'Cyl B (CCW)';
     dom.btnSwapCyl.querySelector('span').textContent =
         player.cylinder === 'A' ? 'Cross Cap to Cyl B' : 'Cross Cap to Cyl A';
@@ -72,6 +74,7 @@ export function toggleViewMode() {
 export function setupEvents() {
     initCursorMode();
     initHomeBeaconUI();
+    initEquipmentUI();
 
     window.addEventListener('resize', () => {
         world.camera.aspect = window.innerWidth / window.innerHeight;
@@ -98,6 +101,15 @@ export function setupEvents() {
                 exitCursorMode();
             }
             return;
+        }
+
+        // [P] toggles the Personal Equipment & Aero Card panel smoothly (both open & close)
+        if (e.code === 'KeyP') {
+            if (!uiState.activeDeviceUI || uiState.activeDeviceUI === 'player_equipment') {
+                e.preventDefault();
+                toggleEquipmentUI();
+                return;
+            }
         }
 
         // While an interactive Device UI modal is open, prevent game hotkeys from firing accidentally
@@ -131,7 +143,9 @@ export function setupEvents() {
         }
         if (e.code === 'KeyB') toggleBike();
         if (e.code === 'KeyF') {
-            if (!handleForkliftKey() && !handleYardDogKey()) handleTruckKey();
+            if (!handleBikeMountKey() && !handleForkliftKey() && !handleYardDogKey()) {
+                handleTruckKey();
+            }
         }
         if (e.code === 'KeyT') {
             if (forklift.active) toggleForkliftCam();
@@ -194,7 +208,6 @@ export function setupEvents() {
             if (truck.cabView) {
                 truck.cabPitch = Math.max(-0.45, Math.min(0.85, truck.cabPitch - e.movementY * sensitivity));
             } else {
-                // Mouse down -> raises 3rd-person chase camera up (looking down at truck/road)
                 truck.chasePitch = Math.max(0.05, Math.min(1.12, truck.chasePitch + e.movementY * sensitivity));
             }
         } else if (forklift.active) {

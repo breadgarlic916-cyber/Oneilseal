@@ -45,7 +45,7 @@ const INFRA_PLOT_SPECS = [
 
 const COMMERCIAL_PLOT_SPECS = [
     { purpose: 'moving_storage', label: 'ORBITAL VAULT', sublabel: 'Moving & Storage', builtZone: 'moving_storage' },
-    { purpose: 'comm_02', label: 'COMMERCIAL LOT 02', sublabel: 'Boulevard Frontage' },
+    { purpose: 'shopping_mall', label: 'SOLSTICE GALLERIA', sublabel: 'Indoor Shopping Mall', builtZone: 'shopping_mall', spanX: 2 },
     { purpose: 'comm_03', label: 'COMMERCIAL LOT 03', sublabel: 'Boulevard Frontage' },
     { purpose: 'comm_04', label: 'COMMERCIAL LOT 04', sublabel: 'Boulevard Frontage' },
     { purpose: 'comm_05', label: 'COMMERCIAL LOT 05', sublabel: 'Boulevard Frontage' },
@@ -159,6 +159,7 @@ export function planCityBlocks(c) {
     }
 
     const isDryFree = (b) => !claimed.has(b.key) && b.rivDist > 64 && b.distC > 90;
+    const superBlockSeams = new Set();
     let slotCounter = 0;
 
     const assignPlot = (blk, district, zone, category, spec, accent) => {
@@ -179,7 +180,35 @@ export function planCityBlocks(c) {
         };
     };
 
-    // 1. COMMERCIAL BOULEVARD DISTRICT (Orbital Vault Moving & Storage + 7 empty Commercial Lots)
+    const canFormSuperBlock2X = (blkA) => {
+        if (!isDryFree(blkA)) return null;
+        const blkB = blocks.get((blkA.i + 1) + ',' + blkA.j);
+        if (!blkB || !isDryFree(blkB)) return null;
+        if (Math.abs(blkA.bx) < 120 || Math.abs(blkB.bx) < 120) return null;
+
+        const cx = (blkA.bx + blkB.bx) * 0.5;
+        const cy = blkA.by;
+        const halfW = (CITY_GRID.BW + CITY_GRID.X) * 0.5;
+        const halfH = CITY_GRID.BH * 0.5;
+
+        // Verify all 4 outer corners + center of the 194 m x 114 m super-plot clear rim & canal
+        const probes = [
+            [cx, cy],
+            [cx - halfW, cy - halfH],
+            [cx + halfW, cy - halfH],
+            [cx - halfW, cy + halfH],
+            [cx + halfW, cy + halfH]
+        ];
+        for (let p = 0; p < probes.length; p++) {
+            const [px, py] = probes[p];
+            if (Math.hypot(px, py) > terraceR - 18) return null;
+            const [ws, wz] = toWorld(px, py);
+            if (Math.abs(ws - riverS(wz, c.rs)) < 44) return null;
+        }
+        return { blkA, blkB, cx, cy };
+    };
+
+    // 1. COMMERCIAL BOULEVARD DISTRICT (Orbital Vault, 2-Block Solstice Galleria Mall + 6 Commercial Lots)
     const commercialPlots = [];
     const commCands = list
         .filter(b => isDryFree(b) && (b.j === 0 || b.j === -1) && Math.abs(b.bx) > 130 && b.distC < terraceR - 75)
@@ -192,6 +221,42 @@ export function planCityBlocks(c) {
     for (let sIdx = 0; sIdx < COMMERCIAL_PLOT_SPECS.length; sIdx++) {
         const spec = COMMERCIAL_PLOT_SPECS[sIdx];
         const wantSign = sIdx % 2 === 0 ? 1 : -1;
+
+        if (spec.spanX === 2) {
+            const pairPool = [...commCands, ...list.filter(b => isDryFree(b) && (b.j === 1 || b.j === -2))]
+                .map(canFormSuperBlock2X)
+                .filter(Boolean)
+                .sort((p, q) => {
+                    const pBlvd = (p.blkA.j === 0 || p.blkA.j === -1) ? 0 : 400;
+                    const qBlvd = (q.blkA.j === 0 || q.blkA.j === -1) ? 0 : 400;
+                    const pSign = Math.sign(p.cx) === wantSign ? 0 : 60;
+                    const qSign = Math.sign(q.cx) === wantSign ? 0 : 60;
+                    return (pBlvd + pSign + Math.abs(Math.hypot(p.cx, p.cy) - 360)) -
+                        (qBlvd + qSign + Math.abs(Math.hypot(q.cx, q.cy) - 360));
+                });
+
+            if (pairPool.length) {
+                const { blkA, blkB, cx, cy } = pairPool[0];
+                assignPlot(blkA, 'commercial', 'plot_commercial', 'commercial', spec, '#f59e0b');
+                blkA.superBlock = {
+                    spanX: 2,
+                    partnerKey: blkB.key,
+                    cx,
+                    cy,
+                    superBW: CITY_GRID.BW + CITY_GRID.X,
+                    superBH: CITY_GRID.BH
+                };
+                claimed.add(blkB.key);
+                blkB.district = 'commercial';
+                blkB.zone = 'superblock_part';
+                blkB.landmark = spec.builtZone || null;
+                blkB.parentKey = blkA.key;
+                superBlockSeams.add((blkA.i + 1) + ',' + blkA.j);
+                commercialPlots.push(blkA);
+                continue;
+            }
+        }
+
         let pick = commCands.find(b => !claimed.has(b.key) && Math.sign(b.bx) === wantSign);
         if (!pick) pick = commCands.find(b => !claimed.has(b.key));
         if (!pick) {
@@ -275,6 +340,7 @@ export function planCityBlocks(c) {
     c.blocks = blocks;
     c.blockList = list;
     c.reservedBlocks = reservedBlocks;
+    c.superBlockSeams = superBlockSeams;
     c.districts = {
         civicSign,
         infraSign,

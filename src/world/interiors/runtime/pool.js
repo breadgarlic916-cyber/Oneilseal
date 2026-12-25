@@ -1,0 +1,409 @@
+/**
+ * Interior Streaming Pool, Lifecycle & Exterior Shell Swapping
+ *
+ * Manages the active interior pool (`loadedPool`), proximity load/unload budget,
+ * city/facility target normalization, instanced exterior shell hiding/restoration,
+ * and shared interior PointLights.
+ */
+
+import * as THREE from 'three';
+import { CONFIG } from '../../../config.js';
+import {
+    player,
+    bike,
+    truck,
+    uiState,
+    lightingState,
+    built,
+    activeCylGroup
+} from '../../../state.js';
+import { wrapAngle, groundAt } from '../../../math.js';
+import { positionOnCylinder } from '../../assets.js';
+import { showToast } from '../../../ui/hud.js';
+import { disposeInteriorGroup } from '../builder.js';
+import { getTargetWeight, buildInteriorByType } from '../registry.js';
+import { syncInitialZoneStates, handleLumaEntryUnloaded } from '../lumastat.js';
+import { detachDCInteriorOps } from '../../../logistics/dcOps.js';
+import { detachDCForklifts } from '../../../vehicles/forklift.js';
+
+const LOAD_DIST = 48;
+const UNLOAD_DIST = 64;
+const MAX_POOL_WEIGHT = 28;
+const ZERO_MAT = new THREE.Matrix4().makeScale(0, 0, 0);
+
+const loadedPool = new Map();
+
+let autoInteriorsEnabled = true;
+let currentPlayerEntry = null;
+let sharedLights = null;
+
+/* ============================================================================
+ * POOL ACCESSORS & SHARED LIGHTS
+ * ============================================================================ */
+
+export function getLoadedPool() {
+    return loadedPool;
+}
+
+export function getLoadedInteriors() {
+    return Array.from(loadedPool.values());
+}
+
+export function getActiveInterior() {
+    return currentPlayerEntry;
+}
+
+export function setActiveInterior(entry) {
+    currentPlayerEntry = entry || null;
+}
+
+export function isAutoInteriorsEnabled() {
+    return autoInteriorsEnabled;
+}
+
+export function ensureSharedLights() {
+    if (!sharedLights) {
+        sharedLights = [
+            new THREE.PointLight(0xfff1d6, 0, 22, 1.5),
+            new THREE.PointLight(0xfff1d6, 0, 22, 1.5)
+        ];
+    }
+    return sharedLights;
+}
+
+function getTotalLoadedWeight() {
+    let w = 0;
+    for (const e of loadedPool.values()) w += e.weight;
+    return w;
+}
+
+/* ============================================================================
+ * TARGET NORMALIZATION, BOUNDS & CANDIDATE GATHERING
+ * ============================================================================ */
+
+export function normalizeCityTarget(bldg) {
+    if (bldg._normalized) return bldg;
+    const c = bldg.c;
+    const ca = Math.cos(c.a);
+    const sa = Math.sin(c.a);
+    bldg.originS = c.sc + bldg.lx * ca - bldg.ly * sa;
+    bldg.originZ = c.zc + bldg.lx * sa + bldg.ly * ca;
+    bldg.rot = c.a;
+    bldg.cyl = c.cyl;
+    bldg.thv = c.thv;
+    bldg.baseH = c.baseH || 0;
+    bldg.colSource = c;
+    bldg._key = `${c.cyl}|city|${c.seed}|${bldg.seed}|${bldg.type}`;
+    bldg._normalized = true;
+    return bldg;
+}
+
+export function normalizeFacilityTarget(target) {
+    if (target.baseH == null) target.baseH = 0;
+    if (!target._key) {
+        target._key = `${target.cyl}|fac|${target.type}|${Math.round(target.originS)}|${Math.round(target.originZ)}`;
+    }
+    return target;
+}
+
+function rebuildSkipRanges(colSource) {
+    if (!colSource) return;
+    const ranges = [];
+    for (const e of loadedPool.values()) {
+        if (e.colSource === colSource && e.target.colEnd > e.target.colStart) {
+            ranges.push(e.target.colStart, e.target.colEnd);
+        }
+    }
+    colSource._skipRanges = ranges.length ? ranges : null;
+}
+
+export function edgeDistToTarget(target) {
+    if (target.cyl !== player.cylinder) return 1e9;
+    const pS = wrapAngle(player.theta - target.thv) * CONFIG.RADIUS;
+    const dx = pS - target.originS;
+    const dz = player.z - target.originZ;
+    const maxDim = Math.max(target.unloadW || target.w, target.unloadD || target.d);
+    if (Math.abs(dx) > maxDim + 90 || Math.abs(dz) > maxDim + 90) return 1e9;
+
+    const ca = Math.cos(target.rot);
+    const sa = Math.sin(target.rot);
+    const lx = dx * ca + dz * sa;
+    const lz = -dx * sa + dz * ca;
+
+    const ex = Math.max(0, Math.abs(lx) - (target.unloadW || target.w) / 2);
+    const ez = Math.max(0, Math.abs(lz) - (target.unloadD || target.d) / 2);
+    const baseH = target.baseH || 0;
+    const curY = groundAt(player.theta, player.z) + player.h;
+    const ey = Math.max(0, Math.max(baseH - 4.5 - curY, curY - (baseH + (target.h || 8) + 6)));
+    return Math.hypot(ex, ez, ey);
+}
+
+export function gatherAllTargets() {
+    const list = [];
+    for (const c of built.cities) {
+        if (c.cyl !== player.cylinder || !c.buildings) continue;
+        const pS = wrapAngle(player.theta - c.thv) * CONFIG.RADIUS;
+        const reach = (c.terraceR || c.r * 1.20) + 120;
+        if (Math.abs(pS - c.sc) > reach || Math.abs(player.z - c.zc) > reach) continue;
+        for (const b of c.buildings) list.push(normalizeCityTarget(b));
+    }
+    for (const src of [built.segs, built.dcs, built.farms]) {
+        for (const item of src) {
+            if (item.cyl !== player.cylinder || !item.interiors) continue;
+            for (const t of item.interiors) list.push(normalizeFacilityTarget(t));
+        }
+    }
+    return list;
+}
+
+export function isPlayerInsideEntry(entry, pl) {
+    const t = entry.target;
+    const hw = t.type === 'maglev_station'
+        ? 23.0
+        : t.type === 'house' && t.garage
+            ? t.w / 2 + t.garage.w + 0.45
+            : t.w / 2 + 0.35;
+    const hd = t.type === 'maglev_station'
+        ? 7.2
+        : t.type === 'dc_warehouse'
+            ? t.d / 2 + 16.5
+            : t.d / 2 + 0.55;
+    const maxY = t.type === 'maglev_station'
+        ? 12.8
+        : t.type === 'house'
+            ? t.h + 0.5
+            : (t.floors * t.floorH) + 0.8;
+    return Math.abs(pl.x) < hw && Math.abs(pl.z) < hd && pl.y >= -4.5 && pl.y < maxY;
+}
+
+/* ============================================================================
+ * LOAD / UNLOAD INTERIOR ENTRIES
+ * ============================================================================ */
+
+function hideMeshIndices(mesh, indices, saved) {
+    if (!mesh || !indices || !indices.length) return;
+    for (const idx of indices) {
+        if (idx < 0 || idx >= mesh.count) continue;
+        const orig = new THREE.Matrix4();
+        mesh.getMatrixAt(idx, orig);
+        saved.push({ mesh, idx, orig });
+        mesh.setMatrixAt(idx, ZERO_MAT);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+}
+
+export function loadEntry(target) {
+    if (!target) return null;
+    const key = target._key;
+    if (loadedPool.has(key)) return loadedPool.get(key);
+
+    let builtData = null;
+    try {
+        builtData = buildInteriorByType(target);
+    } catch (err) {
+        console.error('Failed to build interior for', target.label, err);
+        return null;
+    }
+    if (!builtData || !builtData.compiled) return null;
+
+    const {
+        compiled,
+        elevator,
+        elevators,
+        stairwell,
+        mirror,
+        dcTerminal,
+        storageKiosk,
+        storageIndicators,
+        interactables,
+        updaters,
+        onUnload
+    } = builtData;
+    const grp = compiled.grp;
+    const baseH = target.baseH || 0;
+    positionOnCylinder(grp, target.thv + target.originS / CONFIG.RADIUS, target.originZ, baseH, target.rot);
+    activeCylGroup().add(grp);
+
+    const savedMeshes = [];
+    if (target.c) {
+        hideMeshIndices(target.c.mB, target.mBIdx, savedMeshes);
+        hideMeshIndices(target.c.mT, target.mTIdx, savedMeshes);
+        hideMeshIndices(target.c.mS, target.mSIdx, savedMeshes);
+        hideMeshIndices(target.c.mE, target.mEIdx, savedMeshes);
+    } else if (target.extMeshes) {
+        for (const em of target.extMeshes) hideMeshIndices(em.mesh, em.indices, savedMeshes);
+    }
+
+    const padS = Math.max(target.unloadW || target.w, target.unloadD || target.d) * 0.8 + 8;
+    const entry = {
+        key,
+        target,
+        cyl: target.cyl,
+        thv: target.thv,
+        colSource: target.colSource || target.c || null,
+        weight: getTargetWeight(target),
+        grp,
+        bb: [target.originS - padS, target.originZ - padS, target.originS + padS, target.originZ + padS],
+        boxes: compiled.boxes,
+        doors: compiled.doors || [],
+        shutters: compiled.shutters || [],
+        lumastats: compiled.lumastats || [],
+        zoneLightMats: compiled.zoneLightMats || {},
+        furniture: compiled.furniture || [],
+        elevator,
+        elevators: elevators || (elevator ? [elevator] : null),
+        stairwell,
+        mirror,
+        dcTerminal: dcTerminal || null,
+        storageKiosk: storageKiosk || null,
+        storageIndicators: storageIndicators || null,
+        interactables: interactables || [],
+        updaters: updaters || [],
+        onUnload: onUnload || [],
+        savedMeshes
+    };
+
+    syncInitialZoneStates(entry);
+    loadedPool.set(key, entry);
+    rebuildSkipRanges(entry.colSource);
+    return entry;
+}
+
+export function unloadEntry(entry) {
+    if (!entry || !loadedPool.has(entry.key)) return;
+    loadedPool.delete(entry.key);
+    handleLumaEntryUnloaded(entry.key);
+
+    if (entry.onUnload && entry.onUnload.length) {
+        for (let i = 0; i < entry.onUnload.length; i++) {
+            try {
+                entry.onUnload[i](entry);
+            } catch (err) {
+                console.error('Interior onUnload error:', err);
+            }
+        }
+    }
+    if (entry.target && entry.target.type === 'dc_warehouse' && entry.target.dc) {
+        detachDCInteriorOps(entry.target.dc);
+        detachDCForklifts(entry.target.dc);
+    }
+
+    if (currentPlayerEntry === entry) currentPlayerEntry = null;
+
+    if (sharedLights) {
+        for (const l of sharedLights) {
+            if (l.parent === entry.grp) {
+                entry.grp.remove(l);
+                l.intensity = 0;
+            }
+        }
+    }
+
+    const touched = new Set();
+    for (const s of entry.savedMeshes) {
+        if (s.mesh && s.idx < s.mesh.count) {
+            s.mesh.setMatrixAt(s.idx, s.orig);
+            touched.add(s.mesh);
+        }
+    }
+    for (const m of touched) m.instanceMatrix.needsUpdate = true;
+
+    rebuildSkipRanges(entry.colSource);
+    disposeInteriorGroup(entry.grp);
+}
+
+/* ============================================================================
+ * PUBLIC LIFECYCLE & PROXIMITY STREAMING STEP
+ * ============================================================================ */
+
+export function toggleAutoInteriors() {
+    autoInteriorsEnabled = !autoInteriorsEnabled;
+    if (!autoInteriorsEnabled) {
+        for (const entry of Array.from(loadedPool.values())) {
+            if (entry !== currentPlayerEntry) unloadEntry(entry);
+        }
+    }
+    showToast(
+        autoInteriorsEnabled
+            ? 'Nearby Visible Interiors: Auto-Streaming (I)'
+            : 'Nearby Visible Interiors: Door-Only Mode (I)'
+    );
+}
+
+export function unloadAllEntries() {
+    for (const entry of Array.from(loadedPool.values())) {
+        unloadEntry(entry);
+    }
+    currentPlayerEntry = null;
+    lightingState.indoorShade = 0;
+}
+
+export function unloadInteriorsForSource(source) {
+    if (!source) return;
+    for (const entry of Array.from(loadedPool.values())) {
+        if (entry.colSource === source || entry.target.c === source) {
+            unloadEntry(entry);
+        }
+    }
+}
+
+export function openMaglevStationInterior(st) {
+    if (!st || !st.interiorTarget) return null;
+    return loadEntry(st.interiorTarget);
+}
+
+export function preloadBuildingInterior(bldg) {
+    if (!bldg) return null;
+    return loadEntry(normalizeCityTarget(bldg));
+}
+
+/**
+ * Unload distant interiors and stream in nearby visible ones within `MAX_POOL_WEIGHT`.
+ */
+export function streamNearbyInteriors() {
+    for (const entry of Array.from(loadedPool.values())) {
+        const dist = edgeDistToTarget(entry.target);
+        const keepDist = autoInteriorsEnabled ? UNLOAD_DIST : 18;
+        if (entry.cyl !== player.cylinder || dist > keepDist) {
+            if (entry !== currentPlayerEntry || entry.cyl !== player.cylinder || dist > UNLOAD_DIST) {
+                unloadEntry(entry);
+            }
+        }
+    }
+
+    if (!autoInteriorsEnabled) return;
+
+    const candidates = [];
+    for (const t of gatherAllTargets()) {
+        if (loadedPool.has(t._key)) continue;
+        const d = edgeDistToTarget(t);
+        if (d <= LOAD_DIST) candidates.push({ target: t, dist: d });
+    }
+    if (!candidates.length) return;
+
+    candidates.sort((a, b) => a.dist - b.dist);
+    const maxBuilds = (truck.active || bike.on || Boolean(uiState.ride)) ? 3 : 1;
+    let builtCount = 0;
+
+    for (const cand of candidates) {
+        if (builtCount >= maxBuilds) break;
+        const w = getTargetWeight(cand.target);
+        while (getTotalLoadedWeight() + w > MAX_POOL_WEIGHT && loadedPool.size > 0) {
+            let farthest = null;
+            let farDist = cand.dist + 6;
+            for (const e of loadedPool.values()) {
+                if (e === currentPlayerEntry) continue;
+                const ed = edgeDistToTarget(e.target);
+                if (ed > farDist) {
+                    farDist = ed;
+                    farthest = e;
+                }
+            }
+            if (!farthest) break;
+            unloadEntry(farthest);
+        }
+        if (getTotalLoadedWeight() + w <= MAX_POOL_WEIGHT || cand.dist < 14) {
+            if (loadEntry(cand.target)) builtCount++;
+        }
+    }
+}

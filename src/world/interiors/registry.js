@@ -1,14 +1,17 @@
 /**
  * Plug-In Interior Archetype Registry
  *
- * Maps building types ('house', 'apartment', 'tower', 'supermarket', 'moving_storage',
- * 'maglev_station', etc.) to their builder functions and streaming complexity weights.
+ * Maps every walkable building and facility `target.type` to its builder function and
+ * streaming pool weight so `interiors.js` & `runtime/pool.js` stay 100% decoupled from
+ * individual building layouts.
  */
 
 import { buildHouseInterior, buildApartmentInterior } from './residential.js';
 import { buildTowerInterior } from './commercial.js';
 import { buildSupermarketInterior } from './supermarket.js';
 import { buildStorageInterior } from './storage.js';
+import { buildShoppingMallInterior } from './shoppingMall.js';
+import { buildEVConvenienceStoreInterior } from './evConvenienceStore.js';
 import {
     buildMaglevStationInterior,
     buildFarmBarnInterior,
@@ -16,34 +19,52 @@ import {
     buildDCWarehouseInterior
 } from './facilitiesInteriors.js';
 
-const registry = new Map();
+const INTERIOR_REGISTRY = new Map();
 
+/**
+ * Register an interior archetype builder & streaming pool weight.
+ */
 export function registerInteriorType(type, { weight = 3.0, build }) {
     if (!type || typeof build !== 'function') return;
-    registry.set(type, { weight, build });
+    INTERIOR_REGISTRY.set(type, { weight, build });
 }
 
+/**
+ * Return the streaming pool budget weight for a building/facility target.
+ */
 export function getTargetWeight(target) {
-    const def = target && registry.get(target.type);
-    return def ? def.weight : 3.0;
+    if (!target || !target.type) return 3.0;
+    const spec = INTERIOR_REGISTRY.get(target.type);
+    if (!spec) return 3.0;
+    return typeof spec.weight === 'function' ? spec.weight(target) : spec.weight;
 }
 
+/**
+ * Construct a walk-in interior entry for `target` via its registered archetype builder.
+ */
 export function buildInteriorByType(target) {
-    const def = target && registry.get(target.type);
-    return def ? def.build(target) : null;
+    if (!target || !target.type) return null;
+    const spec = INTERIOR_REGISTRY.get(target.type);
+    if (!spec || typeof spec.build !== 'function') return null;
+    return spec.build(target);
 }
 
+/**
+ * Return all registered interior archetype keys.
+ */
 export function getRegisteredInteriorTypes() {
-    return Array.from(registry.keys());
+    return Array.from(INTERIOR_REGISTRY.keys());
 }
 
-// Built-in habitat archetypes
-registerInteriorType('house',           { weight: 1.5, build: buildHouseInterior });
-registerInteriorType('apartment',       { weight: 5.5, build: buildApartmentInterior });
-registerInteriorType('tower',           { weight: 9.0, build: (t) => buildTowerInterior(t, 0) });
-registerInteriorType('supermarket',     { weight: 4.5, build: buildSupermarketInterior });
-registerInteriorType('moving_storage',  { weight: 4.5, build: buildStorageInterior });
-registerInteriorType('maglev_station',  { weight: 4.0, build: buildMaglevStationInterior });
-registerInteriorType('farm_barn',       { weight: 3.0, build: buildFarmBarnInterior });
-registerInteriorType('farm_greenhouse', { weight: 3.0, build: buildGreenhouseInterior });
-registerInteriorType('dc_warehouse',    { weight: 5.5, build: buildDCWarehouseInterior });
+// Built-in Residential, Commercial & Facility Walk-In Interiors
+registerInteriorType('house',                { weight: 2.5, build: buildHouseInterior });
+registerInteriorType('apartment',            { weight: 4.5, build: buildApartmentInterior });
+registerInteriorType('tower',                { weight: 7.0, build: buildTowerInterior });
+registerInteriorType('supermarket',          { weight: 4.0, build: buildSupermarketInterior });
+registerInteriorType('moving_storage',       { weight: 4.5, build: buildStorageInterior });
+registerInteriorType('shopping_mall',        { weight: 5.5, build: buildShoppingMallInterior });
+registerInteriorType('ev_convenience_store', { weight: 3.0, build: buildEVConvenienceStoreInterior });
+registerInteriorType('maglev_station',       { weight: 4.0, build: buildMaglevStationInterior });
+registerInteriorType('farm_barn',            { weight: 3.0, build: buildFarmBarnInterior });
+registerInteriorType('farm_greenhouse',      { weight: 3.0, build: buildGreenhouseInterior });
+registerInteriorType('dc_warehouse',         { weight: 5.5, build: buildDCWarehouseInterior });

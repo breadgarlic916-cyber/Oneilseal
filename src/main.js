@@ -1,8 +1,8 @@
 /**
  * O'NEILL CYLINDER (ISLAND THREE) — Main Three.js Entrypoint & Simulation Loop
  * Keeps Spawn Plaza intact while starting the player in a randomly assigned city apartment
- * inside Cylinder A's starting city, with 30 mph hoverbike, Home Sky-Beacon ([K]),
- * Electric Semi, Forklift & Yard Dogs.
+ * inside Cylinder A's starting city, with modular Back-slot hoverbike ([B] place / [F] ride),
+ * Equipment & Aero Card ([P]), Home Sky-Beacon ([K]), Electric Semi, Forklift & Yard Dogs.
  */
 
 import * as THREE from 'three';
@@ -23,6 +23,7 @@ import {
 import { groundAt } from './math.js';
 import { dom, initDom, showToast, updateEconomyHud, updateTelemetryHud } from './ui/hud.js';
 import { setupEvents } from './ui/input.js';
+import { initPlayerEquipment } from './player/equipment.js';
 import {
     buildONeillCylinder,
     buildConnectingBridges,
@@ -42,7 +43,8 @@ import {
     getCeilingHeight
 } from './world/streaming.js';
 import { updateRide, updateMaglevCamera } from './vehicles/maglev.js';
-import { updateBike } from './vehicles/hoverbike.js';
+import { updateBike, updateParkedBike } from './vehicles/hoverbike.js';
+import { updateParkChargers } from './world/cityBlocks/parkChargers.js';
 import { updateTruck } from './vehicles/semi.js';
 import { updateForklift, updateForkliftCamera } from './vehicles/forklift.js';
 import { updateYardDogs, updateYardDogCamera } from './vehicles/yardDog.js';
@@ -57,6 +59,31 @@ let lastTime = performance.now();
 let truckDeckElev = 0;
 
 /**
+ * Display a visible diagnostic banner if an unexpected runtime error occurs during boot or render.
+ */
+function showBootError(err) {
+    console.error('[Island Three Runtime Error]', err);
+    const msg = err && (err.stack || err.message) ? String(err.stack || err.message) : String(err);
+    let box = document.getElementById('boot-error-banner');
+    if (!box) {
+        box = document.createElement('div');
+        box.id = 'boot-error-banner';
+        box.className =
+            'fixed bottom-4 left-4 right-4 z-50 max-w-2xl mx-auto rounded-xl p-3 ' +
+            'bg-rose-950/95 border border-rose-400/60 text-rose-100 text-xs font-mono shadow-2xl whitespace-pre-wrap';
+        document.body.appendChild(box);
+    }
+    box.textContent = `Runtime Error:\n${msg.slice(0, 600)}`;
+}
+
+window.addEventListener('error', (e) => {
+    if (e.error) showBootError(e.error);
+});
+window.addEventListener('unhandledrejection', (e) => {
+    if (e.reason) showBootError(e.reason);
+});
+
+/**
  * Seat the player inside a randomly assigned apartment in Valley 0's starting city
  * (while keeping Spawn Plaza & the woodland trail intact right outside the city!).
  */
@@ -64,7 +91,6 @@ function spawnPlayerInCityApartment() {
     const V0 = world.cylAGroup?.userData?.valleys?.[0];
     if (!V0 || !V0.cs || !V0.cs.length) return;
 
-    // Pick the Valley 0 city closest to Spawn Plaza (connected by the scenic trail)
     const startCity = V0.cs.reduce((a, b) =>
         Math.hypot(b.sc, b.zc - 26) < Math.hypot(a.sc, a.zc - 26) ? b : a
     );
@@ -84,14 +110,12 @@ function spawnPlayerInCityApartment() {
         player.vh = 0;
         player.onGround = true;
 
-        // Preload the assigned apartment interior so its upper floor slabs & walls are solid immediately
         preloadBuildingInterior(apt.building);
         const gAt = groundAt(player.theta, player.z);
         player.h = Math.max(0, apt.absElev - gAt);
 
-        showToast(`Welcome home! Starter Residence: Apt ${apt.unitNum} (Floor ${apt.floor + 1}) • Press [K] for Home Beacon`);
+        showToast(`Welcome home! Apt ${apt.unitNum} (Floor ${apt.floor + 1}) • [K] Home Beacon • [P] Equipment`);
     } else {
-        // Safe fallback to the starting city's central avenue if no apartment found
         player.cylinder = startCity.cyl;
         player.theta = startCity.thv + startCity.sc / CONFIG.RADIUS;
         player.z = startCity.zc + 30;
@@ -101,55 +125,59 @@ function spawnPlayerInCityApartment() {
 }
 
 function init() {
-    initDom();
+    try {
+        initDom();
 
-    world.scene = new THREE.Scene();
-    world.scene.background = new THREE.Color(0x020612);
+        world.scene = new THREE.Scene();
+        world.scene.background = new THREE.Color(0x020612);
 
-    world.camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.2, 350000);
+        world.camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.2, 350000);
 
-    world.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
-    world.renderer.setSize(window.innerWidth, window.innerHeight);
-    world.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    dom.canvasContainer.appendChild(world.renderer.domElement);
+        world.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+        world.renderer.setSize(window.innerWidth, window.innerHeight);
+        world.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        dom.canvasContainer.appendChild(world.renderer.domElement);
 
-    world.ambientLight = new THREE.AmbientLight(0xdbeafe, 0.72);
-    world.scene.add(world.ambientLight);
+        world.ambientLight = new THREE.AmbientLight(0xdbeafe, 0.72);
+        world.scene.add(world.ambientLight);
 
-    world.hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x1e3a28, 0.65);
-    world.scene.add(world.hemiLight);
+        world.hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x1e3a28, 0.65);
+        world.scene.add(world.hemiLight);
 
-    world.sunLight = new THREE.DirectionalLight(0xfffbeb, 1.35);
-    world.sunLight.position.set(18000, 26000, 12000);
-    world.scene.add(world.sunLight);
+        world.sunLight = new THREE.DirectionalLight(0xfffbeb, 1.35);
+        world.sunLight.position.set(18000, 26000, 12000);
+        world.scene.add(world.sunLight);
 
-    world.cylAGroup = buildONeillCylinder('Cylinder A', 1);
-    world.cylAGroup.position.set(0, 0, 0);
-    world.scene.add(world.cylAGroup);
+        world.cylAGroup = buildONeillCylinder('Cylinder A', 1);
+        world.cylAGroup.position.set(0, 0, 0);
+        world.scene.add(world.cylAGroup);
 
-    world.cylBGroup = buildONeillCylinder('Cylinder B', 42);
-    world.cylBGroup.position.set(CONFIG.CENTER_DIST, 0, 0);
-    world.scene.add(world.cylBGroup);
+        world.cylBGroup = buildONeillCylinder('Cylinder B', 42);
+        world.cylBGroup.position.set(CONFIG.CENTER_DIST, 0, 0);
+        world.scene.add(world.cylBGroup);
 
-    world.bridgeGroup = buildConnectingBridges();
-    world.scene.add(world.bridgeGroup);
+        world.bridgeGroup = buildConnectingBridges();
+        world.scene.add(world.bridgeGroup);
 
-    world.starfield = buildStarfield();
-    world.scene.add(world.starfield);
+        world.starfield = buildStarfield();
+        world.scene.add(world.starfield);
 
-    // Start player inside their randomly assigned city apartment
-    spawnPlayerInCityApartment();
+        initPlayerEquipment();
+        spawnPlayerInCityApartment();
 
-    updateEconomyHud();
-    setupEvents();
+        updateEconomyHud();
+        setupEvents();
 
-    if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
-        dom.touchControls.classList.remove('hidden');
-        dom.touchControls.classList.add('flex');
+        if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+            dom.touchControls.classList.remove('hidden');
+            dom.touchControls.classList.add('flex');
+        }
+
+        lastTime = performance.now();
+        animate();
+    } catch (err) {
+        showBootError(err);
     }
-
-    lastTime = performance.now();
-    animate();
 }
 
 function updateSemiCamera(camera, activeGroup) {
@@ -230,6 +258,8 @@ function animate() {
         updateDCOps(dt);
         updateInteriors(dt);
         updateCursorMode();
+        updateParkedBike(dt);
+        updateParkChargers(dt);
         const activeGroup = activeCylGroup();
 
         if (truck.active) {

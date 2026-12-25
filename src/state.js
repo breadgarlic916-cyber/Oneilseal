@@ -1,5 +1,5 @@
 /**
- * Shared mutable runtime state across rendering, physics, weather, vehicles, and UI
+ * Shared mutable runtime state across rendering, physics, weather, vehicles, equipment, and UI
  */
 
 export const world = {
@@ -32,6 +32,17 @@ export const economy = {
     loadsCompleted: 0
 };
 
+export const equipment = {
+    initialized: false,
+    back: null,                  // Equipped back-slot item (default: Viceroy — The Hobbyist hoverbike)
+    wallet: {
+        cardId: 'AC-001-4820',
+        issuer: 'Island Three Central Credit',
+        label: 'Personal Aero Card'
+    },
+    carriedItems: []             // Unequipped personal items ready to equip or transfer to storage
+};
+
 export const home = {
     starterApt: null,            // { citySeed, cyl, v, buildingKey, building, unitNum, unitId, floor, theta, z, absElev, yaw }
     ownedBuildings: new Set(),   // Purchased houses (keyed by buildingKey)
@@ -39,7 +50,7 @@ export const home = {
     ownedUnits: new Set(),       // Future purchased apartment units (`buildingKey|unitId`)
     buildingItems: new Map(),    // Future personal property hook: Map<buildingKey, Array>
     storageLease: null,          // Single active storage space: { facilityKey, facilityName, tier, unitId, unitLabel, price }
-    storageItems: [],            // Future personal property hook inside active storage unit
+    storageItems: [],            // Stored personal items (massKg converts to physical boxes in storage)
     beaconActive: false,         // Toggleable Home Wayfinder Sky-Beacon ([K])
     beaconIndex: 0               // Selected residence index when owning multiple houses
 };
@@ -58,7 +69,7 @@ export const uiState = {
     activeDeviceUI: null,   // id of currently open interactive device panel (e.g. 'lumastat')
     isExteriorView: false,
     speedModeIndex: 0,
-    beaconModeIdx: 0, // 0 = Truck Only, 1 = Always On, 2 = Off
+    beaconModeIdx: 0,       // 0 = Truck Only, 1 = Always On, 2 = Off
     ride: null,
     nearSt: null
 };
@@ -85,12 +96,21 @@ export const lightingState = {
 };
 
 export const bike = {
-    on: false,
+    deployed: false,        // true when placed down in the world (parked OR riding)
+    on: false,              // true when currently riding
+    charging: false,        // true while actively receiving inductive power on a Park Recharge Pad
+    cyl: 'A',               // cylinder where the deployed hoverbike sits
+    theta: 0,
+    z: 0,
+    elev: 0,                // absolute elevation (m above R)
     head: Math.PI / 2,
     speed: 0,
+    vs: 0,
+    vz: 0,
     vy: 0,
     bank: 0,
     mesh: null,
+    meshKey: null,
     parentCyl: null
 };
 
@@ -168,8 +188,8 @@ export const yardDog = {
     camYaw: 0,
     chasePitch: 0.28,
     cabPitch: 0.0,
-    trailer: null,   // { trId, theta, z, head, mesh, ops }
-    order: null      // { trId, kind, fromLabel, toLabel, pickup, dropoff, pay, stage }
+    trailer: null,
+    order: null
 };
 
 export const built = {

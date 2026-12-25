@@ -1,0 +1,33 @@
+/**
+ * Built-In City Block Handler Barrel
+ *
+ * Registers all custom city landmarks (`supermarket`, `moving_storage`, `shopping_mall`)
+ * into the plug-in City Block Registry so `cities.js` and `decalPainter.js` stay completely
+ * decoupled from individual building implementations.
+ */
+
+import { registerCityBlock, getCityBlockHandler, getRegisteredCityBlockTypes } from './registry.js';
+import { buildSupermarketBlock3D, paintSupermarketBlock } from '../citySupermarket.js';
+import { buildStorageBlock3D, paintStorageBlock } from '../cityStorage.js';
+import { buildMallBlock3D, paintMallBlock } from './shoppingMall.js';
+
+registerCityBlock('supermarket', {
+    build3D: buildSupermarketBlock3D,
+    paintDecal: paintSupermarketBlock
+});
+
+registerCityBlock('moving_storage', {
+    build3D: buildStorageBlock3D,
+    paintDecal: paintStorageBlock
+});
+
+registerCityBlock('shopping_mall', {
+    build3D: buildMallBlock3D,
+    paintDecal: paintMallBlock
+});
+
+export {
+    registerCityBlock,
+    getCityBlockHandler,
+    getRegisteredCityBlockTypes
+};
