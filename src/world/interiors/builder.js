@@ -82,9 +82,10 @@ export function playerInTargetLocal(target) {
  */
 export function createInteriorBuilder(target, mirror = 1) {
     const f = target.facing || 1;
-    const ca = Math.cos(target.rot);
-    const sa = Math.sin(target.rot);
+    const ca = Math.cos(target.rot || 0);
+    const sa = Math.sin(target.rot || 0);
     const targetBaseH = target.baseH || 0;
+    const isBlueprint = Boolean(target && target._blueprintMode);
 
     const solidBoxes = [];
     const metalBoxes = [];
@@ -103,9 +104,31 @@ export function createInteriorBuilder(target, mirror = 1) {
     const lumastats = [];
     const furniture = [];
 
+    const planLedger = isBlueprint
+        ? {
+            mirror,
+            facing: f,
+            w: target.w,
+            d: target.d,
+            h: target.h,
+            floors: target.floors || 1,
+            floorH: target.floorH || target.h || 3.4,
+            slabs: [],
+            walls: [],
+            openings: [],
+            doors: [],
+            curtainWalls: [],
+            glassRails: [],
+            stairs: [],
+            ramps: [],
+            fixtures: []
+        }
+        : null;
+
     const toLocal = (ux, uz) => [mirror * ux, f * uz];
 
     function pushColliderLocal(lx, lz, sx, sz, baseH, topH) {
+        if (isBlueprint) return;
         const [ws, wz] = targetToWorld(target, lx, lz);
         colliders.push(
             ws, wz,
@@ -116,27 +139,58 @@ export function createInteriorBuilder(target, mirror = 1) {
     }
 
     function addBox(ux, y0, uz, sx, sy, sz, col, collide = true, isMetal = false) {
-        const [lx, lz] = toLocal(ux, uz);
         const ax = Math.abs(sx);
         const ay = Math.abs(sy);
         const az = Math.abs(sz);
+        if (planLedger && ctx.recordingCategory === 'fixture') {
+            planLedger.fixtures.push({
+                kind: 'box',
+                ux, uz,
+                y0, y1: y0 + ay,
+                sx: ax, sy: ay, sz: az,
+                col,
+                collide: Boolean(collide)
+            });
+        }
+        if (isBlueprint) return;
+        const [lx, lz] = toLocal(ux, uz);
         (isMetal ? metalBoxes : solidBoxes).push([lx, y0 + ay / 2, lz, ax, ay, az, col]);
         if (collide) pushColliderLocal(lx, lz, ax, az, y0, y0 + ay);
     }
 
     function addCyl(ux, y0, uz, radius, height, col, collide = true) {
-        const [lx, lz] = toLocal(ux, uz);
         const r = Math.abs(radius);
         const h = Math.abs(height);
+        if (planLedger && ctx.recordingCategory === 'fixture') {
+            planLedger.fixtures.push({
+                kind: 'cyl',
+                ux, uz,
+                y0, y1: y0 + h,
+                r, sy: h,
+                col,
+                collide: Boolean(collide)
+            });
+        }
+        if (isBlueprint) return;
+        const [lx, lz] = toLocal(ux, uz);
         solidCyls.push([lx, y0 + h / 2, lz, r, h, col]);
         if (collide) pushColliderLocal(lx, lz, r * 2, r * 2, y0, y0 + h);
     }
 
     function addGlass(ux, y0, uz, sx, sy, sz, collide = true) {
-        const [lx, lz] = toLocal(ux, uz);
         const ax = Math.abs(sx);
         const ay = Math.abs(sy);
         const az = Math.abs(sz);
+        if (planLedger && ctx.recordingCategory === 'fixture') {
+            planLedger.glassRails.push({
+                ux, uz,
+                y0, y1: y0 + ay,
+                sx: ax, sy: ay, sz: az,
+                collide: Boolean(collide)
+            });
+        }
+        if (isBlueprint) return;
+        const [lx, lz] = toLocal(ux, uz);
         glassPanels.push([lx, y0 + ay / 2, lz, ax, ay, az]);
         if (collide) pushColliderLocal(lx, lz, ax, az, y0, y0 + ay);
     }
@@ -147,12 +201,22 @@ export function createInteriorBuilder(target, mirror = 1) {
      * `paneCols x paneRows` reflective panes aligned 1:1 with the 3D exterior mullions.
      */
     function addCurtainGlass(ux, y0, uz, width, height, outDir, paneCols = 1, paneRows = 1, collide = true) {
-        const [lx, lz] = toLocal(ux, uz);
         const w = Math.abs(width);
         const h = Math.abs(height);
+        const alongX = outDir === '+z' || outDir === '-z';
+        if (planLedger) {
+            planLedger.curtainWalls.push({
+                ux, uz,
+                y0, y1: y0 + h,
+                width: w,
+                alongX,
+                paneCols: Math.max(1, paneCols)
+            });
+        }
+        if (isBlueprint) return;
+        const [lx, lz] = toLocal(ux, uz);
         let outX = 0;
         let outZ = 0;
-        const alongX = outDir === '+z' || outDir === '-z';
         if (outDir === '+z') outZ = f;
         else if (outDir === '-z') outZ = -f;
         else if (outDir === '+x') outX = mirror;
@@ -166,6 +230,7 @@ export function createInteriorBuilder(target, mirror = 1) {
     }
 
     function addLightPanel(ux, y, uz, sx, sz, isGrow = false, zoneId = null) {
+        if (isBlueprint) return;
         const [lx, lz] = toLocal(ux, uz);
         if (zoneId && !isGrow) {
             let list = zoneLightPanels.get(zoneId);
@@ -180,12 +245,16 @@ export function createInteriorBuilder(target, mirror = 1) {
     }
 
     function addExitSign(ux, y, uz, alongX) {
+        if (isBlueprint) return;
         const [lx, lz] = toLocal(ux, uz);
         exitSigns.push([lx, y, lz, alongX ? 0 : Math.PI / 2]);
     }
 
     const ctx = {
         target, mirror, f, ca, sa, targetBaseH,
+        isBlueprint,
+        planLedger,
+        recordingCategory: 'fixture',
         toLocal, targetToWorld, pushColliderLocal,
         solidBoxes, metalBoxes, solidCyls,
         glassPanels, curtainPanes, lightPanels, zoneLightPanels, growPanels,
@@ -202,10 +271,13 @@ export function createInteriorBuilder(target, mirror = 1) {
     const api = {
         toLocal,
         furniture,
+        planLedger,
         addBox, addCyl, addGlass, addCurtainGlass, addLightPanel, addExitSign,
         ...openings,
         ...arch,
-        buildGroup: () => compileInteriorGroup(ctx)
+        buildGroup: () => isBlueprint
+            ? { grp: null, planLedger, doors, shutters, lumastats, furniture }
+            : compileInteriorGroup(ctx)
     };
 
     attachFurnitureHelpers(api);

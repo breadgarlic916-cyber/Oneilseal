@@ -27,6 +27,7 @@ export function createOpeningsHelpers(ctx) {
         wallThick = 0.24, alongX = true, inDir = -1,
         zoneId = 'house', label = 'Window Shutter'
     }) {
+        if (ctx.isBlueprint) return;
         const off = Math.min(Math.max(0.055, wallThick * 0.5 - 0.035), 0.075) * inDir;
         const sUx = alongX ? ux : ux + off;
         const sUz = alongX ? uz + off : uz;
@@ -62,6 +63,7 @@ export function createOpeningsHelpers(ctx) {
     }
 
     function addLumaStat({ zoneId, label, ux, y0, uz, faceDir = '+z', roomBounds = null }) {
+        if (ctx.isBlueprint) return;
         const alongX = faceDir === '+z' || faceDir === '-z';
         const step = faceDir === '+z' || faceDir === '+x' ? 0.022 : -0.022;
         const cy = y0 + 1.38;
@@ -142,9 +144,30 @@ export function createOpeningsHelpers(ctx) {
         const resolvedSliding = !isOverhead && (isSliding !== null ? isSliding : preset.isSliding);
         const doorCol = resolvedFire ? '#b91c1c' : (color || preset.color);
         const resolvedFrameCol = frameColor || preset.frameColor;
-
         const [lx, lz] = toLocal(ux, uz);
         const wT = wallThick || (isExterior ? 0.30 : 0.20);
+
+        if (ctx.planLedger) {
+            ctx.planLedger.doors.push({
+                ux, uz, y0, width, height, wallThick: wT, alongX, label,
+                isOverhead,
+                isSliding: resolvedSliding,
+                isFireExit: resolvedFire,
+                isExterior,
+                accessTag,
+                unitId,
+                unitNum
+            });
+        }
+        if (ctx.isBlueprint) {
+            doors.push({
+                lx, lz, ux, uz, y0, width, height, alongX, label,
+                isOverhead, isSliding: resolvedSliding, isFireExit: resolvedFire,
+                isExterior, accessTag, unitId, unitNum
+            });
+            return;
+        }
+
         const frameT = 0.08;
         const frameDepth = wT + 0.08;
 

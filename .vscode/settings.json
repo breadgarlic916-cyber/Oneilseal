@@ -1,0 +1,68 @@
+{
+    "folder-customization.folders": [
+        {
+            "path": "oneill-cylinder\\src\\ui\\",
+            "color": "foldercustomization.AnsiColor51"
+        },
+        {
+            "path": "oneill-cylinder\\src\\player\\",
+            "color": "foldercustomization.AnsiColor56"
+        },
+        {
+            "path": "oneill-cylinder\\src\\property\\",
+            "color": "foldercustomization.AnsiColor220"
+        },
+        {
+            "path": "oneill-cylinder\\src\\logistics\\",
+            "color": "foldercustomization.AnsiColor202"
+        },
+        {
+            "path": "oneill-cylinder\\src\\vehicles\\",
+            "color": "foldercustomization.AnsiColor9"
+        },
+        {
+            "path": "oneill-cylinder\\src\\world\\",
+            "color": "foldercustomization.AnsiColor2"
+        },
+        {
+            "path": "oneill-cylinder\\src\\vehicles\\hoverbike\\",
+            "color": "foldercustomization.AnsiColor198"
+        },
+        {
+            "path": "oneill-cylinder\\src\\vehicles\\hoverbike\\models\\",
+            "color": "foldercustomization.AnsiColor218"
+        },
+        {
+            "path": "oneill-cylinder\\src\\world\\facilities\\",
+            "color": "foldercustomization.AnsiColor10"
+        },
+        {
+            "path": "oneill-cylinder\\src\\world\\cityBlocks\\",
+            "color": "foldercustomization.AnsiColor6"
+        },
+        {
+            "path": "oneill-cylinder\\src\\world\\cityHall\\",
+            "color": "foldercustomization.AnsiColor69"
+        },
+        {
+            "path": "oneill-cylinder\\src\\world\\interiors\\",
+            "color": "foldercustomization.AnsiColor99"
+        },
+        {
+            "path": "oneill-cylinder\\src\\world\\interiors\\runtime\\",
+            "color": "foldercustomization.AnsiColor39"
+        },
+        {
+            "path": "oneill-cylinder\\src\\world\\interiors\\builder\\",
+            "color": "foldercustomization.AnsiColor8"
+        },
+        {
+            "path": "oneill-cylinder\\src\\world\\interiors\\furniture\\",
+            "color": "foldercustomization.AnsiColor138"
+        },
+        {
+            "path": "oneill-cylinder\\src\\world\\interiors\\mallShops\\",
+            "color": "foldercustomization.AnsiColor211"
+        }
+    ]
+}

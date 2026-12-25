@@ -11,7 +11,7 @@
  *     - Runs along the main highway avenue (j = 0, -1): Fresh Market Supermarket +
  *       Orbital Vault Moving & Storage (prime commercial lot) + 7 empty Commercial Lots
  *  3. Civic & Public Services District (`civic`)
- *     - Clustered on the drier mid-ring quadrant: 7 empty Civic Lots
+ *     - Clustered on the drier mid-ring quadrant: City Hall (Civic Lot 01) + 6 empty Civic Lots
  *  4. Municipal Infrastructure District (`infrastructure`)
  *     - Outer utilities quadrant (Utility Lot 01 prioritized near river): 4 empty Utility Lots
  *  5. Midrise Mixed-Use (`midrise`), Outer Residential (`residential`) & Parks (`park`)
@@ -27,7 +27,7 @@ export const CITY_GRID = {
 };
 
 const CIVIC_PLOT_SPECS = [
-    { purpose: 'civic_01', label: 'CIVIC LOT 01', sublabel: 'Public Services' },
+    { purpose: 'city_hall', label: 'CITY HALL', sublabel: 'Civic Center & Planning', builtZone: 'city_hall' },
     { purpose: 'civic_02', label: 'CIVIC LOT 02', sublabel: 'Public Services' },
     { purpose: 'civic_03', label: 'CIVIC LOT 03', sublabel: 'Public Services' },
     { purpose: 'civic_04', label: 'CIVIC LOT 04', sublabel: 'Public Services' },

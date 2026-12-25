@@ -432,6 +432,33 @@ export function buildStorageInterior(bldg) {
     }
 
     const compiled = B.buildGroup();
+    const [elX, elZ] = B.toLocal(core.elevUX, core.elevUZ);
+    const freightElevator = {
+        lx: elX,
+        lz: elZ,
+        ux: core.elevUX,
+        uz: core.elevUZ,
+        halfW: 1.85,
+        halfD: 1.85,
+        maxFloor: 2,
+        floorH: fH,
+        baseY: yBase,
+        floorLabels: [
+            'Floor 1 • Lobby & Tier 1',
+            'Floor 2 • Tier 2 Estate Vaults',
+            'Floor 3 • Tier 3 Penthouse VIP'
+        ]
+    };
+    if (bldg._blueprintMode) {
+        return {
+            compiled,
+            elevator: freightElevator,
+            elevators: [freightElevator],
+            stairwell: null,
+            mirror: 1,
+            activeFloor: 0
+        };
+    }
 
     // 7. Leasing Agent NPC behind Floor 1 Lobby Counter & Clickable Leasing Desk Hitbox
     const deskUX = -11.5;
@@ -468,8 +495,6 @@ export function buildStorageInterior(bldg) {
         compiled.grp.add(bar);
         storageIndicators.push({ unitId: sp.unitId, mat });
     }
-
-    const [elX, elZ] = B.toLocal(core.elevUX, core.elevUZ);
 
     // 9. Live 3D Physical Storage Crates & Interactive Vault Storage Terminals inside T1-01, T2-01 & T3-01
     const vaultSpaces = [
@@ -553,7 +578,8 @@ export function buildStorageInterior(bldg) {
                 facilityKey: bldg._key,
                 unitId: vs.unitId,
                 label: vs.label,
-                subtitle: vs.subtitle
+                subtitle: vs.subtitle,
+                onSync: syncVaultCrates
             })
         }));
     }
@@ -563,26 +589,13 @@ export function buildStorageInterior(bldg) {
 
     return {
         compiled,
-        elevator: {
-            lx: elX,
-            lz: elZ,
-            halfW: 1.85,
-            halfD: 1.85,
-            maxFloor: 2,
-            floorH: fH,
-            baseY: yBase,
-            floorLabels: [
-                'Floor 1 • Lobby & Tier 1',
-                'Floor 2 • Tier 2 Estate Vaults',
-                'Floor 3 • Tier 3 Penthouse VIP'
-            ]
-        },
+        elevator: freightElevator,
         stairwell: null,
         mirror: 1,
         activeFloor: 0,
         storageKiosk: { lx: ksX, lz: ksZ, y0: yBase, hitMesh: kioskHit },
         storageIndicators,
         interactables,
-        onUnload: [unsubscribe]
+        onUnload: typeof unsubscribe === 'function' ? [unsubscribe] : []
     };
 }

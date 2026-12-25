@@ -599,11 +599,14 @@ export function buildShoppingMallInterior(bldg) {
     const customerElevator = {
         lx: cElX,
         lz: cElZ,
+        ux: custElev.ux,
+        uz: custElev.uz,
         halfW: custElev.hw,
         halfD: custElev.hw,
         maxFloor: 1,
         floorH: fH,
         baseY: y1,
+        label: 'ELEV',
         floorLabels: [
             'Floor 1 • Main Concourse',
             'Floor 2 • Upper Gallery'
@@ -613,11 +616,14 @@ export function buildShoppingMallInterior(bldg) {
     const freightElevator = {
         lx: fElX,
         lz: fElZ,
+        ux: freightElev.ux,
+        uz: freightElev.uz,
         halfW: freightElev.hw,
         halfD: freightElev.hw,
         maxFloor: 1,
         floorH: fH,
         baseY: y1,
+        label: 'FREIGHT',
         floorLabels: [
             'Floor 1 • Freight Receiving Dock',
             'Floor 2 • Back-of-House Service'
@@ -625,6 +631,16 @@ export function buildShoppingMallInterior(bldg) {
     };
 
     const compiled = B.buildGroup();
+    if (bldg._blueprintMode) {
+        return {
+            compiled,
+            elevator: customerElevator,
+            elevators: [customerElevator, freightElevator],
+            stairwell: null,
+            mirror: 1,
+            activeFloor: 0
+        };
+    }
     const interactables = [];
     const updaters = [];
     const onUnload = [];

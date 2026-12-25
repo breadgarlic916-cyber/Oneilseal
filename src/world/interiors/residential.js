@@ -317,6 +317,9 @@ export function buildHouseInterior(bldg) {
     B.addFloorSlab(0, yG + floors * fH, 0, inW, inD, wallCol, ceilT, true);
 
     const compiled = B.buildGroup();
+    if (bldg._blueprintMode) {
+        return { compiled, elevator: null, stairwell: null, mirror, activeFloor: 0 };
+    }
     const interactables = [];
     const onUnload = [];
 
@@ -780,6 +783,32 @@ export function buildApartmentInterior(bldg, activeFloor = 0) {
     B.addFloorSlab(0, yBase + floors * fH, 0, bldg.w, bldg.d, '#475569', roofT, true);
 
     const compiled = B.buildGroup();
+    const [elX, elZ] = B.toLocal(elevUX, elevUZ);
+    const floorLabels = Array.from({ length: floors }, (_, fl) =>
+        fl === 0 ? 'Floor 1 • Lobby' : `Floor ${fl + 1}`
+    );
+    const aptElevator = {
+        lx: elX,
+        lz: elZ,
+        ux: elevUX,
+        uz: elevUZ,
+        halfW: 1.32,
+        halfD: 1.32,
+        maxFloor: floors - 1,
+        floorH: fH,
+        baseY: yBase,
+        floorLabels
+    };
+    if (bldg._blueprintMode) {
+        return {
+            compiled,
+            elevator: aptElevator,
+            elevators: [aptElevator],
+            stairwell: null,
+            mirror,
+            activeFloor
+        };
+    }
     const interactables = [];
     const onUnload = [];
 
@@ -832,23 +861,9 @@ export function buildApartmentInterior(bldg, activeFloor = 0) {
         interactables.push(closetInteract);
     }
 
-    const [elX, elZ] = B.toLocal(elevUX, elevUZ);
-    const floorLabels = Array.from({ length: floors }, (_, fl) =>
-        fl === 0 ? 'Floor 1 • Lobby' : `Floor ${fl + 1}`
-    );
-
     return {
         compiled,
-        elevator: {
-            lx: elX,
-            lz: elZ,
-            halfW: 1.32,
-            halfD: 1.32,
-            maxFloor: floors - 1,
-            floorH: fH,
-            baseY: yBase,
-            floorLabels
-        },
+        elevator: aptElevator,
         stairwell: null,
         mirror,
         activeFloor,

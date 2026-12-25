@@ -1,9 +1,9 @@
 /**
  * Plug-In Interior Archetype Registry
  *
- * Maps every walkable building and facility `target.type` to its builder function and
- * streaming pool weight so `interiors.js` & `runtime/pool.js` stay 100% decoupled from
- * individual building layouts.
+ * Maps every walkable building and facility `target.type` (including `city_hall`)
+ * to its builder function and streaming pool weight so `interiors.js` & `runtime/pool.js`
+ * stay 100% decoupled from individual building layouts.
  */
 
 import { buildHouseInterior, buildApartmentInterior } from './residential.js';
@@ -11,6 +11,7 @@ import { buildTowerInterior } from './commercial.js';
 import { buildSupermarketInterior } from './supermarket.js';
 import { buildStorageInterior } from './storage.js';
 import { buildShoppingMallInterior } from './shoppingMall.js';
+import { buildCityHallInterior } from './cityHall.js';
 import { buildEVConvenienceStoreInterior } from './evConvenienceStore.js';
 import {
     buildMaglevStationInterior,
@@ -63,6 +64,7 @@ registerInteriorType('tower',                { weight: 7.0, build: buildTowerInt
 registerInteriorType('supermarket',          { weight: 4.0, build: buildSupermarketInterior });
 registerInteriorType('moving_storage',       { weight: 4.5, build: buildStorageInterior });
 registerInteriorType('shopping_mall',        { weight: 5.5, build: buildShoppingMallInterior });
+registerInteriorType('city_hall',            { weight: 5.0, build: buildCityHallInterior });
 registerInteriorType('ev_convenience_store', { weight: 3.0, build: buildEVConvenienceStoreInterior });
 registerInteriorType('maglev_station',       { weight: 4.0, build: buildMaglevStationInterior });
 registerInteriorType('farm_barn',            { weight: 3.0, build: buildFarmBarnInterior });

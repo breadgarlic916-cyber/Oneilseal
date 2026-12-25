@@ -10,6 +10,7 @@ import { registerCityBlock, getCityBlockHandler, getRegisteredCityBlockTypes } f
 import { buildSupermarketBlock3D, paintSupermarketBlock } from '../citySupermarket.js';
 import { buildStorageBlock3D, paintStorageBlock } from '../cityStorage.js';
 import { buildMallBlock3D, paintMallBlock } from './shoppingMall.js';
+import { buildCityHallBlock3D, paintCityHallBlock } from './cityHall.js';
 
 registerCityBlock('supermarket', {
     build3D: buildSupermarketBlock3D,
@@ -24,6 +25,11 @@ registerCityBlock('moving_storage', {
 registerCityBlock('shopping_mall', {
     build3D: buildMallBlock3D,
     paintDecal: paintMallBlock
+});
+
+registerCityBlock('city_hall', {
+    build3D: buildCityHallBlock3D,
+    paintDecal: paintCityHallBlock
 });
 
 export {

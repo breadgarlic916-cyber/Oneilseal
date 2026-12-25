@@ -12,10 +12,33 @@ export function createArchitectureHelpers(ctx) {
         mirror, f,
         toLocal, pushColliderLocal,
         solidBoxes, metalBoxes, floorMeshes, rampGeos,
-        addBox, addGlass, addShutter
+        addBox, addGlass, addShutter,
+        planLedger
     } = ctx;
 
+    const runTagged = (category, fn) => {
+        const prev = ctx.recordingCategory;
+        ctx.recordingCategory = category;
+        try {
+            return fn();
+        } finally {
+            ctx.recordingCategory = prev;
+        }
+    };
+
     function addFloorSlab(ux, yTop, uz, sx, sz, style = 'tile', thickness = 0.24, collide = true) {
+        if (planLedger) {
+            planLedger.slabs.push({
+                ux,
+                uz,
+                sx: Math.abs(sx),
+                sz: Math.abs(sz),
+                yTop,
+                thickness,
+                style
+            });
+        }
+        if (ctx.isBlueprint) return;
         const [lx, lz] = toLocal(ux, uz);
         if (style === 'wood' || style === 'tile' || style === 'concrete') {
             floorMeshes.push({ x: lx, y: yTop - thickness / 2, z: lz, sx: Math.abs(sx), sy: thickness, sz: Math.abs(sz), style });
@@ -65,45 +88,71 @@ export function createArchitectureHelpers(ctx) {
             .filter(op => op.s1 > op.s0 + 0.02)
             .sort((p, q) => p.s0 - q.s0);
 
-        let cursor = a;
-        for (const op of ops) {
-            if (op.s0 > cursor + 0.01) {
-                addBox((cursor + op.s0) / 2, y0, uz, op.s0 - cursor, height, thick, col, true);
-            }
-            const opW = op.s1 - op.s0;
-            const opC = (op.s0 + op.s1) / 2;
-            const yb = Math.max(0, Math.min(height, op.yBottom || 0));
-            const yt = Math.max(yb, Math.min(height, op.yTop != null ? op.yTop : height));
+        runTagged('wall', () => {
+            let cursor = a;
+            for (const op of ops) {
+                if (op.s0 > cursor + 0.01) {
+                    if (planLedger) {
+                        planLedger.walls.push({
+                            x0: cursor, z0: uz, x1: op.s0, z1: uz,
+                            y0, y1: y0 + height, thick, alongX: true
+                        });
+                    }
+                    addBox((cursor + op.s0) / 2, y0, uz, op.s0 - cursor, height, thick, col, true);
+                }
+                const opW = op.s1 - op.s0;
+                const opC = (op.s0 + op.s1) / 2;
+                const yb = Math.max(0, Math.min(height, op.yBottom || 0));
+                const yt = Math.max(yb, Math.min(height, op.yTop != null ? op.yTop : height));
 
-            if (yb > 0.02) {
-                addBox(opC, y0, uz, opW, yb, thick, col, true);
-            }
-            if (height - yt > 0.02) {
-                addBox(opC, y0 + yt, uz, opW, height - yt, thick, col, true);
-            }
-            if (op.glass && yt - yb > 0.05) {
-                addGlass(opC, y0 + yb, uz, opW, yt - yb, 0.06, true);
-                if (op.shutterZone) {
-                    addShutter({
-                        ux: opC,
-                        y0: y0 + yb,
-                        uz,
-                        width: opW,
-                        height: yt - yb,
-                        wallThick: thick,
-                        alongX: true,
-                        inDir: uz >= 0 ? -1 : 1,
-                        zoneId: op.shutterZone,
-                        label: op.shutterLabel || 'Window Shutter'
+                if (planLedger) {
+                    planLedger.openings.push({
+                        x0: op.s0, z0: uz, x1: op.s1, z1: uz,
+                        ux: opC, uz, width: opW,
+                        y0: y0 + yb, y1: y0 + yt,
+                        wallY0: y0, wallY1: y0 + height,
+                        thick, alongX: true,
+                        glass: Boolean(op.glass),
+                        sillH: yb
                     });
                 }
-            }
-            cursor = Math.max(cursor, op.s1);
-        }
 
-        if (b > cursor + 0.01) {
-            addBox((cursor + b) / 2, y0, uz, b - cursor, height, thick, col, true);
-        }
+                if (yb > 0.02) {
+                    addBox(opC, y0, uz, opW, yb, thick, col, true);
+                }
+                if (height - yt > 0.02) {
+                    addBox(opC, y0 + yt, uz, opW, height - yt, thick, col, true);
+                }
+                if (op.glass && yt - yb > 0.05) {
+                    addGlass(opC, y0 + yb, uz, opW, yt - yb, 0.06, true);
+                    if (op.shutterZone) {
+                        addShutter({
+                            ux: opC,
+                            y0: y0 + yb,
+                            uz,
+                            width: opW,
+                            height: yt - yb,
+                            wallThick: thick,
+                            alongX: true,
+                            inDir: uz >= 0 ? -1 : 1,
+                            zoneId: op.shutterZone,
+                            label: op.shutterLabel || 'Window Shutter'
+                        });
+                    }
+                }
+                cursor = Math.max(cursor, op.s1);
+            }
+
+            if (b > cursor + 0.01) {
+                if (planLedger) {
+                    planLedger.walls.push({
+                        x0: cursor, z0: uz, x1: b, z1: uz,
+                        y0, y1: y0 + height, thick, alongX: true
+                    });
+                }
+                addBox((cursor + b) / 2, y0, uz, b - cursor, height, thick, col, true);
+            }
+        });
     }
 
     /**
@@ -124,129 +173,181 @@ export function createArchitectureHelpers(ctx) {
             .filter(op => op.s1 > op.s0 + 0.02)
             .sort((p, q) => p.s0 - q.s0);
 
-        let cursor = a;
-        for (const op of ops) {
-            if (op.s0 > cursor + 0.01) {
-                addBox(ux, y0, (cursor + op.s0) / 2, thick, height, op.s0 - cursor, col, true);
-            }
-            const opW = op.s1 - op.s0;
-            const opC = (op.s0 + op.s1) / 2;
-            const yb = Math.max(0, Math.min(height, op.yBottom || 0));
-            const yt = Math.max(yb, Math.min(height, op.yTop != null ? op.yTop : height));
+        runTagged('wall', () => {
+            let cursor = a;
+            for (const op of ops) {
+                if (op.s0 > cursor + 0.01) {
+                    if (planLedger) {
+                        planLedger.walls.push({
+                            x0: ux, z0: cursor, x1: ux, z1: op.s0,
+                            y0, y1: y0 + height, thick, alongX: false
+                        });
+                    }
+                    addBox(ux, y0, (cursor + op.s0) / 2, thick, height, op.s0 - cursor, col, true);
+                }
+                const opW = op.s1 - op.s0;
+                const opC = (op.s0 + op.s1) / 2;
+                const yb = Math.max(0, Math.min(height, op.yBottom || 0));
+                const yt = Math.max(yb, Math.min(height, op.yTop != null ? op.yTop : height));
 
-            if (yb > 0.02) {
-                addBox(ux, y0, opC, thick, yb, opW, col, true);
-            }
-            if (height - yt > 0.02) {
-                addBox(ux, y0 + yt, opC, thick, height - yt, opW, col, true);
-            }
-            if (op.glass && yt - yb > 0.05) {
-                addGlass(ux, y0 + yb, opC, 0.06, yt - yb, opW, true);
-                if (op.shutterZone) {
-                    addShutter({
-                        ux,
-                        y0: y0 + yb,
-                        uz: opC,
-                        width: opW,
-                        height: yt - yb,
-                        wallThick: thick,
-                        alongX: false,
-                        inDir: ux >= 0 ? -1 : 1,
-                        zoneId: op.shutterZone,
-                        label: op.shutterLabel || 'Window Shutter'
+                if (planLedger) {
+                    planLedger.openings.push({
+                        x0: ux, z0: op.s0, x1: ux, z1: op.s1,
+                        ux, uz: opC, width: opW,
+                        y0: y0 + yb, y1: y0 + yt,
+                        wallY0: y0, wallY1: y0 + height,
+                        thick, alongX: false,
+                        glass: Boolean(op.glass),
+                        sillH: yb
                     });
                 }
-            }
-            cursor = Math.max(cursor, op.s1);
-        }
 
-        if (b > cursor + 0.01) {
-            addBox(ux, y0, (cursor + b) / 2, thick, height, b - cursor, col, true);
-        }
+                if (yb > 0.02) {
+                    addBox(ux, y0, opC, thick, yb, opW, col, true);
+                }
+                if (height - yt > 0.02) {
+                    addBox(ux, y0 + yt, opC, thick, height - yt, opW, col, true);
+                }
+                if (op.glass && yt - yb > 0.05) {
+                    addGlass(ux, y0 + yb, opC, 0.06, yt - yb, opW, true);
+                    if (op.shutterZone) {
+                        addShutter({
+                            ux,
+                            y0: y0 + yb,
+                            uz: opC,
+                            width: opW,
+                            height: yt - yb,
+                            wallThick: thick,
+                            alongX: false,
+                            inDir: ux >= 0 ? -1 : 1,
+                            zoneId: op.shutterZone,
+                            label: op.shutterLabel || 'Window Shutter'
+                        });
+                    }
+                }
+                cursor = Math.max(cursor, op.s1);
+            }
+
+            if (b > cursor + 0.01) {
+                if (planLedger) {
+                    planLedger.walls.push({
+                        x0: ux, z0: cursor, x1: ux, z1: b,
+                        y0, y1: y0 + height, thick, alongX: false
+                    });
+                }
+                addBox(ux, y0, (cursor + b) / 2, thick, height, b - cursor, col, true);
+            }
+        });
     }
 
     function addStaircaseZ(ux, uzStart, uzEnd, yStart, yEnd, width, col = '#7c5c3e', railSide = -1, solidUnder = false) {
-        const rise = yEnd - yStart;
-        const steps = Math.max(8, Math.ceil(Math.abs(rise) / 0.26));
-        const stepH = rise / steps;
-        const stepD = (uzEnd - uzStart) / steps;
-        const absD = Math.abs(stepD);
-        const railSides = railSide === 2 ? [-1, 1] : railSide !== 0 ? [railSide] : [];
-        const baseFloor = Math.min(yStart, yEnd) - 0.10;
+        if (planLedger) {
+            planLedger.stairs.push({
+                axis: 'z',
+                ux,
+                uzStart,
+                uzEnd,
+                yStart,
+                yEnd,
+                width: Math.abs(width)
+            });
+        }
+        if (ctx.isBlueprint) return;
+        runTagged('stair', () => {
+            const rise = yEnd - yStart;
+            const steps = Math.max(8, Math.ceil(Math.abs(rise) / 0.26));
+            const stepH = rise / steps;
+            const stepD = (uzEnd - uzStart) / steps;
+            const absD = Math.abs(stepD);
+            const railSides = railSide === 2 ? [-1, 1] : railSide !== 0 ? [railSide] : [];
+            const baseFloor = Math.min(yStart, yEnd) - 0.10;
 
-        for (let i = 0; i < steps; i++) {
-            const sz = uzStart + (i + 0.5) * stepD;
-            const top = yStart + (i + 1) * stepH;
-            const treadThick = Math.abs(stepH) * 1.45 + 0.08;
-            const bot = solidUnder
-                ? baseFloor
-                : (rise >= 0 ? Math.max(yStart, top - treadThick) : top - treadThick);
-            addBox(ux, bot, sz, width, top - bot, absD + 0.05, col, true);
+            for (let i = 0; i < steps; i++) {
+                const sz = uzStart + (i + 0.5) * stepD;
+                const top = yStart + (i + 1) * stepH;
+                const treadThick = Math.abs(stepH) * 1.45 + 0.08;
+                const bot = solidUnder
+                    ? baseFloor
+                    : (rise >= 0 ? Math.max(yStart, top - treadThick) : top - treadThick);
+                addBox(ux, bot, sz, width, top - bot, absD + 0.05, col, true);
 
-            if (i === 0 || i === steps - 1 || i % 3 === 0) {
-                for (const rs of railSides) {
-                    const rx = ux + rs * (width / 2 - 0.04);
-                    addBox(rx, top, sz, 0.045, 0.94, 0.045, '#475569', false, true);
+                if (i === 0 || i === steps - 1 || i % 3 === 0) {
+                    for (const rs of railSides) {
+                        const rx = ux + rs * (width / 2 - 0.04);
+                        addBox(rx, top, sz, 0.045, 0.94, 0.045, '#475569', false, true);
+                    }
                 }
             }
-        }
 
-        // Smooth continuous angled steel handrails along the stair flight
-        if (railSides.length) {
-            const [lx, lz0] = toLocal(ux, uzStart);
-            const [, lz1] = toLocal(ux, uzEnd);
-            const dz = lz1 - lz0;
-            const slopeLen = Math.hypot(dz, rise);
-            const rotX = Math.atan2(-rise, dz);
-            const midZ = (lz0 + lz1) * 0.5;
-            const midY = (yStart + yEnd) * 0.5;
-            for (const rs of railSides) {
-                const rxLocal = lx + mirror * rs * (width / 2 - 0.04);
-                metalBoxes.push([rxLocal, midY + 0.94, midZ, 0.06, 0.06, slopeLen + 0.08, '#334155', rotX, 0]);
+            if (railSides.length) {
+                const [lx, lz0] = toLocal(ux, uzStart);
+                const [, lz1] = toLocal(ux, uzEnd);
+                const dz = lz1 - lz0;
+                const slopeLen = Math.hypot(dz, rise);
+                const rotX = Math.atan2(-rise, dz);
+                const midZ = (lz0 + lz1) * 0.5;
+                const midY = (yStart + yEnd) * 0.5;
+                for (const rs of railSides) {
+                    const rxLocal = lx + mirror * rs * (width / 2 - 0.04);
+                    metalBoxes.push([rxLocal, midY + 0.94, midZ, 0.06, 0.06, slopeLen + 0.08, '#334155', rotX, 0]);
+                }
             }
-        }
+        });
     }
 
     function addStaircaseX(uxStart, uxEnd, uz, yStart, yEnd, width, col = '#7c5c3e', railSide = 0, solidUnder = false) {
-        const rise = yEnd - yStart;
-        const steps = Math.max(8, Math.ceil(Math.abs(rise) / 0.26));
-        const stepH = rise / steps;
-        const stepD = (uxEnd - uxStart) / steps;
-        const absD = Math.abs(stepD);
-        const railSides = railSide === 2 ? [-1, 1] : railSide !== 0 ? [railSide] : [];
-        const baseFloor = Math.min(yStart, yEnd) - 0.10;
+        if (planLedger) {
+            planLedger.stairs.push({
+                axis: 'x',
+                uz,
+                uxStart,
+                uxEnd,
+                yStart,
+                yEnd,
+                width: Math.abs(width)
+            });
+        }
+        if (ctx.isBlueprint) return;
+        runTagged('stair', () => {
+            const rise = yEnd - yStart;
+            const steps = Math.max(8, Math.ceil(Math.abs(rise) / 0.26));
+            const stepH = rise / steps;
+            const stepD = (uxEnd - uxStart) / steps;
+            const absD = Math.abs(stepD);
+            const railSides = railSide === 2 ? [-1, 1] : railSide !== 0 ? [railSide] : [];
+            const baseFloor = Math.min(yStart, yEnd) - 0.10;
 
-        for (let i = 0; i < steps; i++) {
-            const sx = uxStart + (i + 0.5) * stepD;
-            const top = yStart + (i + 1) * stepH;
-            const treadThick = Math.abs(stepH) * 1.45 + 0.08;
-            const bot = solidUnder
-                ? baseFloor
-                : (rise >= 0 ? Math.max(yStart, top - treadThick) : top - treadThick);
-            addBox(sx, bot, uz, absD + 0.05, top - bot, width, col, true);
+            for (let i = 0; i < steps; i++) {
+                const sx = uxStart + (i + 0.5) * stepD;
+                const top = yStart + (i + 1) * stepH;
+                const treadThick = Math.abs(stepH) * 1.45 + 0.08;
+                const bot = solidUnder
+                    ? baseFloor
+                    : (rise >= 0 ? Math.max(yStart, top - treadThick) : top - treadThick);
+                addBox(sx, bot, uz, absD + 0.05, top - bot, width, col, true);
 
-            if (i === 0 || i === steps - 1 || i % 3 === 0) {
-                for (const rs of railSides) {
-                    const rz = uz + rs * (width / 2 - 0.04);
-                    addBox(sx, top, rz, 0.045, 0.94, 0.045, '#475569', false, true);
+                if (i === 0 || i === steps - 1 || i % 3 === 0) {
+                    for (const rs of railSides) {
+                        const rz = uz + rs * (width / 2 - 0.04);
+                        addBox(sx, top, rz, 0.045, 0.94, 0.045, '#475569', false, true);
+                    }
                 }
             }
-        }
 
-        // Smooth continuous angled steel handrails along the stair flight
-        if (railSides.length) {
-            const [lx0, lz] = toLocal(uxStart, uz);
-            const [lx1] = toLocal(uxEnd, uz);
-            const dx = lx1 - lx0;
-            const slopeLen = Math.hypot(dx, rise);
-            const rotZ = Math.atan2(rise, dx);
-            const midX = (lx0 + lx1) * 0.5;
-            const midY = (yStart + yEnd) * 0.5;
-            for (const rs of railSides) {
-                const rzLocal = lz + f * rs * (width / 2 - 0.04);
-                metalBoxes.push([midX, midY + 0.94, rzLocal, slopeLen + 0.08, 0.06, 0.06, '#334155', 0, rotZ]);
+            if (railSides.length) {
+                const [lx0, lz] = toLocal(uxStart, uz);
+                const [lx1] = toLocal(uxEnd, uz);
+                const dx = lx1 - lx0;
+                const slopeLen = Math.hypot(dx, rise);
+                const rotZ = Math.atan2(rise, dx);
+                const midX = (lx0 + lx1) * 0.5;
+                const midY = (yStart + yEnd) * 0.5;
+                for (const rs of railSides) {
+                    const rzLocal = lz + f * rs * (width / 2 - 0.04);
+                    metalBoxes.push([midX, midY + 0.94, rzLocal, slopeLen + 0.08, 0.06, 0.06, '#334155', 0, rotZ]);
+                }
             }
-        }
+        });
     }
 
     /**
@@ -255,6 +356,17 @@ export function createArchitectureHelpers(ctx) {
      * continuous angled dual steel handrails, and fine-stepped walkable/drivable collision.
      */
     function addRampX(uxStart, uxEnd, uz, yStart, yEnd, width, col = '#94a3b8', railSide = 2) {
+        if (planLedger) {
+            planLedger.ramps.push({
+                uz,
+                uxStart,
+                uxEnd,
+                yStart,
+                yEnd,
+                width: Math.abs(width)
+            });
+        }
+        if (ctx.isBlueprint) return;
         const [lx0, lz] = toLocal(uxStart, uz);
         const [lx1] = toLocal(uxEnd, uz);
         const xa = Math.min(lx0, lx1);
