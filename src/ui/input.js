@@ -1,0 +1,281 @@
+/**
+ * Keyboard, pointer-lock mouse look (on-foot, hoverbike, semi cab/chase, maglev cab/chase),
+ * wheel zoom, touch controls, weather audio unlock/mute, Home Sky-Beacon ([K]),
+ * and 4-stage mirror time skip wiring.
+ */
+
+import { CONFIG, SPEED_MODES } from '../config.js';
+import { world, player, extCam, keys, uiState, bike, truck, maglev, forklift, yardDog } from '../state.js';
+import { dom, showToast } from './hud.js';
+import { advanceMirrorPhase, cycleTimeSpeed } from '../world/cylinder.js';
+import { initWeatherAudio, toggleWeatherMute } from '../world/weather.js';
+import { boardMaglev, toggleMaglevCam } from '../vehicles/maglev.js';
+import { toggleBike } from '../vehicles/hoverbike.js';
+import { handleTruckKey, handleHitchKey, toggleTruckCam, gotoNearestDC } from '../vehicles/semi.js';
+import {
+    handleForkliftKey,
+    toggleForkliftCam,
+    handleForkliftAction,
+    cycleForkliftOrder
+} from '../vehicles/forklift.js';
+import {
+    handleYardDogKey,
+    toggleYardDogCam,
+    handleYardDogHitch,
+    cycleYardDogOrder
+} from '../vehicles/yardDog.js';
+import { toggleBeaconMode } from '../logistics/dispatch.js';
+import { initHomeBeaconUI, toggleHomeBeacon } from '../world/homeBeacon.js';
+import { interactInterior, unloadActiveInterior, toggleAutoInteriors } from '../world/interiors.js';
+import { initCursorMode, toggleCursorMode, exitCursorMode, closeDevicePanel } from './cursorMode.js';
+
+function shouldShowReticle() {
+    if (!uiState.isPointerLocked || uiState.cursorMode || uiState.isExteriorView) return false;
+    if (truck.active) return truck.cabView;
+    if (forklift.active) return forklift.cabView;
+    if (yardDog.active) return yardDog.cabView;
+    if (uiState.ride) return !maglev.chase;
+    return true;
+}
+
+export function swapCylinder() {
+    if (truck.active || forklift.active || yardDog.active) {
+        showToast(
+            forklift.active
+                ? 'Exit the forklift (F) before switching cylinders'
+                : yardDog.active
+                    ? 'Exit the Yard Dog (F) before switching cylinders'
+                    : 'Park the semi in the Home Lot (F) before switching cylinders'
+        );
+        return;
+    }
+    unloadActiveInterior();
+    uiState.ride = null;
+    player.h = bike.on ? Math.max(player.h, 0.9) : 0;
+    player.vh = 0;
+    player.onGround = true;
+    player.cylinder = player.cylinder === 'A' ? 'B' : 'A';
+    const label = player.cylinder === 'A' ? 'Cyl A (CW)' : 'Cyl B (CCW)';
+    dom.btnSwapCyl.querySelector('span').textContent =
+        player.cylinder === 'A' ? 'Cross Cap to Cyl B' : 'Cross Cap to Cyl A';
+    dom.hudCyl.textContent = label;
+    showToast('Transferred across end-cap bridge to Cylinder ' + player.cylinder);
+}
+
+export function toggleViewMode() {
+    uiState.isExteriorView = !uiState.isExteriorView;
+    dom.btnViewMode.textContent = uiState.isExteriorView ? 'View: Exterior Orbit' : 'View: Inside (1.7m)';
+    dom.reticle.style.display = shouldShowReticle() ? 'block' : 'none';
+    showToast(uiState.isExteriorView ? 'Exterior Twin Cylinder Overview' : 'Inside Habitat (1.7m Eye Height)');
+}
+
+export function setupEvents() {
+    initCursorMode();
+    initHomeBeaconUI();
+
+    window.addEventListener('resize', () => {
+        world.camera.aspect = window.innerWidth / window.innerHeight;
+        world.camera.updateProjectionMatrix();
+        world.renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    window.addEventListener('keydown', (e) => {
+        initWeatherAudio();
+
+        // [Tab] switches cleanly between Camera Control and Free Mouse Control without pause overlay
+        if (e.code === 'Tab') {
+            e.preventDefault();
+            toggleCursorMode();
+            return;
+        }
+
+        // [Esc] while in Mouse Mode closes any open device panel or returns to Camera Control
+        if (e.code === 'Escape' && uiState.cursorMode) {
+            e.preventDefault();
+            if (uiState.activeDeviceUI) {
+                closeDevicePanel(true);
+            } else {
+                exitCursorMode();
+            }
+            return;
+        }
+
+        // While an interactive Device UI modal is open, prevent game hotkeys from firing accidentally
+        if (uiState.activeDeviceUI) {
+            return;
+        }
+
+        keys[e.code] = true;
+        if (e.code === 'KeyV') toggleViewMode();
+        if (e.code === 'KeyC') swapCylinder();
+        if (e.code === 'KeyN') advanceMirrorPhase();
+        if (e.code === 'KeyU') toggleWeatherMute();
+        if (e.code === 'KeyI') toggleAutoInteriors();
+        if (e.code === 'KeyK') toggleHomeBeacon();
+        if (e.code === 'KeyE') {
+            if (forklift.active) {
+                handleForkliftAction();
+            } else if (yardDog.active) {
+                handleYardDogHitch();
+            } else if (!interactInterior('KeyE')) {
+                boardMaglev();
+            }
+        }
+        if (e.code === 'KeyG') {
+            if (forklift.active) cycleForkliftOrder();
+            else if (yardDog.active) cycleYardDogOrder();
+            else interactInterior('KeyG');
+        }
+        if (e.code === 'KeyQ' || e.code === 'KeyX') {
+            if (!forklift.active) interactInterior(e.code);
+        }
+        if (e.code === 'KeyB') toggleBike();
+        if (e.code === 'KeyF') {
+            if (!handleForkliftKey() && !handleYardDogKey()) handleTruckKey();
+        }
+        if (e.code === 'KeyT') {
+            if (forklift.active) toggleForkliftCam();
+            else if (yardDog.active) toggleYardDogCam();
+            else if (uiState.ride) toggleMaglevCam();
+            else toggleTruckCam();
+        }
+        if (e.code === 'KeyH') {
+            if (yardDog.active) handleYardDogHitch();
+            else handleHitchKey();
+        }
+        if (e.code === 'KeyM') toggleBeaconMode();
+        if (e.code === 'KeyL' && truck.active) {
+            truck.gpsMode = truck.gpsMode === 'home' ? 'dispatch' : 'home';
+            showToast(truck.gpsMode === 'home' ? 'GPS set to Semi Home Lot' : 'GPS restored to active dispatch');
+        }
+        if (e.code === 'KeyR') {
+            if (truck.active) {
+                truck.gpsMode = truck.gpsMode === 'ev' ? 'dispatch' : 'ev';
+                showToast(truck.gpsMode === 'ev' ? 'GPS routed to nearest EV SuperStop' : 'GPS restored to active dispatch');
+            } else if (!forklift.active) {
+                interactInterior('KeyR');
+            }
+        }
+        if (
+            e.code === 'Space' &&
+            player.onGround &&
+            !uiState.isExteriorView &&
+            !bike.on &&
+            !truck.active &&
+            !forklift.active &&
+            !yardDog.active &&
+            !uiState.ride
+        ) {
+            player.vh = CONFIG.JUMP_VELOCITY;
+            player.onGround = false;
+        }
+    });
+
+    window.addEventListener('keyup', (e) => {
+        keys[e.code] = false;
+    });
+
+    document.addEventListener('pointerlockchange', () => {
+        uiState.isPointerLocked = document.pointerLockElement === world.renderer.domElement;
+        // Only show "Enter Habitat" pause overlay when NOT intentionally in Free Mouse / Cursor Mode
+        dom.overlay.style.display = (uiState.isPointerLocked || uiState.cursorMode) ? 'none' : 'flex';
+        dom.reticle.style.display = shouldShowReticle() ? 'block' : 'none';
+    });
+
+    document.addEventListener('mousemove', (e) => {
+        if (!uiState.isPointerLocked || uiState.cursorMode) return;
+        const sensitivity = 0.0022;
+
+        if (uiState.isExteriorView) {
+            extCam.angleX -= e.movementX * sensitivity * 1.4;
+            extCam.angleY = Math.max(-1.2, Math.min(1.2, extCam.angleY + e.movementY * sensitivity * 1.4));
+        } else if (truck.active) {
+            truck.camYaw += e.movementX * sensitivity;
+            if (truck.cabView) {
+                truck.cabPitch = Math.max(-0.45, Math.min(0.85, truck.cabPitch - e.movementY * sensitivity));
+            } else {
+                // Mouse down -> raises 3rd-person chase camera up (looking down at truck/road)
+                truck.chasePitch = Math.max(0.05, Math.min(1.12, truck.chasePitch + e.movementY * sensitivity));
+            }
+        } else if (forklift.active) {
+            forklift.camYaw += e.movementX * sensitivity;
+            if (forklift.cabView) {
+                forklift.cabPitch = Math.max(-0.55, Math.min(0.85, forklift.cabPitch - e.movementY * sensitivity));
+            } else {
+                forklift.chasePitch = Math.max(0.08, Math.min(1.15, forklift.chasePitch + e.movementY * sensitivity));
+            }
+        } else if (yardDog.active) {
+            yardDog.camYaw += e.movementX * sensitivity;
+            if (yardDog.cabView) {
+                yardDog.cabPitch = Math.max(-0.45, Math.min(0.85, yardDog.cabPitch - e.movementY * sensitivity));
+            } else {
+                yardDog.chasePitch = Math.max(0.06, Math.min(1.12, yardDog.chasePitch + e.movementY * sensitivity));
+            }
+        } else if (uiState.ride) {
+            maglev.camYaw += e.movementX * sensitivity;
+            if (!maglev.chase) {
+                maglev.cabPitch = Math.max(-0.45, Math.min(0.85, maglev.cabPitch - e.movementY * sensitivity));
+            } else {
+                maglev.chasePitch = Math.max(0.05, Math.min(1.12, maglev.chasePitch + e.movementY * sensitivity));
+            }
+        } else {
+            player.yaw -= e.movementX * sensitivity;
+            player.pitch = Math.max(
+                -Math.PI / 2 + 0.05,
+                Math.min(Math.PI / 2 - 0.05, player.pitch - e.movementY * sensitivity)
+            );
+        }
+    });
+
+    window.addEventListener('wheel', (e) => {
+        if (uiState.isExteriorView) {
+            extCam.distance = Math.max(9000, Math.min(120000, extCam.distance + e.deltaY * 18));
+        }
+    });
+
+    dom.btnEnter.addEventListener('click', () => {
+        initWeatherAudio();
+        if (uiState.activeDeviceUI) closeDevicePanel(true);
+        uiState.cursorMode = false;
+        world.renderer.domElement.requestPointerLock?.();
+        dom.overlay.style.display = 'none';
+        dom.reticle.style.display = shouldShowReticle() ? 'block' : 'none';
+    });
+
+    dom.btnSwapCyl.addEventListener('click', swapCylinder);
+    dom.btnSpeedToggle.addEventListener('click', () => {
+        uiState.speedModeIndex = (uiState.speedModeIndex + 1) % SPEED_MODES.length;
+        const mode = SPEED_MODES[uiState.speedModeIndex];
+        dom.btnSpeedToggle.textContent = 'Mode: ' + mode.name;
+        dom.hudSpeed.textContent = mode.speed + ' m/s';
+        showToast('Movement speed: ' + mode.name);
+    });
+    dom.btnViewMode.addEventListener('click', toggleViewMode);
+    dom.btnNight.addEventListener('click', () => {
+        initWeatherAudio();
+        advanceMirrorPhase();
+    });
+    dom.btnTime.addEventListener('click', cycleTimeSpeed);
+    dom.btnGotoDc.addEventListener('click', () => gotoNearestDC(toggleViewMode));
+    dom.btnBeacons.addEventListener('click', toggleBeaconMode);
+
+    document.querySelectorAll('.touch-btn[data-key]').forEach(btn => {
+        const code = btn.getAttribute('data-key');
+        btn.addEventListener('touchstart', (e) => { e.preventDefault(); initWeatherAudio(); keys[code] = true; });
+        btn.addEventListener('touchend', (e) => { e.preventDefault(); keys[code] = false; });
+    });
+    dom.touchJump.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        initWeatherAudio();
+        if (
+            player.onGround &&
+            !uiState.isExteriorView &&
+            !bike.on &&
+            !truck.active &&
+            !uiState.ride
+        ) {
+            player.vh = CONFIG.JUMP_VELOCITY;
+            player.onGround = false;
+        }
+    });
+}

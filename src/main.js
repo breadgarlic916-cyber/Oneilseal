@@ -1,0 +1,390 @@
+/**
+ * O'NEILL CYLINDER (ISLAND THREE) — Main Three.js Entrypoint & Simulation Loop
+ * Keeps Spawn Plaza intact while starting the player in a randomly assigned city apartment
+ * inside Cylinder A's starting city, with 30 mph hoverbike, Home Sky-Beacon ([K]),
+ * Electric Semi, Forklift & Yard Dogs.
+ */
+
+import * as THREE from 'three';
+import { CONFIG, SPEED_MODES, CLOUD_COROT } from './config.js';
+import {
+    world,
+    player,
+    extCam,
+    keys,
+    uiState,
+    bike,
+    truck,
+    forklift,
+    yardDog,
+    built,
+    activeCylGroup
+} from './state.js';
+import { groundAt } from './math.js';
+import { dom, initDom, showToast, updateEconomyHud, updateTelemetryHud } from './ui/hud.js';
+import { setupEvents } from './ui/input.js';
+import {
+    buildONeillCylinder,
+    buildConnectingBridges,
+    buildStarfield,
+    updateDayNight,
+    updateLightFrame
+} from './world/cylinder.js';
+import { buildCity } from './world/cities.js';
+import { assignStarterApartment } from './world/ownership.js';
+import { updateHomeBeacon } from './world/homeBeacon.js';
+import { updateWeather } from './world/weather.js';
+import { updateGroundWetness } from './world/groundWetness.js';
+import {
+    updateWorldStreaming,
+    cityBlocked,
+    getSupportHeight,
+    getCeilingHeight
+} from './world/streaming.js';
+import { updateRide, updateMaglevCamera } from './vehicles/maglev.js';
+import { updateBike } from './vehicles/hoverbike.js';
+import { updateTruck } from './vehicles/semi.js';
+import { updateForklift, updateForkliftCamera } from './vehicles/forklift.js';
+import { updateYardDogs, updateYardDogCamera } from './vehicles/yardDog.js';
+import { updateBeaconVisual } from './logistics/dispatch.js';
+import { positionOnCylinder } from './world/assets.js';
+import { updateInteriors, preloadBuildingInterior } from './world/interiors.js';
+import { updateHydrology } from './world/hydrology.js';
+import { updateDCOps } from './logistics/dcOps.js';
+import { updateCursorMode } from './ui/cursorMode.js';
+
+let lastTime = performance.now();
+let truckDeckElev = 0;
+
+/**
+ * Seat the player inside a randomly assigned apartment in Valley 0's starting city
+ * (while keeping Spawn Plaza & the woodland trail intact right outside the city!).
+ */
+function spawnPlayerInCityApartment() {
+    const V0 = world.cylAGroup?.userData?.valleys?.[0];
+    if (!V0 || !V0.cs || !V0.cs.length) return;
+
+    // Pick the Valley 0 city closest to Spawn Plaza (connected by the scenic trail)
+    const startCity = V0.cs.reduce((a, b) =>
+        Math.hypot(b.sc, b.zc - 26) < Math.hypot(a.sc, a.zc - 26) ? b : a
+    );
+
+    if (!startCity.built) {
+        buildCity(startCity, world.cylAGroup);
+        built.cities.push(startCity);
+    }
+
+    const apt = assignStarterApartment(startCity);
+    if (apt) {
+        player.cylinder = apt.cyl;
+        player.theta = apt.theta;
+        player.z = apt.z;
+        player.yaw = apt.yaw;
+        player.pitch = -0.04;
+        player.vh = 0;
+        player.onGround = true;
+
+        // Preload the assigned apartment interior so its upper floor slabs & walls are solid immediately
+        preloadBuildingInterior(apt.building);
+        const gAt = groundAt(player.theta, player.z);
+        player.h = Math.max(0, apt.absElev - gAt);
+
+        showToast(`Welcome home! Starter Residence: Apt ${apt.unitNum} (Floor ${apt.floor + 1}) • Press [K] for Home Beacon`);
+    } else {
+        // Safe fallback to the starting city's central avenue if no apartment found
+        player.cylinder = startCity.cyl;
+        player.theta = startCity.thv + startCity.sc / CONFIG.RADIUS;
+        player.z = startCity.zc + 30;
+        player.h = 0;
+        player.onGround = true;
+    }
+}
+
+function init() {
+    initDom();
+
+    world.scene = new THREE.Scene();
+    world.scene.background = new THREE.Color(0x020612);
+
+    world.camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.2, 350000);
+
+    world.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+    world.renderer.setSize(window.innerWidth, window.innerHeight);
+    world.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    dom.canvasContainer.appendChild(world.renderer.domElement);
+
+    world.ambientLight = new THREE.AmbientLight(0xdbeafe, 0.72);
+    world.scene.add(world.ambientLight);
+
+    world.hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x1e3a28, 0.65);
+    world.scene.add(world.hemiLight);
+
+    world.sunLight = new THREE.DirectionalLight(0xfffbeb, 1.35);
+    world.sunLight.position.set(18000, 26000, 12000);
+    world.scene.add(world.sunLight);
+
+    world.cylAGroup = buildONeillCylinder('Cylinder A', 1);
+    world.cylAGroup.position.set(0, 0, 0);
+    world.scene.add(world.cylAGroup);
+
+    world.cylBGroup = buildONeillCylinder('Cylinder B', 42);
+    world.cylBGroup.position.set(CONFIG.CENTER_DIST, 0, 0);
+    world.scene.add(world.cylBGroup);
+
+    world.bridgeGroup = buildConnectingBridges();
+    world.scene.add(world.bridgeGroup);
+
+    world.starfield = buildStarfield();
+    world.scene.add(world.starfield);
+
+    // Start player inside their randomly assigned city apartment
+    spawnPlayerInCityApartment();
+
+    updateEconomyHud();
+    setupEvents();
+
+    if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+        dom.touchControls.classList.remove('hidden');
+        dom.touchControls.classList.add('flex');
+    }
+
+    lastTime = performance.now();
+    animate();
+}
+
+function updateSemiCamera(camera, activeGroup) {
+    const worldTheta = truck.theta + activeGroup.rotation.z;
+    const gAt = truckDeckElev;
+    const baseR = CONFIG.RADIUS - gAt - 0.08;
+    const basePos = new THREE.Vector3(
+        activeGroup.position.x + Math.sin(worldTheta) * baseR,
+        activeGroup.position.y - Math.cos(worldTheta) * baseR,
+        truck.z
+    );
+
+    const upVec = new THREE.Vector3(-Math.sin(worldTheta), Math.cos(worldTheta), 0).normalize();
+    const sAxis = new THREE.Vector3(Math.cos(worldTheta), Math.sin(worldTheta), 0).normalize();
+    const zAxis = new THREE.Vector3(0, 0, 1);
+
+    const truckFwd = new THREE.Vector3()
+        .addScaledVector(sAxis, Math.cos(truck.head))
+        .addScaledVector(zAxis, Math.sin(truck.head))
+        .normalize();
+    const truckRight = new THREE.Vector3().crossVectors(truckFwd, upVec).normalize();
+
+    const viewHead = truck.head + truck.camYaw;
+    const viewFwd = new THREE.Vector3()
+        .addScaledVector(sAxis, Math.cos(viewHead))
+        .addScaledVector(zAxis, Math.sin(viewHead))
+        .normalize();
+
+    camera.up.copy(upVec);
+
+    if (truck.cabView) {
+        const eyePos = basePos.clone()
+            .addScaledVector(truckFwd, 0.55)
+            .addScaledVector(upVec, 2.68)
+            .addScaledVector(truckRight, -0.62);
+        const lookDir = new THREE.Vector3()
+            .addScaledVector(viewFwd, Math.cos(truck.cabPitch))
+            .addScaledVector(upVec, Math.sin(truck.cabPitch))
+            .normalize();
+        camera.position.copy(eyePos);
+        camera.lookAt(eyePos.x + lookDir.x * 100, eyePos.y + lookDir.y * 100, eyePos.z + lookDir.z * 100);
+    } else {
+        const pivot = basePos.clone().addScaledVector(upVec, 3.2);
+        const dist = truck.trailer ? 22.0 : 15.5;
+        const camPos = pivot.clone()
+            .addScaledVector(viewFwd, -dist * Math.cos(truck.chasePitch))
+            .addScaledVector(upVec, dist * Math.sin(truck.chasePitch));
+        const lookTarget = pivot.clone().addScaledVector(viewFwd, 4.0);
+        camera.position.copy(camPos);
+        camera.lookAt(lookTarget);
+    }
+}
+
+function animate() {
+    requestAnimationFrame(animate);
+
+    const now = performance.now();
+    const dt = Math.min((now - lastTime) / 1000, 0.05);
+    lastTime = now;
+
+    // Counter-rotate twin O'Neill cylinders
+    world.cylAGroup.rotation.z += CONFIG.OMEGA * dt;
+    world.cylBGroup.rotation.z -= CONFIG.OMEGA * dt;
+    world.cylAGroup.userData.clouds.rotation.z = -(1 - CLOUD_COROT) * world.cylAGroup.rotation.z;
+    world.cylBGroup.userData.clouds.rotation.z = -(1 - CLOUD_COROT) * world.cylBGroup.rotation.z;
+
+    updateDayNight(dt);
+    updateLightFrame();
+    updateBeaconVisual(now * 0.001);
+    updateHomeBeacon(now * 0.001);
+    updateHydrology(dt);
+
+    let moveSpeed = SPEED_MODES[uiState.speedModeIndex].speed;
+    if (keys['ShiftLeft'] || keys['ShiftRight']) moveSpeed *= 4.0;
+
+    if (!uiState.isExteriorView) {
+        updateWorldStreaming();
+        updateDCOps(dt);
+        updateInteriors(dt);
+        updateCursorMode();
+        const activeGroup = activeCylGroup();
+
+        if (truck.active) {
+            updateYardDogs(dt);
+            updateTruck(dt);
+            updateRide(dt);
+
+            const rawG = groundAt(truck.theta, truck.z);
+            const probeY = Math.max(rawG, truckDeckElev || rawG, 0) + 1.2;
+            const supH = getSupportHeight(truck.theta, truck.z, probeY, 1.4);
+            truckDeckElev = Math.max(rawG, supH);
+            player.h = Math.max(0, truckDeckElev - rawG);
+            if (truck.mesh) {
+                positionOnCylinder(truck.mesh, truck.theta, truck.z, truckDeckElev + 0.08, truck.head);
+            }
+            if (truck.trailer && truck.trailer.mesh) {
+                const trRawG = groundAt(truck.trailer.theta, truck.trailer.z);
+                const trSupH = getSupportHeight(truck.trailer.theta, truck.trailer.z, truckDeckElev + 1.2, 1.4);
+                const trElev = Math.max(trRawG, trSupH);
+                positionOnCylinder(truck.trailer.mesh, truck.trailer.theta, truck.trailer.z, trElev + 0.08, truck.trailer.head);
+            }
+
+            updateSemiCamera(world.camera, activeGroup);
+        } else if (forklift.active) {
+            updateYardDogs(dt);
+            updateForklift(dt);
+            updateRide(dt);
+            updateForkliftCamera(world.camera, activeGroup);
+        } else if (yardDog.active) {
+            updateForklift(dt);
+            updateYardDogs(dt);
+            updateRide(dt);
+            updateYardDogCamera(world.camera, activeGroup);
+        } else {
+            updateForklift(dt);
+            updateYardDogs(dt);
+            updateRide(dt);
+
+            if (uiState.ride) {
+                updateMaglevCamera(world.camera, activeGroup);
+            } else {
+                let forward = 0;
+                let right = 0;
+                if (keys['KeyW']) forward += 1;
+                if (keys['KeyS']) forward -= 1;
+                if (keys['KeyD']) right += 1;
+                if (keys['KeyA']) right -= 1;
+
+                if (bike.on) {
+                    updateBike(dt, forward, right);
+                } else {
+                    const prevG = groundAt(player.theta, player.z);
+                    const prevAbsElev = prevG + player.h;
+
+                    if (forward !== 0 || right !== 0) {
+                        const mag = Math.hypot(forward, right);
+                        forward /= mag;
+                        right /= mag;
+                        const cosY = Math.cos(player.yaw);
+                        const sinY = Math.sin(player.yaw);
+                        const dz = (forward * cosY + right * sinY) * moveSpeed * dt;
+                        const ds = (-forward * sinY + right * cosY) * moveSpeed * dt;
+                        const nz = Math.max(-CONFIG.LENGTH / 2 + 120, Math.min(CONFIG.LENGTH / 2 - 120, player.z + dz));
+                        const nt = player.theta - ds / CONFIG.RADIUS;
+
+                        if (moveSpeed > 40 || !cityBlocked(nt, nz)) {
+                            player.z = nz;
+                            player.theta = nt;
+                        } else if (!cityBlocked(player.theta, nz)) {
+                            player.z = nz;
+                        } else if (!cityBlocked(nt, player.z)) {
+                            player.theta = nt;
+                        }
+                    }
+
+                    const gAtPhys = groundAt(player.theta, player.z);
+                    player.h = Math.max(0, prevAbsElev - gAtPhys);
+
+                    const curElev = gAtPhys + player.h;
+                    const supportH = getSupportHeight(player.theta, player.z, curElev, 0.42);
+                    const supportRel = Math.max(0, supportH - gAtPhys);
+
+                    if (player.onGround) {
+                        if (player.h > supportRel + 0.26) {
+                            player.onGround = false;
+                            player.vh = 0;
+                        } else {
+                            player.h = supportRel;
+                        }
+                    }
+
+                    if (!player.onGround) {
+                        const prevElev = gAtPhys + player.h;
+                        player.vh -= CONFIG.GRAVITY * dt;
+                        let nextH = player.h + player.vh * dt;
+
+                        if (player.vh > 0) {
+                            const ceilH = getCeilingHeight(player.theta, player.z, prevElev, 0.42);
+                            if (gAtPhys + nextH + CONFIG.PLAYER_HEIGHT > ceilH) {
+                                nextH = Math.max(player.h, ceilH - CONFIG.PLAYER_HEIGHT - gAtPhys);
+                                player.vh = 0;
+                            }
+                        }
+
+                        if (player.vh <= 0) {
+                            const landSupH = getSupportHeight(player.theta, player.z, prevElev, 0.42);
+                            const landRel = Math.max(0, landSupH - gAtPhys);
+                            if (nextH <= landRel) {
+                                nextH = landRel;
+                                player.vh = 0;
+                                player.onGround = true;
+                            }
+                        }
+                        player.h = nextH;
+                    }
+                }
+
+                const worldTheta = player.theta + activeGroup.rotation.z;
+                const gAt = groundAt(player.theta, player.z);
+                const eyeOffset = bike.on ? 1.55 : CONFIG.PLAYER_HEIGHT;
+                const eyeR = CONFIG.RADIUS - eyeOffset - player.h - (bike.on ? Math.max(gAt, -0.5) : gAt);
+
+                const px = activeGroup.position.x + Math.sin(worldTheta) * eyeR;
+                const py = activeGroup.position.y - Math.cos(worldTheta) * eyeR;
+                const pz = player.z;
+                world.camera.position.set(px, py, pz);
+
+                const upVec = new THREE.Vector3(-Math.sin(worldTheta), Math.cos(worldTheta), 0).normalize();
+                const zAxis = new THREE.Vector3(0, 0, 1);
+                const rightVec = new THREE.Vector3().crossVectors(zAxis, upVec).normalize();
+
+                const lookDir = new THREE.Vector3()
+                    .addScaledVector(zAxis, Math.cos(player.pitch) * Math.cos(player.yaw))
+                    .addScaledVector(rightVec, -Math.cos(player.pitch) * Math.sin(player.yaw))
+                    .addScaledVector(upVec, Math.sin(player.pitch))
+                    .normalize();
+
+                world.camera.up.copy(upVec);
+                world.camera.lookAt(px + lookDir.x * 100, py + lookDir.y * 100, pz + lookDir.z * 100);
+            }
+        }
+    } else {
+        const midX = CONFIG.CENTER_DIST / 2;
+        const cx = midX + Math.sin(extCam.angleX) * Math.cos(extCam.angleY) * extCam.distance;
+        const cy = Math.sin(extCam.angleY) * extCam.distance;
+        const cz = Math.cos(extCam.angleX) * Math.cos(extCam.angleY) * extCam.distance;
+        world.camera.up.set(0, 1, 0);
+        world.camera.position.set(cx, cy, cz);
+        world.camera.lookAt(midX, 0, 0);
+    }
+
+    updateWeather(dt);
+    updateGroundWetness(dt);
+    updateTelemetryHud();
+    world.renderer.render(world.scene, world.camera);
+}
+
+window.addEventListener('DOMContentLoaded', init);

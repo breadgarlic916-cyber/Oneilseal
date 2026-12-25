@@ -1,0 +1,744 @@
+/**
+ * O'Neill Cylinder hull (128x512 terrain strips with exact cached heightgrid `V.hGrid`),
+ * 96-segment window strips, sunlight mirrors with 4-stage skip cycle, end caps, bridges,
+ * starfield, clouds, and weather-reactive lighting.
+ */
+
+import * as THREE from 'three';
+import { CONFIG, VALLEY_W, TIME_SPEEDS } from '../config.js';
+import { world, player, timeState, weatherState, lightingState, activeCylGroup } from '../state.js';
+import { wrapAngle, mulberry, riverS, forestD, terrainH, sstep } from '../math.js';
+import { DATUM } from './terrain.js';
+import { createWindowTexture, getWaterMat, getCachedCityAssets } from './assets.js';
+import { planValleys } from './planner.js';
+import { buildSpawn } from './cities.js';
+import { buildValleyRivers } from './hydrology.js';
+import { positionOnCylinder } from './assets.js';
+import { updateInteriorGlassUniforms } from './interiors/builder.js';
+import { dom, showToast } from '../ui/hud.js';
+
+const LAND_RADIAL_SEGS = 128;
+const LAND_HEIGHT_SEGS = 512;
+
+const LC = {
+    ambN: new THREE.Color(0x1a2742),
+    ambD: new THREE.Color(0xdbeafe),
+    ambR: new THREE.Color(0x647a96),
+    skyN: new THREE.Color(0x0b1530),
+    skyD: new THREE.Color(0x93c5fd),
+    skyR: new THREE.Color(0x475e78),
+    sunD: new THREE.Color(0xfffbeb),
+    sunW: new THREE.Color(0xff9a55),
+    cloudD: new THREE.Color(0xffffff),
+    cloudR: new THREE.Color(0x6c7c92),
+    cloudEmD: new THREE.Color(0x9db4cf),
+    cloudEmR: new THREE.Color(0x3a4a60)
+};
+
+export const MIRROR_PHASES = [
+    {
+        name: 'Mirrors Closing',
+        tod: 17.30,
+        toast: 'Fast-forwarding to Mirrors Closing (Orbital rain rolling in)...'
+    },
+    {
+        name: 'Mirrors Closed',
+        tod: 19.83,
+        toast: 'Fast-forwarding to Mirrors Closed (Nightfall)...'
+    },
+    {
+        name: 'Mirrors Opening',
+        tod: 6.25,
+        toast: 'Fast-forwarding to Mirrors Opening (Dawn)...'
+    },
+    {
+        name: 'Mirrors Open',
+        tod: 8.15,
+        toast: 'Fast-forwarding to Mirrors Open (Full Daylight)...'
+    }
+];
+
+function getNextPhaseIdx(refTod) {
+    let bestIdx = 0;
+    let bestDist = 99;
+    for (let i = 0; i < MIRROR_PHASES.length; i++) {
+        const d = (MIRROR_PHASES[i].tod - refTod + 24) % 24;
+        if (d > 0.25 && d < bestDist) {
+            bestDist = d;
+            bestIdx = i;
+        }
+    }
+    return bestIdx;
+}
+
+/**
+ * Displace cylinder land strip vertices by `terrainH` AND cache the exact 129x513 vertex heightmap
+ * on `V.hGrid` so `renderedTerrainH()` matches every rendered triangle to the millimeter.
+ */
+export function shapeTerrain(geo, V) {
+    const p = geo.attributes.position;
+    const R = CONFIG.RADIUS;
+    const cols = LAND_RADIAL_SEGS + 1;
+    const rows = LAND_HEIGHT_SEGS + 1;
+    const hGrid = p.count === cols * rows ? new Float32Array(p.count) : null;
+
+    for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i);
+        const y = p.getY(i);
+        const z = p.getZ(i);
+        const d = wrapAngle(Math.atan2(x, -y) - V.thv);
+        const hh = terrainH(V, d * R, z);
+        if (hGrid) hGrid[i] = hh;
+        if (hh) {
+            const k = (R - hh) / R;
+            p.setXYZ(i, x * k, y * k, z);
+        }
+    }
+
+    if (hGrid) {
+        V.hGrid = hGrid;
+        V.hCols = cols;
+        V.hRows = rows;
+    }
+    V.landGeo = geo;
+    geo.computeVertexNormals();
+}
+
+/**
+ * Real-time localized terrain morph (< 2 ms): updates ONLY the terrain vertices and `V.hGrid`
+ * inside `(sc, zc) +- radius` when a city expands its +8.0 m terrace live!
+ */
+export function updateTerrainPatch(V, sc, zc, radius) {
+    const geo = V && V.landGeo;
+    if (!geo || !V.hGrid) return;
+    const p = geo.attributes.position;
+    const R = CONFIG.RADIUS;
+    const cols = V.hCols;
+    const rows = V.hRows;
+    const halfW = VALLEY_W * 0.5;
+    const halfL = CONFIG.LENGTH * 0.5;
+
+    const ixMin = Math.max(0, Math.floor(((sc - radius + halfW) / VALLEY_W) * (cols - 1)) - 2);
+    const ixMax = Math.min(cols - 1, Math.ceil(((sc + radius + halfW) / VALLEY_W) * (cols - 1)) + 2);
+    const iyMin = Math.max(0, Math.floor(((halfL - (zc + radius)) / CONFIG.LENGTH) * (rows - 1)) - 2);
+    const iyMax = Math.min(rows - 1, Math.ceil(((halfL - (zc - radius)) / CONFIG.LENGTH) * (rows - 1)) + 2);
+
+    for (let iy = iyMin; iy <= iyMax; iy++) {
+        for (let ix = ixMin; ix <= ixMax; ix++) {
+            const idx = iy * cols + ix;
+            const x = p.getX(idx);
+            const y = p.getY(idx);
+            const z = p.getZ(idx);
+            const d = wrapAngle(Math.atan2(x, -y) - V.thv);
+            const hh = terrainH(V, d * R, z);
+            V.hGrid[idx] = hh;
+            const curRad = Math.hypot(x, y) || R;
+            const k = (R - hh) / curRad;
+            p.setXYZ(idx, x * k, y * k, z);
+        }
+    }
+
+    p.needsUpdate = true;
+    geo.computeVertexNormals();
+}
+
+/**
+ * Repaint a freshly expanded city's macro circle onto its valley albedo texture (< 1 ms)
+ * so distant views from across the cylinder reflect the larger terrace immediately.
+ */
+export function repaintCityOnValleyMap(V, c) {
+    if (!V || !V.valleyCanvas || !V.valleyTex) return;
+    const cv = V.valleyCanvas;
+    const W = cv.width;
+    const H = cv.height;
+    const ctx = cv.getContext('2d');
+    const drawR = c.terraceR || c.r * 1.20;
+
+    ctx.save();
+    ctx.setTransform(W / VALLEY_W, 0, 0, -H / CONFIG.LENGTH, W / 2, H / 2);
+    ctx.translate(c.sc, c.zc);
+    ctx.rotate(c.a);
+    ctx.fillStyle = '#8b8f97';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, drawR, drawR, 0, 0, 7);
+    ctx.fill();
+    ctx.strokeStyle = '#a8adb5';
+    ctx.lineWidth = 5;
+    const lines = Math.ceil(drawR / 104);
+    for (let i = -lines; i <= lines; i++) {
+        ctx.beginPath();
+        ctx.moveTo(i * 104, -drawR); ctx.lineTo(i * 104, drawR);
+        ctx.moveTo(-drawR, i * 128); ctx.lineTo(drawR, i * 128);
+        ctx.stroke();
+    }
+    ctx.restore();
+
+    // Keep natural riverbed cobble visible along any urban canal cutting through the city
+    ctx.save();
+    ctx.setTransform(W / VALLEY_W, 0, 0, -H / CONFIG.LENGTH, W / 2, H / 2);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const zMin = Math.max(-16000, c.zc - drawR - 80);
+    const zMax = Math.min(16000, c.zc + drawR + 80);
+    [[56, '#4c524f'], [38, '#373c3a']].forEach(([w, col]) => {
+        ctx.strokeStyle = col;
+        ctx.lineWidth = w;
+        ctx.beginPath();
+        for (let z = zMin; z <= zMax; z += 50) {
+            const s = riverS(z, V.rs);
+            z === zMin ? ctx.moveTo(s, z) : ctx.lineTo(s, z);
+        }
+        ctx.stroke();
+    });
+    ctx.restore();
+
+    V.valleyTex.needsUpdate = true;
+}
+
+export function createValleyTexture(V) {
+    const W = 1024;
+    const H = 2048;
+    const cv = document.createElement('canvas');
+    cv.width = W;
+    cv.height = H;
+    const ctx = cv.getContext('2d');
+    const rnd = mulberry(V.rs * 53 + 3);
+    const rs = V.rs;
+
+    const g = ctx.createLinearGradient(0, 0, W, 0);
+    [[0, '#1f3b28'], [0.12, '#2d5a37'], [0.5, '#3f7d49'], [0.88, '#2d5a37'], [1, '#1f3b28']].forEach(([o, c]) => g.addColorStop(o, c));
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    ctx.setTransform(W / VALLEY_W, 0, 0, -H / CONFIG.LENGTH, W / 2, H / 2);
+
+    const greens = ['#32693c', '#3e7d47', '#4b8a4e', '#2a5733', '#56914e', '#6d9451', '#8a9a4a'];
+    ctx.globalAlpha = 0.4;
+    for (let i = 0; i < 500; i++) {
+        ctx.fillStyle = greens[rnd() * greens.length | 0];
+        ctx.fillRect((rnd() - 0.5) * VALLEY_W, (rnd() - 0.5) * 32000, 60 + rnd() * 220, 200 + rnd() * 900);
+    }
+    ctx.globalAlpha = 0.7;
+    ctx.fillStyle = '#1e4a2a';
+    for (let z = -16000; z < 16000; z += 70) {
+        for (let x = -2090; x < 2090; x += 70) {
+            if (forestD(rs, x, z) > 0.58) ctx.fillRect(x - 35, z - 35, 70, 70);
+        }
+    }
+    ctx.globalAlpha = 1;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    // Natural earthy riverbank & riverbed silt/cobble tones (NO fake painted blue water on terrain!)
+    [[96, '#5c7849'], [68, '#7a7562'], [48, '#4a4b44']].forEach(([w, c]) => {
+        ctx.strokeStyle = c;
+        ctx.lineWidth = w;
+        ctx.beginPath();
+        for (let z = -16000; z <= 16000; z += 100) {
+            const s = riverS(z, rs);
+            z === -16000 ? ctx.moveTo(s, z) : ctx.lineTo(s, z);
+        }
+        ctx.stroke();
+    });
+    ctx.fillStyle = '#d8c98f';
+    V.lakes.forEach(L => { ctx.beginPath(); ctx.ellipse(L.s, L.z, L.r * 1.25, L.r * 1.25, 0, 0, 7); ctx.fill(); });
+    ctx.fillStyle = '#5c5b4f';
+    V.lakes.forEach(L => { ctx.beginPath(); ctx.ellipse(L.s, L.z, L.r * 0.95, L.r * 0.95, 0, 0, 7); ctx.fill(); });
+
+    V.farms.forEach(fm => {
+        ctx.save(); ctx.translate(fm.s, fm.z); ctx.rotate(fm.head);
+        ctx.fillStyle = '#8b9d3b'; ctx.fillRect(-100, -20, 200, 120);
+        ctx.fillStyle = '#738530';
+        for (let x = -95; x < 95; x += 18) ctx.fillRect(x, -15, 8, 110);
+        ctx.fillStyle = '#6c727a'; ctx.fillRect(-55, -55, 110, 42);
+        ctx.restore();
+    });
+    V.dcs.forEach(dc => {
+        ctx.save(); ctx.translate(dc.s, dc.z); ctx.rotate(dc.head);
+        ctx.fillStyle = '#5f656e'; ctx.fillRect(-85, -62, 170, 128);
+        ctx.fillStyle = '#cbd5e1'; ctx.fillRect(-42, 16, 84, 38);
+        ctx.restore();
+    });
+    V.stops.forEach(st => {
+        ctx.save(); ctx.translate(st.s, st.z); ctx.rotate(st.head);
+        ctx.fillStyle = '#474c54'; ctx.fillRect(-60, -22, 120, 44);
+        ctx.fillStyle = '#0ea5e9'; ctx.fillRect(-24, -14, 48, 28);
+        ctx.restore();
+    });
+
+    if (V.path) {
+        ctx.strokeStyle = '#cdbd91';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        V.path.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]));
+        ctx.stroke();
+    }
+    ctx.strokeStyle = '#6b7078';
+    ctx.lineWidth = 16;
+    ctx.beginPath();
+    V.segs.forEach(g => g.pts.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])));
+    ctx.stroke();
+
+    V.cs.forEach(c => {
+        const drawR = c.terraceR || c.r * 1.05;
+        const lines = Math.ceil(drawR / 104);
+        ctx.save(); ctx.translate(c.sc, c.zc); ctx.rotate(c.a);
+        ctx.fillStyle = '#8b8f97'; ctx.beginPath(); ctx.ellipse(0, 0, drawR, drawR, 0, 0, 7); ctx.fill();
+        ctx.strokeStyle = '#a8adb5'; ctx.lineWidth = 5;
+        for (let i = -lines; i <= lines; i++) {
+            ctx.beginPath();
+            ctx.moveTo(i * 104, -drawR); ctx.lineTo(i * 104, drawR);
+            ctx.moveTo(-drawR, i * 128); ctx.lineTo(drawR, i * 128);
+            ctx.stroke();
+        }
+        ctx.restore();
+    });
+
+    // Repaint natural dark cobble/silt riverbed over city macro circles so urban canal bottoms look natural
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    [[56, '#4c524f'], [38, '#373c3a']].forEach(([w, c]) => {
+        ctx.strokeStyle = c;
+        ctx.lineWidth = w;
+        ctx.beginPath();
+        for (let z = -16000; z <= 16000; z += 100) {
+            const s = riverS(z, rs);
+            z === -16000 ? ctx.moveTo(s, z) : ctx.lineTo(s, z);
+        }
+        ctx.stroke();
+    });
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(0, 0, 6, H);
+    ctx.fillRect(W - 6, 0, 6, H);
+
+    const tex = new THREE.CanvasTexture(cv);
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.anisotropy = 8;
+    V.valleyCanvas = cv;
+    V.valleyTex = tex;
+    return tex;
+}
+
+export function createLightsTexture(V) {
+    const W = 512;
+    const H = 1024;
+    const cv = document.createElement('canvas');
+    cv.width = W;
+    cv.height = H;
+    const ctx = cv.getContext('2d');
+    const rnd = mulberry(V.rs * 29 + 5);
+
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+    ctx.setTransform(W / VALLEY_W, 0, 0, -H / CONFIG.LENGTH, W / 2, H / 2);
+
+    ctx.fillStyle = '#ffcf8a';
+    V.cs.forEach(c => {
+        for (let i = 0; i < 90; i++) {
+            const a = rnd() * 6.283;
+            const d = Math.sqrt(rnd()) * c.r;
+            ctx.globalAlpha = 0.35 + rnd() * 0.65;
+            ctx.fillRect(c.sc + Math.cos(a) * d, c.zc + Math.sin(a) * d, 40, 70);
+        }
+    });
+    ctx.globalAlpha = 0.85;
+    ctx.fillStyle = '#38bdf8';
+    V.dcs.forEach(dc => ctx.fillRect(dc.s - 50, dc.z - 50, 100, 100));
+    V.stops.forEach(st => ctx.fillRect(st.s - 35, st.z - 35, 70, 70));
+
+    ctx.globalAlpha = 0.5;
+    ctx.strokeStyle = '#ffb060';
+    ctx.lineWidth = 10;
+    ctx.setLineDash([60, 90]);
+    ctx.beginPath();
+    V.segs.forEach(g => g.pts.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])));
+    ctx.stroke();
+
+    return new THREE.CanvasTexture(cv);
+}
+
+export function addClouds(group, seed) {
+    const rnd = mulberry(seed * 11 + 99);
+    const im = new THREE.InstancedMesh(
+        new THREE.IcosahedronGeometry(1, 1),
+        new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            emissive: 0x9db4cf,
+            emissiveIntensity: 0.55,
+            roughness: 1,
+            flatShading: true
+        }),
+        350
+    );
+    const d = new THREE.Object3D();
+    for (let i = 0; i < 70; i++) {
+        const th = rnd() * 6.283;
+        const alt = 800 + rnd() * 900;
+        const z = (rnd() - 0.5) * CONFIG.LENGTH * 0.96;
+        const b = 180 + rnd() * 220;
+        for (let j = 0; j < 5; j++) {
+            const tt = th + (rnd() - 0.5) * ((b * 3) / CONFIG.RADIUS);
+            const rr = CONFIG.RADIUS - alt;
+            d.position.set(Math.sin(tt) * rr, -Math.cos(tt) * rr, z + (rnd() - 0.5) * b * 3);
+            d.rotation.set(0, 0, tt);
+            d.scale.set(b * (0.6 + rnd() * 0.6), b * 0.28, b * (0.7 + rnd() * 0.7));
+            d.updateMatrix();
+            im.setMatrixAt(i * 5 + j, d.matrix);
+        }
+    }
+    im.frustumCulled = false;
+    group.userData.cloudMat = im.material;
+    const cl = new THREE.Group();
+    cl.add(im);
+    group.add(cl);
+    group.userData.clouds = cl;
+}
+
+export function buildONeillCylinder(name, valleySeed) {
+    const group = new THREE.Group();
+    group.name = name;
+
+    const R = CONFIG.RADIUS;
+    const L = CONFIG.LENGTH;
+    const segArc = Math.PI / 3;
+    const windowTex = createWindowTexture();
+    const waterMat = getWaterMat();
+
+    const valleys = planValleys(valleySeed, name.slice(-1));
+    group.userData.valleys = valleys;
+    group.userData.cities = valleys.flatMap(V => V.cs);
+    group.userData.segs = valleys.flatMap(V => V.segs);
+    group.userData.dcs = valleys.flatMap(V => V.dcs);
+    group.userData.farms = valleys.flatMap(V => V.farms);
+    group.userData.stops = valleys.flatMap(V => V.stops);
+    group.userData.pumps = valleys.flatMap(V => (V.hydro ? V.hydro.pumps : []));
+
+    for (let i = 0; i < 3; i++) {
+        const landStart = i * (2 * segArc) - segArc / 2;
+        const winStart = landStart + segArc;
+
+        // 1. Land Valley Strip (128x512 grid, cached to V.hGrid for exact triangle lookup)
+        const landGeo = new THREE.CylinderGeometry(
+            R, R, L, LAND_RADIAL_SEGS, LAND_HEIGHT_SEGS, true, landStart, segArc
+        );
+        landGeo.rotateX(Math.PI / 2);
+        shapeTerrain(landGeo, valleys[i]);
+
+        const landMat = new THREE.MeshStandardMaterial({
+            map: createValleyTexture(valleys[i]),
+            emissive: 0xffffff,
+            emissiveMap: createLightsTexture(valleys[i]),
+            emissiveIntensity: 0,
+            roughness: 0.9,
+            metalness: 0.05,
+            side: THREE.DoubleSide
+        });
+        group.add(new THREE.Mesh(landGeo, landMat));
+        world.landMats.push(landMat);
+
+        valleys[i].lakes.forEach(Lk => {
+            const lakeWaterR = R - (DATUM.VALLEY_H - 0.6);
+            const wg = new THREE.CylinderGeometry(
+                lakeWaterR, lakeWaterR, Lk.r * 2.6, 24, 1, true,
+                valleys[i].thv + (Lk.s - Lk.r * 1.3) / R,
+                (Lk.r * 2.6) / R
+            );
+            wg.rotateX(Math.PI / 2);
+            const wm = new THREE.Mesh(wg, waterMat);
+            wm.position.z = Lk.z;
+            group.add(wm);
+        });
+
+        // 2. Window Strip
+        const winGeo = new THREE.CylinderGeometry(R, R, L, 96, 16, true, winStart, segArc);
+        winGeo.rotateX(Math.PI / 2);
+        const winMat = new THREE.MeshBasicMaterial({
+            map: windowTex,
+            transparent: true,
+            opacity: 0.32,
+            side: THREE.DoubleSide,
+            depthWrite: false
+        });
+        group.add(new THREE.Mesh(winGeo, winMat));
+
+        // 3. External Sunlight Mirror
+        const midAngle = winStart + segArc / 2;
+        const mirrorWidth = 2 * R * Math.sin(segArc / 2) * 1.05;
+        const mirrorLength = L * 0.98;
+
+        const mirrorPivot = new THREE.Group();
+        mirrorPivot.position.set(Math.sin(midAngle) * R, -Math.cos(midAngle) * R, -L / 2);
+        mirrorPivot.rotation.z = midAngle + Math.PI;
+
+        const mirrorTilt = new THREE.Group();
+        mirrorTilt.rotation.x = -CONFIG.MIRROR_ANGLE;
+        (group.userData.mirrors = group.userData.mirrors || []).push(mirrorTilt);
+        mirrorPivot.add(mirrorTilt);
+
+        const mirrorGeo = new THREE.PlaneGeometry(mirrorWidth, mirrorLength);
+        mirrorGeo.rotateX(-Math.PI / 2);
+        const mirrorMat = new THREE.MeshStandardMaterial({
+            color: 0xe2e8f0,
+            emissive: 0x1e3a8a,
+            emissiveIntensity: 0.25,
+            metalness: 0.85,
+            roughness: 0.15,
+            side: THREE.DoubleSide
+        });
+        const mirrorMesh = new THREE.Mesh(mirrorGeo, mirrorMat);
+        mirrorMesh.position.z = mirrorLength / 2;
+        mirrorTilt.add(mirrorMesh);
+        group.add(mirrorPivot);
+    }
+
+    // 4. High-Resolution Airtight End Caps (256 radial segments -> < 0.3 m sagitta),
+    //    Solid Perimeter Bulkhead Seal Rings, Outer Hull Collars & River Conduit Portals
+    const capMat = new THREE.MeshStandardMaterial({
+        color: 0x475569,
+        roughness: 0.7,
+        metalness: 0.4,
+        side: THREE.DoubleSide
+    });
+    const bulkheadMat = new THREE.MeshStandardMaterial({
+        color: 0x526071,
+        roughness: 0.75,
+        metalness: 0.35,
+        side: THREE.DoubleSide
+    });
+    const portalFrameMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.7, metalness: 0.25 });
+    const portalVoidMat = new THREE.MeshBasicMaterial({ color: 0x070d18 });
+    const portalBeaconMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+
+    // Oversized 256-segment hemispheres (R + 12) overlap cleanly behind the terrain ends
+    const capFrontGeo = new THREE.SphereGeometry(R + 12, 256, 28, 0, Math.PI * 2, 0, Math.PI / 2);
+    capFrontGeo.rotateX(Math.PI / 2);
+    const capFront = new THREE.Mesh(capFrontGeo, capMat);
+    capFront.position.z = L / 2 - 4;
+    group.add(capFront);
+
+    const capRearGeo = new THREE.SphereGeometry(R + 12, 256, 28, 0, Math.PI * 2, 0, Math.PI / 2);
+    capRearGeo.rotateX(-Math.PI / 2);
+    const capRear = new THREE.Mesh(capRearGeo, capMat);
+    capRear.position.z = -L / 2 + 4;
+    group.add(capRear);
+
+    // Airtight Perimeter Bulkhead Seal Rings (span from h = -16 m below riverbed up to h = +18 m)
+    // plus outer hull sleeves so zero stars or space gaps can EVER peek under the end caps!
+    const sealRingGeo = new THREE.RingGeometry(R - 18, R + 16, 256);
+    const sealCollarGeo = new THREE.CylinderGeometry(R + 12, R + 12, 36, 256, 1, true);
+    sealCollarGeo.rotateX(Math.PI / 2);
+
+    for (const endSign of [-1, 1]) {
+        const ring = new THREE.Mesh(sealRingGeo, bulkheadMat);
+        ring.position.z = endSign * (L / 2 - 2);
+        group.add(ring);
+
+        const collar = new THREE.Mesh(sealCollarGeo, capMat);
+        collar.position.z = endSign * (L / 2 - 14);
+        group.add(collar);
+
+        // Recessed End-Cap Hydro-Conduit Portals where each valley's river enters/exits the bulkhead
+        const zPortal = endSign * (L / 2 - 3.2);
+        for (let vIdx = 0; vIdx < valleys.length; vIdx++) {
+            const V = valleys[vIdx];
+            const sRiv = riverS(zPortal, V.rs);
+            const thRiv = V.thv + sRiv / R;
+            const portalGrp = new THREE.Group();
+
+            // Heavy concrete surround, recessed dark intake/outfall mouth, and cyan hydro beacon bar
+            const surround = new THREE.Mesh(new THREE.BoxGeometry(56, 13.5, 4.0), portalFrameMat);
+            surround.position.set(0, -0.5, 0);
+            const mouth = new THREE.Mesh(new THREE.BoxGeometry(44, 8.8, 4.6), portalVoidMat);
+            mouth.position.set(0, -2.4, 0);
+            const lintel = new THREE.Mesh(new THREE.BoxGeometry(58, 1.4, 5.2), portalFrameMat);
+            lintel.position.set(0, 6.2, 0);
+            const beacon = new THREE.Mesh(new THREE.BoxGeometry(36, 0.75, 5.4), portalBeaconMat);
+            beacon.position.set(0, 4.2, 0);
+
+            portalGrp.add(surround, mouth, lintel, beacon);
+            positionOnCylinder(portalGrp, thRiv, zPortal, 0, Math.PI * 0.5);
+            group.add(portalGrp);
+        }
+    }
+
+    const hubGeo = new THREE.CylinderGeometry(350, 350, 1200, 16);
+    hubGeo.rotateX(Math.PI / 2);
+    const hubMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.7, roughness: 0.3 });
+    const hubFront = new THREE.Mesh(hubGeo, hubMat);
+    hubFront.position.z = L / 2 + 400;
+    const hubRear = new THREE.Mesh(hubGeo, hubMat);
+    hubRear.position.z = -L / 2 - 400;
+    group.add(hubFront, hubRear);
+
+    // 5. External Agricultural Rings
+    const ringGeo = new THREE.TorusGeometry(R + 900, 160, 8, 48);
+    const ringMat = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.5, roughness: 0.5 });
+    const agriRing1 = new THREE.Mesh(ringGeo, ringMat);
+    agriRing1.position.z = L / 2 - 1500;
+    const agriRing2 = new THREE.Mesh(ringGeo, ringMat);
+    agriRing2.position.z = -L / 2 + 1500;
+    group.add(agriRing1, agriRing2);
+
+    buildValleyRivers(group, valleys);
+    buildSpawn(group, valleys[0]);
+    addClouds(group, valleySeed);
+    return group;
+}
+
+export function buildConnectingBridges() {
+    const bridge = new THREE.Group();
+    const trussMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.7, roughness: 0.35 });
+    const span = CONFIG.CENTER_DIST;
+    const bridgeGeo = new THREE.BoxGeometry(span, 240, 240);
+
+    const frontTruss = new THREE.Mesh(bridgeGeo, trussMat);
+    frontTruss.position.set(span / 2, 0, CONFIG.LENGTH / 2 + 650);
+    bridge.add(frontTruss);
+
+    const rearTruss = new THREE.Mesh(bridgeGeo, trussMat);
+    rearTruss.position.set(span / 2, 0, -CONFIG.LENGTH / 2 - 650);
+    bridge.add(rearTruss);
+
+    const beaconMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    for (let x = 2000; x < span; x += 2000) {
+        const b1 = new THREE.Mesh(new THREE.SphereGeometry(80, 8, 8), beaconMat);
+        b1.position.set(x, 0, CONFIG.LENGTH / 2 + 650);
+        const b2 = b1.clone();
+        b2.position.z = -CONFIG.LENGTH / 2 - 650;
+        bridge.add(b1, b2);
+    }
+    return bridge;
+}
+
+export function buildStarfield() {
+    const starCount = 3500;
+    const positions = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+        const dist = 90000 + Math.random() * 140000;
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        positions[i * 3] = dist * Math.sin(phi) * Math.cos(theta);
+        positions[i * 3 + 1] = dist * Math.sin(phi) * Math.sin(theta);
+        positions[i * 3 + 2] = dist * Math.cos(phi);
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 320, sizeAttenuation: true });
+    return new THREE.Points(starGeo, starMat);
+}
+
+export function updateLightFrame() {
+    const g = activeCylGroup();
+    const wt = player.theta + g.rotation.z;
+    const ux = -Math.sin(wt);
+    const uy = Math.cos(wt);
+    const rx = Math.cos(wt);
+    const ry = Math.sin(wt);
+    world.hemiLight.position.set(ux, uy, 0);
+    world.sunLight.position.set((ux * 0.72 + rx * 0.5) * 30000, (uy * 0.72 + ry * 0.5) * 30000, 10000);
+}
+
+export function advanceMirrorPhase() {
+    let nextIdx;
+    if (timeState.timeTarget !== null && timeState.targetPhaseIdx !== null) {
+        nextIdx = (timeState.targetPhaseIdx + 1) % MIRROR_PHASES.length;
+    } else {
+        nextIdx = getNextPhaseIdx(timeState.tod);
+    }
+    const phase = MIRROR_PHASES[nextIdx];
+    timeState.targetPhaseIdx = nextIdx;
+    timeState.timeTarget = phase.tod;
+    showToast(phase.toast);
+}
+
+export const toggleNight = advanceMirrorPhase;
+
+export function cycleTimeSpeed() {
+    timeState.timeSpeedIdx = (timeState.timeSpeedIdx + 1) % TIME_SPEEDS.length;
+    showToast('Clock speed: ' + TIME_SPEEDS[timeState.timeSpeedIdx] + 'x');
+}
+
+export function updateDayNight(dt) {
+    let step = (TIME_SPEEDS[timeState.timeSpeedIdx] / 3600) * dt;
+    if (timeState.timeTarget !== null) {
+        step = 4.5 * dt;
+        const rem = (timeState.timeTarget - timeState.tod + 24) % 24;
+        if (rem <= step) {
+            timeState.tod = timeState.timeTarget;
+            timeState.timeTarget = null;
+            timeState.targetPhaseIdx = null;
+            step = 0;
+        }
+    }
+    timeState.tod = (timeState.tod + step) % 24;
+
+    const tod = timeState.tod;
+    let D = 0;
+    if (tod >= 6.0 && tod < 8.0) {
+        D = sstep(6.0, 8.0, tod);
+    } else if (tod >= 8.0 && tod < 17.0) {
+        D = 1.0;
+    } else if (tod >= 17.0 && tod < 19.5) {
+        D = 1.0 - sstep(17.0, 19.5, tod);
+    }
+
+    const N = 1 - D;
+    const W = 4 * D * N;
+    const rain = weatherState.rainIntensity;
+    const cover = weatherState.cloudCover;
+    const shade = lightingState.indoorShade;
+    timeState.dayFactor = D;
+
+    const sunDim = (1 - 0.58 * cover) * (1 - 0.94 * shade);
+    const ambDim = (1 - 0.18 * cover) * (1 - 0.80 * shade);
+    const hemiDim = (1 - 0.15 * cover) * (1 - 0.82 * shade);
+
+    world.sunLight.intensity = 0.72 * D * sunDim;
+    world.sunLight.color.copy(LC.sunD).lerp(LC.sunW, W * (1 - 0.45 * cover));
+
+    world.ambientLight.intensity = (0.06 + 0.28 * D) * ambDim;
+    world.ambientLight.color.copy(LC.ambN).lerp(LC.ambD, D).lerp(LC.ambR, cover * 0.55);
+
+    world.hemiLight.intensity = (0.05 + 0.22 * D) * hemiDim;
+    world.hemiLight.color.copy(LC.skyN).lerp(LC.skyD, D).lerp(LC.skyR, cover * 0.6);
+
+    for (const g of [world.cylAGroup, world.cylBGroup]) {
+        g.userData.mirrors.forEach(m => { m.rotation.x = -CONFIG.MIRROR_ANGLE * D; });
+
+        g.userData.cloudMat.color.copy(LC.cloudD).lerp(LC.cloudR, cover * 0.85);
+        g.userData.cloudMat.emissive.copy(LC.cloudEmD).lerp(LC.cloudEmR, cover * 0.8);
+        g.userData.cloudMat.emissiveIntensity = (0.05 + 0.5 * D) * (1 - 0.55 * cover);
+    }
+
+    const lightBoost = Math.min(1, N + cover * 0.25);
+    world.landMats.forEach(m => { m.emissiveIntensity = lightBoost * 1.1; });
+
+    const CA = getCachedCityAssets();
+    if (CA) {
+        CA.bMat.emissiveIntensity = lightBoost * 1.3;
+        if (CA.towerMat) {
+            CA.towerMat.emissiveIntensity = lightBoost * 1.45;
+            CA.towerMat.roughness = 0.14 + 0.14 * N;
+            CA.towerMat.metalness = 0.42 * D + 0.14 * N;
+        }
+        CA.headMat.color.setRGB(0.3 + 0.7 * lightBoost, 0.3 + 0.55 * lightBoost, 0.3 + 0.2 * lightBoost);
+        CA.glowMat.opacity = lightBoost * 0.55;
+    }
+
+    updateInteriorGlassUniforms(D, cover, world.sunLight ? world.sunLight.position : null, dt);
+
+    const hh = Math.floor(tod);
+    const mm = Math.floor((tod - hh) * 60);
+    const clock = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
+    dom.hudTime.textContent = clock;
+
+    const t1 = 'Clock ' + clock + ' \u2022 ' + TIME_SPEEDS[timeState.timeSpeedIdx] + 'x';
+    const nextIdx = timeState.timeTarget !== null && timeState.targetPhaseIdx !== null
+        ? (timeState.targetPhaseIdx + 1) % MIRROR_PHASES.length
+        : getNextPhaseIdx(tod);
+    const t2 = 'Skip: ' + MIRROR_PHASES[nextIdx].name + ' (N)';
+
+    if (dom.btnTime.textContent !== t1) dom.btnTime.textContent = t1;
+    if (dom.btnNight.textContent !== t2) dom.btnNight.textContent = t2;
+}

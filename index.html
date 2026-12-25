@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>O'Neill Cylinder (Island Three) - Walkable 1:1 Scale</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="/styles/main.css">
+</head>
+<body>
+    <!-- Main 3D Canvas Container -->
+    <div id="canvas-container" class="w-full h-full fixed inset-0"></div>
+
+    <!-- Center Crosshair -->
+    <div id="reticle"></div>
+
+    <!-- Top-Left Telemetry HUD -->
+    <div id="hud-top-left" class="fixed top-4 left-4 z-20 hud-panel rounded-xl p-3 sm:p-4 max-w-xs sm:max-w-sm pointer-events-none">
+        <div class="flex items-center gap-2 mb-1">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            <h1 class="text-xs sm:text-sm font-bold tracking-wider uppercase text-sky-300">O'Neill Cylinder &bull; Island Three</h1>
+        </div>
+        <div class="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px] sm:text-xs mono text-slate-300 mt-2">
+            <div><span class="text-slate-400">HABITAT:</span> <span id="hud-cyl" class="text-white font-semibold">Cyl A (CW)</span></div>
+            <div><span class="text-slate-400">SCALE:</span> <span class="text-emerald-300">1:1 (1.7m)</span></div>
+            <div><span class="text-slate-400">AXIAL Z:</span> <span id="hud-z" class="text-white">0.0 m</span></div>
+            <div><span class="text-slate-400">ANGLE θ:</span> <span id="hud-theta" class="text-white">0.0°</span></div>
+            <div><span class="text-slate-400">SPEED:</span> <span id="hud-speed" class="text-white">1.4 m/s</span></div>
+            <div><span class="text-slate-400">ROT RPM:</span> <span id="hud-rpm" class="text-amber-300">0.47</span></div>
+            <div><span class="text-slate-400">TIME:</span> <span id="hud-time" class="text-white">10:00</span></div>
+            <div><span class="text-slate-400">BALANCE:</span> <span id="hud-money" class="text-emerald-300 font-semibold">250 Aero</span></div>
+            <div><span class="text-slate-400">LOADS:</span> <span id="hud-loads" class="text-amber-300 font-semibold">0</span></div>
+        </div>
+        <div class="mt-2 pt-2 border-t border-slate-700/60 text-[10px] text-slate-400 flex justify-between">
+            <span>L: 32 km &bull; Ø: 8 km</span>
+            <span>Gap: 8 km</span>
+        </div>
+    </div>
+
+    <!-- Top-Right Quick Actions -->
+    <div class="fixed top-4 right-4 z-20 flex flex-col gap-2 items-end">
+        <button id="btn-swap-cyl" class="hud-panel hover:bg-sky-600/40 active:scale-95 transition px-3 py-2 rounded-lg text-xs font-semibold text-sky-200 border border-sky-400/30 cursor-pointer flex items-center gap-1.5">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg>
+            <span>Cross Cap to Cyl B</span>
+        </button>
+        <button id="btn-speed-toggle" class="hud-panel hover:bg-emerald-600/40 active:scale-95 transition px-3 py-2 rounded-lg text-xs font-semibold text-emerald-200 border border-emerald-400/30 cursor-pointer">
+            Mode: Walk (1.4 m/s)
+        </button>
+        <button id="btn-view-mode" class="hud-panel hover:bg-amber-600/40 active:scale-95 transition px-3 py-2 rounded-lg text-xs font-semibold text-amber-200 border border-amber-400/30 cursor-pointer">
+            View: Inside (1.7m)
+        </button>
+        <button id="btn-night" class="hud-panel hover:bg-indigo-600/40 active:scale-95 transition px-3 py-2 rounded-lg text-xs font-semibold text-indigo-200 border border-indigo-400/30 cursor-pointer">
+            Switch to Night (N)
+        </button>
+        <button id="btn-time" class="hud-panel hover:bg-slate-600/40 active:scale-95 transition px-3 py-2 rounded-lg text-xs font-semibold text-slate-200 border border-slate-400/30 cursor-pointer">
+            Clock 10:00 &bull; 1x
+        </button>
+        <button id="btn-goto-dc" class="hud-panel hover:bg-cyan-600/40 active:scale-95 transition px-3 py-2 rounded-lg text-xs font-semibold text-cyan-200 border border-cyan-400/30 cursor-pointer">
+            Go to Dist. Center
+        </button>
+        <button id="btn-beacons" class="hud-panel hover:bg-teal-600/40 active:scale-95 transition px-3 py-2 rounded-lg text-xs font-semibold text-teal-200 border border-teal-400/30 cursor-pointer">
+            Beacons: Truck Only (M)
+        </button>
+    </div>
+
+    <!-- Electric Semi-Truck & Dispatch HUD (Visible during Logistics Mode) -->
+    <div id="truck-hud" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-20 hidden w-[92vw] max-w-xl pointer-events-none">
+        <div class="hud-panel rounded-2xl p-3 sm:p-4 border border-cyan-400/30">
+            <div class="flex items-center justify-between gap-2 mb-1.5">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span id="th-dot" class="w-2.5 h-2.5 rounded-full bg-cyan-400 shrink-0 animate-pulse"></span>
+                    <span id="th-title" class="text-xs font-bold uppercase tracking-wider text-cyan-300 truncate">Electric Semi Dispatch</span>
+                </div>
+                <span id="th-pay" class="mono text-xs font-bold text-emerald-300 shrink-0">+0 Aero</span>
+            </div>
+            <div class="flex items-center justify-between gap-3 bg-slate-900/70 rounded-xl px-3 py-2 mb-2">
+                <div class="min-w-0">
+                    <div id="th-step" class="text-xs sm:text-sm font-semibold text-white truncate">Waiting for dispatch...</div>
+                    <div id="th-sub" class="text-[11px] text-slate-400 truncate">Pull into the highlighted bay</div>
+                </div>
+                <div class="text-right mono shrink-0">
+                    <div id="th-dir" class="text-sm font-bold text-sky-300">▲ 0 m</div>
+                    <div id="th-trailer" class="text-[10px] uppercase text-amber-300">Bobtail</div>
+                </div>
+            </div>
+            <!-- Loading / Charging Progress Bar -->
+            <div id="th-prog-wrap" class="hidden mb-2">
+                <div class="flex justify-between text-[10px] mono mb-0.5">
+                    <span id="th-prog-label" class="text-cyan-300">Loading...</span>
+                    <span id="th-prog-pct" class="text-white">0%</span>
+                </div>
+                <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                    <div id="th-prog-bar" class="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-75" style="width: 0%"></div>
+                </div>
+            </div>
+            <!-- Telemetry Row: Speed, EV Battery, Controls -->
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] mono">
+                <div class="flex items-center gap-3">
+                    <span class="text-slate-300">SPD: <b id="th-spd" class="text-white">0 mph</b></span>
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-cyan-300">⚡ EV:</span>
+                        <div class="w-20 h-2 bg-slate-800 rounded-full overflow-hidden border border-slate-700">
+                            <div id="th-bat-bar" class="h-full bg-emerald-400 transition-all duration-150" style="width: 100%"></div>
+                        </div>
+                        <span id="th-bat" class="text-emerald-300">100%</span>
+                    </div>
+                </div>
+                <div class="text-[10px] text-slate-400">
+                    <span class="text-sky-300">[T]</span> Cam &bull;
+                    <span class="text-sky-300">[H]</span> Hitch &bull;
+                    <span class="text-sky-300">[R]</span> EV Stop &bull;
+                    <span class="text-sky-300">[L]</span> Home &bull;
+                    <span class="text-sky-300">[M]</span> Beacon &bull;
+                    <span class="text-sky-300">[F]</span> Park
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Start / Pause Overlay (Pointer Lock Prompt) -->
+    <div id="overlay" class="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4">
+        <div class="hud-panel rounded-2xl p-6 sm:p-8 max-w-md w-full text-center border border-sky-400/30">
+            <div class="w-12 h-12 mx-auto mb-4 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center">
+                <svg class="w-7 h-7 text-sky-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9"/>
+                </svg>
+            </div>
+            <h2 class="text-xl sm:text-2xl font-bold text-white mb-2">O'Neill Cylinder Twin Habitat</h2>
+            <p class="text-xs sm:text-sm text-slate-300 mb-5 leading-relaxed">
+                True 1:1 scale simulation. Two counter-rotating cylinders (<span class="text-sky-300 font-semibold">32 km long</span>, <span class="text-sky-300 font-semibold">8 km diameter</span>) spaced <span class="text-sky-300 font-semibold">8 km</span> apart. Walk the valleys, ride maglevs or hoverbikes, or haul electric semi loads between Farms, Distribution Centers, and City Supermarkets to earn <span class="text-emerald-300 font-semibold">Aero</span>.
+            </p>
+            <div class="grid grid-cols-2 gap-2 text-left text-xs text-slate-300 bg-slate-900/60 p-3 rounded-xl mb-6 mono">
+                <div><span class="text-sky-300 font-bold">W A S D</span> Walk / Drive</div>
+                <div><span class="text-sky-300 font-bold">Mouse</span> Look Around</div>
+                <div><span class="text-sky-300 font-bold">Shift</span> Sprint / Lower</div>
+                <div><span class="text-sky-300 font-bold">Space</span> Jump / Brake</div>
+                <div><span class="text-sky-300 font-bold">V</span> Exterior / Interior</div>
+                <div><span class="text-sky-300 font-bold">C</span> Switch Cylinder</div>
+                <div><span class="text-sky-300 font-bold">N</span> Night / Day</div>
+                <div><span class="text-sky-300 font-bold">E</span> Board Maglev</div>
+                <div><span class="text-sky-300 font-bold">B</span> Hover Bike</div>
+                <div><span class="text-sky-300 font-bold">F</span> Semi / Park</div>
+                <div><span class="text-sky-300 font-bold">T / L / R</span> Cab / Home / EV</div>
+                <div><span class="text-sky-300 font-bold">M</span> Toggle Beacons</div>
+            </div>
+            <button id="btn-enter" class="w-full py-3 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 hover:from-sky-400 hover:to-indigo-400 text-white font-bold text-sm shadow-lg shadow-sky-500/25 transition active:scale-95 cursor-pointer">
+                Enter Habitat
+            </button>
+            <p class="text-[11px] text-slate-400 mt-3">Press <span class="mono text-slate-300">ESC</span> anytime to release mouse cursor.</p>
+        </div>
+    </div>
+
+    <!-- Bottom Message / Notification Toast -->
+    <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 hud-panel px-4 py-2 rounded-full text-xs font-medium text-sky-200 opacity-0 pointer-events-none transition-opacity duration-300">
+        Notification
+    </div>
+
+    <!-- Mobile Touch Controls (Shown only on touch devices) -->
+    <div id="touch-controls" class="fixed bottom-6 left-4 right-4 z-20 hidden justify-between items-end pointer-events-none">
+        <div class="grid grid-cols-3 gap-2 w-36 pointer-events-auto">
+            <div></div>
+            <button data-key="KeyW" class="touch-btn h-11 text-lg">▲</button>
+            <div></div>
+            <button data-key="KeyA" class="touch-btn h-11 text-lg">◀</button>
+            <button data-key="KeyS" class="touch-btn h-11 text-lg">▼</button>
+            <button data-key="KeyD" class="touch-btn h-11 text-lg">▶</button>
+        </div>
+        <button id="touch-jump" class="touch-btn w-16 h-16 rounded-full text-xs font-bold pointer-events-auto">JUMP</button>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+</body>
+</html>
