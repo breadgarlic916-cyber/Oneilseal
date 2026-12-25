@@ -20,6 +20,12 @@ import { dom, showToast } from '../ui/hud.js';
 const LAND_RADIAL_SEGS = 128;
 const LAND_HEIGHT_SEGS = 512;
 
+// Authentic Gerard K. O'Neill Island Three exterior proportions:
+//  - 45° daytime mirror angle reflects axial sunlight at 90° straight into the opposite valleys
+//  - 60 km center-to-center spacing leaves ~7.6 km of clearance between open 45° mirror tips
+export const ISLAND_THREE_CENTER_DIST = 60000;
+export const ISLAND_THREE_MIRROR_ANGLE = Math.PI / 4;
+
 const LC = {
     ambN: new THREE.Color(0x1a2742),
     ambD: new THREE.Color(0xdbeafe),
@@ -472,7 +478,7 @@ export function buildONeillCylinder(name, valleySeed) {
         mirrorPivot.rotation.z = midAngle + Math.PI;
 
         const mirrorTilt = new THREE.Group();
-        mirrorTilt.rotation.x = -CONFIG.MIRROR_ANGLE;
+        mirrorTilt.rotation.x = -ISLAND_THREE_MIRROR_ANGLE;
         (group.userData.mirrors = group.userData.mirrors || []).push(mirrorTilt);
         mirrorPivot.add(mirrorTilt);
 
@@ -589,7 +595,7 @@ export function buildONeillCylinder(name, valleySeed) {
 export function buildConnectingBridges() {
     const bridge = new THREE.Group();
     const trussMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.7, roughness: 0.35 });
-    const span = CONFIG.CENTER_DIST;
+    const span = ISLAND_THREE_CENTER_DIST;
     const bridgeGeo = new THREE.BoxGeometry(span, 240, 240);
 
     const frontTruss = new THREE.Mesh(bridgeGeo, trussMat);
@@ -601,7 +607,7 @@ export function buildConnectingBridges() {
     bridge.add(rearTruss);
 
     const beaconMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-    for (let x = 2000; x < span; x += 2000) {
+    for (let x = 3000; x < span; x += 3000) {
         const b1 = new THREE.Mesh(new THREE.SphereGeometry(80, 8, 8), beaconMat);
         b1.position.set(x, 0, CONFIG.LENGTH / 2 + 650);
         const b2 = b1.clone();
@@ -615,7 +621,7 @@ export function buildStarfield() {
     const starCount = 3500;
     const positions = new Float32Array(starCount * 3);
     for (let i = 0; i < starCount; i++) {
-        const dist = 90000 + Math.random() * 140000;
+        const dist = 180000 + Math.random() * 160000;
         const theta = Math.random() * Math.PI * 2;
         const phi = Math.acos(2 * Math.random() - 1);
         positions[i * 3] = dist * Math.sin(phi) * Math.cos(theta);
@@ -624,7 +630,7 @@ export function buildStarfield() {
     }
     const starGeo = new THREE.BufferGeometry();
     starGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 320, sizeAttenuation: true });
+    const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 380, sizeAttenuation: true });
     return new THREE.Points(starGeo, starMat);
 }
 
@@ -704,7 +710,7 @@ export function updateDayNight(dt) {
     world.hemiLight.color.copy(LC.skyN).lerp(LC.skyD, D).lerp(LC.skyR, cover * 0.6);
 
     for (const g of [world.cylAGroup, world.cylBGroup]) {
-        g.userData.mirrors.forEach(m => { m.rotation.x = -CONFIG.MIRROR_ANGLE * D; });
+        g.userData.mirrors.forEach(m => { m.rotation.x = -ISLAND_THREE_MIRROR_ANGLE * D; });
 
         g.userData.cloudMat.color.copy(LC.cloudD).lerp(LC.cloudR, cover * 0.85);
         g.userData.cloudMat.emissive.copy(LC.cloudEmD).lerp(LC.cloudEmR, cover * 0.8);

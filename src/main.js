@@ -25,6 +25,7 @@ import { dom, initDom, showToast, updateEconomyHud, updateTelemetryHud } from '.
 import { setupEvents } from './ui/input.js';
 import { initPlayerEquipment } from './player/equipment.js';
 import {
+    ISLAND_THREE_CENTER_DIST,
     buildONeillCylinder,
     buildConnectingBridges,
     buildStarfield,
@@ -131,7 +132,7 @@ function init() {
         world.scene = new THREE.Scene();
         world.scene.background = new THREE.Color(0x020612);
 
-        world.camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.2, 350000);
+        world.camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.2, 480000);
 
         world.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
         world.renderer.setSize(window.innerWidth, window.innerHeight);
@@ -153,7 +154,7 @@ function init() {
         world.scene.add(world.cylAGroup);
 
         world.cylBGroup = buildONeillCylinder('Cylinder B', 42);
-        world.cylBGroup.position.set(CONFIG.CENTER_DIST, 0, 0);
+        world.cylBGroup.position.set(ISLAND_THREE_CENTER_DIST, 0, 0);
         world.scene.add(world.cylBGroup);
 
         world.bridgeGroup = buildConnectingBridges();
@@ -402,7 +403,7 @@ function animate() {
             }
         }
     } else {
-        const midX = CONFIG.CENTER_DIST / 2;
+        const midX = ISLAND_THREE_CENTER_DIST / 2;
         const cx = midX + Math.sin(extCam.angleX) * Math.cos(extCam.angleY) * extCam.distance;
         const cy = Math.sin(extCam.angleY) * extCam.distance;
         const cz = Math.cos(extCam.angleX) * Math.cos(extCam.angleY) * extCam.distance;

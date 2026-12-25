@@ -242,7 +242,7 @@ export function setupEvents() {
 
     window.addEventListener('wheel', (e) => {
         if (uiState.isExteriorView) {
-            extCam.distance = Math.max(9000, Math.min(120000, extCam.distance + e.deltaY * 18));
+            extCam.distance = Math.max(9000, Math.min(210000, extCam.distance + e.deltaY * 36));
         }
     });
 

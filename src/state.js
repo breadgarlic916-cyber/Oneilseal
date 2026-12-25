@@ -28,7 +28,7 @@ export const player = {
 };
 
 export const economy = {
-    aero: 250,
+    aero: 1000000,
     loadsCompleted: 0
 };
 
@@ -56,7 +56,7 @@ export const home = {
 };
 
 export const extCam = {
-    distance: 38000,
+    distance: 78000,
     angleX: 0.45,
     angleY: 0.35
 };
