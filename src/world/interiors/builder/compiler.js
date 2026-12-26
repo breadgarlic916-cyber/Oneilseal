@@ -98,6 +98,23 @@ export function compileInteriorGroup(ctx) {
         bakePlain(list, zMat);
     }
 
+    // Record exact stationary ceiling light fixture coordinates for `fixtureLighting.js`
+    const lightFixtures = [];
+    for (let i = 0; i < lightPanels.length; i++) {
+        const lp = lightPanels[i];
+        lightFixtures.push({ lx: lp[0], y: lp[1], lz: lp[2], sx: lp[3], sz: lp[5], isGrow: false, zoneId: null });
+    }
+    for (let i = 0; i < growPanels.length; i++) {
+        const gp = growPanels[i];
+        lightFixtures.push({ lx: gp[0], y: gp[1], lz: gp[2], sx: gp[3], sz: gp[5], isGrow: true, zoneId: null });
+    }
+    for (const [zId, list] of zoneLightPanels.entries()) {
+        for (let i = 0; i < list.length; i++) {
+            const zp = list[i];
+            lightFixtures.push({ lx: zp[0], y: zp[1], lz: zp[2], sx: zp[3], sz: zp[5], isGrow: false, zoneId: zId });
+        }
+    }
+
     if (exitSigns.length) {
         const imExit = new THREE.InstancedMesh(M.boxGeo, M.exitSignMat, exitSigns.length);
         imExit.frustumCulled = false;
@@ -148,6 +165,7 @@ export function compileInteriorGroup(ctx) {
         shutters,
         lumastats,
         zoneLightMats,
+        lightFixtures,
         furniture
     };
 }

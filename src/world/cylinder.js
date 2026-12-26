@@ -15,6 +15,7 @@ import { buildSpawn } from './cities.js';
 import { buildValleyRivers } from './hydrology.js';
 import { positionOnCylinder } from './assets.js';
 import { updateInteriorGlassUniforms } from './interiors/builder.js';
+import { updateExteriorBackingNightGlow } from './cityBlocks/exteriors/builder.js';
 import { dom, showToast } from '../ui/hud.js';
 
 const LAND_RADIAL_SEGS = 128;
@@ -797,6 +798,7 @@ export function updateDayNight(dt) {
     }
 
     updateInteriorGlassUniforms(D, cover, world.sunLight ? world.sunLight.position : null, dt);
+    updateExteriorBackingNightGlow(lightBoost);
 
     const hh = Math.floor(tod);
     const mm = Math.floor((tod - hh) * 60);

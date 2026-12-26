@@ -25,6 +25,15 @@ import {
     getParkChargerSharedAssets
 } from './cityBlocks/parkChargers.js';
 import { buildCityDecalTiles } from './cityBlocks/decalPainter.js';
+import {
+    createCityExteriorBuilder,
+    getExteriorArchAssets
+} from './cityBlocks/exteriors/builder.js';
+import {
+    buildHouseExterior,
+    buildApartmentExterior
+} from './cityBlocks/exteriors/residential.js';
+import { buildTowerExterior } from './cityBlocks/exteriors/tower.js';
 import { isHouseForSale, ownsBuilding, getBuildingKey } from './ownership.js';
 
 export { buildSpawn, refreshCityYardSigns };
@@ -61,6 +70,7 @@ export function buildCity(c, parent) {
     const blockPaintList = [];
     const yardSignSpecs = [];
     const parkChargerSpecs = [];
+    const ext = createCityExteriorBuilder(c);
 
     const pushBoxCol = (lx, ly, w, dd, relBaseH, relTopH) => {
         const ws = c.sc + lx * ca - ly * sa;
@@ -107,6 +117,7 @@ export function buildCity(c, parent) {
             customHandler.build3D(c, blk, {
                 ca, sa, baseH, terraceR,
                 bld, specials, exitSigns, boxCols, lamps, blockPaintList,
+                ext,
                 pushBoxCol, registerBuilding, rv, nearHw
             });
             continue;
@@ -216,17 +227,8 @@ export function buildCity(c, parent) {
                     h = floors * floorH;
                     label = `Tower (${floors}F)`;
 
-                    const tTint = ['#e6f0f8', '#dbeafe', '#e2ecf5', '#d5e6f2', '#ecf3f8'][Math.floor(bRnd() * 5)];
-                    towerBld.push([lx, ly, w, dd, h, 0, tTint]);
+                    // Keep solid exterior colliders & rear EXIT sign; true curtain-wall shell builds via `ext`
                     pushBoxCol(lx, ly, w, dd, 0, h);
-                    if (h > 56) {
-                        const topH = Math.round((h * 0.25) / 4) * 4;
-                        towerBld.push([lx, ly, w * 0.68, dd * 0.68, topH, h, tTint]);
-                        pushBoxCol(lx, ly, w * 0.68, dd * 0.68, h, h + topH);
-                    }
-                    specials.push([lx, ly + f * (dd / 2 + 1.3), 8.0, 2.6, 0.28, 3.6, '#334155']);
-                    specials.push([lx, ly + f * (dd / 2 + 0.12), 3.6, 0.28, 2.8, 0, '#1e3a5f']);
-                    specials.push([lx, ly - f * (dd / 2 + 0.12), 2.0, 0.28, 2.4, 0, '#b91c1c']);
                     exitSigns.push([lx, ly - f * (dd / 2 + 0.26), 0.85, 0.14, 0.30, 2.65]);
                 } else if (zoneIdx === 1) {
                     type = 'apartment';
@@ -237,19 +239,9 @@ export function buildCity(c, parent) {
                     h = floors * floorH;
                     label = `Apartments (${floors}F)`;
 
-                    bld.push([lx, ly, w, dd, h, 0, col]);
+                    // Keep solid exterior collider & rear EXIT sign; true recessed-window + glass-balcony shell builds via `ext`
                     pushBoxCol(lx, ly, w, dd, 0, h);
-
-                    specials.push([lx, ly + f * (dd / 2 + 1.05), 4.6, 2.1, 0.24, 3.05, '#334155']);
-                    specials.push([lx, ly + f * (dd / 2 + 0.12), 2.3, 0.26, 2.45, 0, '#1e3a5f']);
-                    specials.push([lx, ly - f * (dd / 2 + 0.12), 1.85, 0.26, 2.35, 0, '#b91c1c']);
                     exitSigns.push([lx, ly - f * (dd / 2 + 0.26), 0.80, 0.14, 0.28, 2.58]);
-
-                    for (let fl = 1; fl < floors; fl++) {
-                        const fy = fl * floorH;
-                        specials.push([lx, ly + f * (dd / 2 + 1.05), w + 0.3, 2.1, 0.20, fy, '#64748b']);
-                        specials.push([lx, ly + f * (dd / 2 + 2.05), w + 0.3, 0.12, 0.95, fy + 0.20, '#334155']);
-                    }
                 } else {
                     type = 'house';
                     w = 8.4;
@@ -270,24 +262,13 @@ export function buildCity(c, parent) {
                     const gFrontY = frontY + f * 0.30;
                     const gy = gFrontY - f * (gD / 2);
 
-                    bld.push([lx, ly, w, dd, h, 0, col]);
+                    // Pitched roof stays in `mR` (remains visible even when walk-in interior loads);
+                    // walls, recessed windows, porch & attached garage build cleanly via `ext`!
                     pushBoxCol(lx, ly, w, dd, 0, h);
                     const rh = 2.2 + bRnd() * 1.3;
                     roofs.push([lx, ly, w + 0.9, dd + 0.9, rh, h, roofCol]);
                     pushBoxCol(lx, ly, w * 0.65, dd * 0.65, h, h + rh * 0.55);
-
-                    bld.push([gx, gy, gW, gD, gH, 0, col]);
                     pushBoxCol(gx, gy, gW, gD, 0, gH + 0.24);
-                    specials.push([gx + gSide * 0.04, gy, gW + 0.16, gD + 0.24, 0.24, gH, roofCol]);
-                    specials.push([gx, gFrontY + f * 0.04, 3.06, 0.10, 2.40, 0.04, '#334155']);
-                    specials.push([gx, gFrontY + f * 0.09, 2.90, 0.06, 2.30, 0.06, '#e2e8f0']);
-                    specials.push([gx, gFrontY + f * 0.13, 2.55, 0.04, 0.36, 1.88, '#1e3a5f']);
-
-                    const pw = Math.min(w * 0.64, 5.1);
-                    specials.push([lx, frontY + f * 1.15, pw, 2.2, 0.22, 0, '#94a3b8']);
-                    specials.push([lx, frontY + f * 1.15, pw + 0.2, 2.35, 0.20, 2.75, roofCol]);
-                    specials.push([lx, frontY + f * 0.12, 1.50, 0.24, 2.35, 0.1, '#7c3f2a']);
-                    specials.push([lx, ly - f * (dd / 2 + 0.12), 1.65, 0.24, 2.35, 0.1, '#475569']);
 
                     garageMeta = { side: gSide, w: gW, d: gD, h: gH, frontProud: 0.30 };
 
@@ -328,6 +309,11 @@ export function buildCity(c, parent) {
                     mEIdx: Array.from({ length: exitSigns.length - mEStart }, (_, k2) => mEStart + k2),
                     colStart, colEnd: boxCols.length
                 });
+
+                // Emit true 3D architectural exterior shell into city-wide instanced batch (zero interior bloat!)
+                if (type === 'house') bMeta.extRanges = buildHouseExterior(ext, bMeta);
+                else if (type === 'apartment') bMeta.extRanges = buildApartmentExterior(ext, bMeta);
+                else if (type === 'tower') bMeta.extRanges = buildTowerExterior(ext, bMeta);
 
                 // Place a readable 3D Front-Yard Real Estate Sign for every For-Sale or Owned house
                 if (type === 'house' && (isHouseForSale(bMeta) || ownsBuilding(getBuildingKey(bMeta)))) {
@@ -434,6 +420,10 @@ export function buildCity(c, parent) {
         });
     }
 
+    // Compile & attach city-wide architectural exterior shells (~7 instanced draw calls for the whole city!)
+    const extCompiled = ext.compile();
+    grp.add(extCompiled.grp);
+
     // Spawn 3D Front-Yard Real Estate Signs (shared geometries & cached readable textures)
     const yardSigns = [];
     for (let i = 0; i < yardSignSpecs.length; i++) {
@@ -519,6 +509,8 @@ export function buildCity(c, parent) {
     c.mR = mR;
     c.mS = mS;
     c.mE = mE;
+    c.extMeshes = extCompiled.meshes;
+    c.extDisposables = extCompiled.disposables;
     c.buildings = buildings;
     c.yardSigns = yardSigns;
     c.parkChargers = parkChargers;
@@ -533,14 +525,21 @@ export function disposeCity(c) {
     const A = getCityAssets();
     const signShared = getYardSignSharedAssets();
     const chargerShared = getParkChargerSharedAssets();
+    const extShared = getExteriorArchAssets();
     const sharedMats = new Set([
         A.rMat, A.bMat, A.towerMat, A.tMat, A.cMat, A.metalMat, A.glassMat,
         A.poleMat, A.headMat, A.glowMat, A.roadMat, A.apronMat, A.padMat,
         A.trailMat, A.cyanGlow, A.greenGlow, A.orangeGlow, A.limeGlow,
         ...signShared.mats,
-        ...chargerShared.mats
+        ...chargerShared.mats,
+        ...extShared.sharedMats
     ]);
-    const sharedGeos = new Set([...signShared.geos, ...chargerShared.geos]);
+    const sharedGeos = new Set([...signShared.geos, ...chargerShared.geos, ...extShared.sharedGeos]);
+    if (c.extDisposables) {
+        for (let i = 0; i < c.extDisposables.length; i++) {
+            c.extDisposables[i].dispose && c.extDisposables[i].dispose();
+        }
+    }
     g.parent.remove(g);
     g.traverse(o => {
         if (o.isInstancedMesh) o.dispose && o.dispose();
@@ -564,6 +563,8 @@ export function disposeCity(c) {
     c.mR = null;
     c.mS = null;
     c.mE = null;
+    c.extMeshes = null;
+    c.extDisposables = null;
     c.buildings = null;
     c.yardSigns = null;
     c.parkChargers = null;

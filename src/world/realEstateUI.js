@@ -50,8 +50,8 @@ export function openHouseSignUI(bldg) {
                 : '<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-700 text-slate-300 border border-slate-600">PRIVATE</span>';
 
         const floorsText = bldg.floors >= 2
-            ? '2-Story Residence + Attached Garage (2 Bedrooms, Study, 2 Baths)'
-            : '1-Story Residence + Attached Garage (1 Bedroom, Living & Kitchen)';
+            ? '2-Story Residence + Attached Garage (2 Bedrooms, Downstairs Study, Full Bath)'
+            : '1-Story Residence + Attached Garage (1 Bedroom, Living, Kitchen & Bath)';
 
         let noticeHtml = '';
         if (!owned && forSale) {

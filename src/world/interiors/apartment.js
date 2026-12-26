@@ -90,6 +90,7 @@ export function buildApartmentInterior(bldg, activeFloor = 0) {
         const y0 = yBase + fl * fH;
         const isTop = fl === floors - 1;
         const innerH = isTop ? (fH - roofT) : (fH - slabT);
+        const extWallH = isTop ? innerH : fH; // Top-floor exterior walls stop flush beneath the roof slab (zero z-fighting!)
 
         // Floor Slab + Sleek Architectural Glass-Railed Exterior Balconies on Upper Floors
         if (fl === 0) {
@@ -184,10 +185,10 @@ export function buildApartmentInterior(bldg, activeFloor = 0) {
             );
         }
 
-        B.addWallX(-hw, hw, hd - 0.12, y0, fH, extT, extCol, frontOps);
-        B.addWallX(-hw, hw, -hd + 0.12, y0, fH, extT, extCol, backOps);
-        B.addWallZ(-hd + extT, hd - extT, -hw + 0.12, y0, fH, extT, extCol, sideWinsL);
-        B.addWallZ(-hd + extT, hd - extT, hw - 0.12, y0, fH, extT, extCol, sideWinsR);
+        B.addWallX(-hw, hw, hd - 0.12, y0, extWallH, extT, extCol, frontOps);
+        B.addWallX(-hw, hw, -hd + 0.12, y0, extWallH, extT, extCol, backOps);
+        B.addWallZ(-hd + extT, hd - extT, -hw + 0.12, y0, extWallH, extT, extCol, sideWinsL);
+        B.addWallZ(-hd + extT, hd - extT, hw - 0.12, y0, extWallH, extT, extCol, sideWinsR);
 
         if (fl === 0) {
             B.addDoor({
@@ -408,8 +409,8 @@ export function buildApartmentInterior(bldg, activeFloor = 0) {
         }
     }
 
-    // Solid Roof Deck
-    B.addFloorSlab(0, yBase + floors * fH, 0, bldg.w, bldg.d, '#475569', roofT, true);
+    // Solid Roof Deck seated cleanly atop the top-floor walls with crisp coping overhang (zero coplanar faces!)
+    B.addFloorSlab(0, yBase + floors * fH, 0, bldg.w + 0.24, bldg.d + 0.24, '#475569', roofT, true);
 
     const compiled = B.buildGroup();
     const [elX, elZ] = B.toLocal(elevUX, elevUZ);

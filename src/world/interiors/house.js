@@ -4,10 +4,15 @@
  *
  * Features:
  *  - Attached Garage matched to exterior driveway side with overhead sectional door,
- *    interior house access door, live 3D physical storage crates & illuminated
- *    Garage Storage Workbench Terminal (strictly garage-bounded so doors never conflict)
- *  - Living room, kitchen, dining area, full bathroom, bedroom(s), walkable staircase,
- *    front/rear porches, LumaStat panels & motorized privacy shutters
+ *    foyer-side interior access door (clear of stairs & rooms), live 3D physical storage
+ *    crates & illuminated Garage Storage Workbench Terminal
+ *  - 1-Story House: Living, Kitchen & Dining, Full Bathroom (rear-right) & Master Bedroom
+ *  - 2-Story House:
+ *      * Floor 1: Living, Kitchen & Dining, Private Downstairs Study (rear-right),
+ *                 Unmoved Walkable Staircase & Attached Garage
+ *      * Floor 2: Wide-Open Top-of-Stairs Landing, Upstairs Full Bathroom (rear-right),
+ *                 Master & Guest Bedrooms (single wall-flush beds + full bedroom furniture),
+ *                 and Sunlit Front Reading Nook
  */
 
 import * as THREE from 'three';
@@ -69,6 +74,7 @@ export function buildHouseInterior(bldg) {
     const gH = hasGarage ? (bldg.garage.h || 3.15) : 0;
     const gFrontZ = hasGarage ? (hd + (bldg.garage.frontProud || 0.30)) : hd;
     const gBackZ = gFrontZ - gD;
+    const gDoorZ = hd - 1.55; // Opens cleanly into the Front Foyer, well clear of 2F stairs & 1F bedroom!
     const gMidX = hw + gW * 0.5;
     const gFloorY = 0.22;
 
@@ -89,11 +95,12 @@ export function buildHouseInterior(bldg) {
 
     const rightOpsF1 = [];
     if (hasGarage) {
-        rightOpsF1.push({ uCenter: gBackZ + 1.4, width: 1.15, yBottom: 0, yTop: 2.25, glass: false });
-        if (gBackZ > -hd + 3.2) {
+        rightOpsF1.push({ uCenter: gDoorZ, width: 1.15, yBottom: 0, yTop: 2.25, glass: false });
+        const rearSpan = Math.abs(-3.10 - (-hd + extT));
+        if (rearSpan > 1.8) {
             rightOpsF1.push({
-                uCenter: (-hd + gBackZ) * 0.5,
-                width: Math.min(1.9, (gBackZ - (-hd)) - 1.2),
+                uCenter: (-hd + extT - 3.10) * 0.5,
+                width: Math.min(1.65, rearSpan - 1.1),
                 yBottom: 0.90,
                 yTop: 2.35,
                 glass: true,
@@ -135,7 +142,7 @@ export function buildHouseInterior(bldg) {
             label: `${bldg.label} Garage Door`, color: '#e2e8f0', isOverhead: true, isExterior: true, accessTag: 'house_door'
         });
         B.addDoor({
-            ux: hw - 0.12, y0: yG, uz: gBackZ + 1.4, width: 1.15, height: 2.25, wallThick: extT, alongX: false,
+            ux: hw - 0.12, y0: yG, uz: gDoorZ, width: 1.15, height: 2.25, wallThick: extT, alongX: false,
             label: 'Garage Interior Door', color: '#64748b'
         });
 
@@ -157,47 +164,79 @@ export function buildHouseInterior(bldg) {
     B.addPlant(-3.4, yG, hd - 1.0);
 
     B.addKitchenSet(-2.45, yG, -hd + 0.85, 2.8, -1);
-    B.addTableAndChairs(-2.15, yG, -1.65, 1.65, 1.10, 4);
+    B.addTableAndChairs(-2.15, yG, -Math.max(1.85, hd * 0.34), 1.65, 1.10, 4);
 
-    // Ground-Floor Walled Bathroom
-    const bathX = 1.35;
-    const bathZ = -3.1;
-    B.addWallZ(-hd + extT, bathZ, bathX, yG, innerH1, 0.14, intWall, [
-        { uCenter: bathZ - 1.25, width: 1.05, yBottom: 0, yTop: 2.20, glass: false }
-    ]);
-    B.addWallX(bathX, hw - extT, bathZ, yG, innerH1, 0.14, intWall, []);
-    B.addDoor({
-        ux: bathX, y0: yG, uz: bathZ - 1.25, width: 1.05, height: 2.20, wallThick: 0.14, alongX: false,
-        label: 'Bathroom Door', color: '#cbd5e1'
-    });
-    B.addBathroomRoom({
-        x0: bathX + 0.08,
-        x1: hw - extT - 0.06,
-        z0: -hd + extT + 0.06,
-        z1: bathZ - 0.08,
-        y0: yG,
-        doorWall: 'x0'
-    });
+    // Rear-Right Ground Room: Full Bathroom (1-Story) OR Private Downstairs Study (2-Story)
+    const rearRoomX = 1.30;
+    const rearRoomZ = -3.10;
+    const rearRoomMidZ = (rearRoomZ + (-hd + extT)) * 0.5;
 
-    // Ground-Floor Bedroom (1-Story) OR Walkable Staircase (2-Story)
-    const stairX = 2.75;
+    if (floors === 1) {
+        B.addFloorSlab((rearRoomX + hw - extT) * 0.5, yG + 0.015, rearRoomMidZ, (hw - extT - rearRoomX) - 0.14, (rearRoomZ - (-hd + extT)) - 0.14, 'tile', 0.016, false);
+        B.addWallZ(-hd + extT, rearRoomZ, rearRoomX, yG, innerH1, 0.14, intWall, [
+            { uCenter: rearRoomMidZ, width: 1.05, yBottom: 0, yTop: 2.20, glass: false }
+        ]);
+        B.addWallX(rearRoomX, hw - extT, rearRoomZ, yG, innerH1, 0.14, intWall, []);
+        B.addDoor({
+            ux: rearRoomX, y0: yG, uz: rearRoomMidZ, width: 1.05, height: 2.20, wallThick: 0.14, alongX: false,
+            label: 'Bathroom Door', color: '#cbd5e1'
+        });
+        B.addBathroomRoom({
+            x0: rearRoomX + 0.08,
+            x1: hw - extT - 0.06,
+            z0: -hd + extT + 0.06,
+            z1: rearRoomZ - 0.08,
+            y0: yG + 0.015,
+            doorWall: 'x0'
+        });
+    } else {
+        // Private Enclosed Downstairs Study (Rear-Right, cleanly behind the unmoved staircase)
+        const studyDoorZ = rearRoomZ - 0.92; // Wide-open entry into center of study
+        B.addWallZ(-hd + extT, rearRoomZ, rearRoomX, yG, innerH1, 0.14, intWall, [
+            { uCenter: studyDoorZ, width: 1.05, yBottom: 0, yTop: 2.20, glass: false }
+        ]);
+        B.addWallX(rearRoomX, hw - extT, rearRoomZ, yG, innerH1, 0.14, intWall, []);
+        B.addDoor({
+            ux: rearRoomX, y0: yG, uz: studyDoorZ, width: 1.05, height: 2.20, wallThick: 0.14, alongX: false,
+            label: 'Study Door', color: '#7c5c3e'
+        });
+        B.addRug((rearRoomX + hw - extT) * 0.5, yG, rearRoomMidZ, 1.9, Math.min(2.2, (rearRoomZ - (-hd + extT)) - 1.0), rugCol);
+        // Desk faces +z into the room with the chair cleanly accessible in front of it
+        B.addOfficeDesk(2.75, yG, -hd + extT + 0.62, 1);
+        // Bookshelf tucked neatly into the far front-right corner (1.35 m+ clear of the doorway!)
+        B.addBox(hw - extT - 0.68, yG, rearRoomZ - 0.30, 1.16, 2.05, 0.40, '#5a3e28', true);
+        B.addPlant(rearRoomX + 0.42, yG, -hd + extT + 0.52);
+    }
+
+    // Ground-Floor Bedroom (1-Story) OR Walkable Staircase (2-Story — flush to exterior wall)
+    const stairW = 1.50;
+    const stairX = (hw - extT) - stairW * 0.5;
+    const stairLeftX = stairX - stairW * 0.5 - 0.06;
     const stairZ0 = -2.2;
     const stairZ1 = 2.4;
     if (floors === 1) {
         const brZ = -0.2;
+        const brFrontZ = Math.min(hd - 2.55, gDoorZ - 0.72);
+        const brMidZ = (brZ + brFrontZ) * 0.5;
         B.addWallX(1.05, hw - extT, brZ, yG, innerH1, 0.14, intWall, [
             { uCenter: 2.1, width: 1.10, yBottom: 0, yTop: 2.20, glass: false }
         ]);
-        B.addWallZ(brZ, hd - 2.6, 1.05, yG, innerH1, 0.14, intWall, []);
+        B.addWallX(1.05, hw - extT, brFrontZ, yG, innerH1, 0.14, intWall, []);
+        B.addWallZ(brZ, brFrontZ, 1.05, yG, innerH1, 0.14, intWall, []);
         B.addDoor({
             ux: 2.1, y0: yG, uz: brZ, width: 1.10, height: 2.20, wallThick: 0.14, alongX: true,
             label: 'Master Bedroom', color: '#9c7a54'
         });
-        addResidentialBed(B, 2.65, yG, 2.55, '+x', bedCol);
+        // Bed anchored flush against the right exterior wall with nightstand, rug & dresser
+        addResidentialBed(B, hw - extT - 1.06, yG, brMidZ, '+x', bedCol);
+        B.addBox(hw - extT - 0.34, yG, brMidZ - 1.18, 0.48, 0.52, 0.48, '#6b4c32', true);
+        B.addRug(2.35, yG, brMidZ, 1.85, 2.15, rugCol);
+        B.addBox(2.45, yG, brFrontZ - 0.36, 1.45, 0.88, 0.48, '#6b4c32', true);
     } else {
-        B.addStaircaseZ(stairX, stairZ1, stairZ0, yG, yG + fH, 1.45, '#7c5c3e', -1, false);
+        B.addStaircaseZ(stairX, stairZ1, stairZ0, yG, yG + fH, stairW, '#7c5c3e', -1, false);
     }
 
+    // SINGLE Ground-Floor LumaStat (padded roomBounds so standing near any wall never flips exterior!)
     B.addLumaStat({
         zoneId: 'house_f1',
         label: 'Main Floor',
@@ -205,60 +244,118 @@ export function buildHouseInterior(bldg) {
         y0: yG,
         uz: hd - 0.26,
         faceDir: '-z',
-        roomBounds: { ux0: -hw, ux1: hw + gW, uz0: -hd, uz1: hd, y0: yG - 0.2, y1: yG + fH - 0.1 }
+        roomBounds: {
+            ux0: -hw - 0.5,
+            ux1: hw + gW + 0.5,
+            uz0: -hd - 0.5,
+            uz1: Math.max(hd, gFrontZ) + 0.5,
+            y0: yG - 0.4,
+            y1: yG + fH - 0.05
+        }
     });
     B.addLightPanel(-1.6, yG + innerH1 - 0.04, 2.6, 1.4, 1.4, false, 'house_f1');
     B.addLightPanel(-1.6, yG + innerH1 - 0.04, -3.2, 1.4, 1.4, false, 'house_f1');
-    B.addLightPanel(2.6, yG + innerH1 - 0.04, -4.6, 0.9, 0.9, false, 'house_f1');
+    B.addLightPanel(2.6, yG + innerH1 - 0.04, rearRoomMidZ, 1.0, 1.0, false, 'house_f1');
 
-    // ---------- SECOND FLOOR (if 2-Story House) ----------
+    // ---------- SECOND FLOOR (if 2-Story House — SINGLE CLEAN DEFINITION) ----------
     if (floors >= 2) {
         const y2 = yG + fH;
-        B.addFloorSlabWithHole(inW, inD, y2, stairX - 0.85, stairX + 0.85, stairZ0 - 0.1, stairZ1 + 0.1, 'wood', slabT, true);
-        B.addBox(stairX - 0.86, y2, (stairZ0 + stairZ1) * 0.5, 0.08, 0.96, (stairZ1 - stairZ0) + 0.2, '#5a3e28', true);
-        B.addBox(stairX, y2, stairZ1 + 0.12, 1.72, 0.96, 0.08, '#5a3e28', true);
+        const bathWallZ = -4.10; // Leaves a generous 1.90 m open stair landing + roomy bathroom
+        const bedAnchorZ = hd - 1.55; // Anchors beds cleanly toward end walls, strictly clear of side windows
+
+        B.addFloorSlabWithHole(inW, inD, y2, stairLeftX, hw - extT, stairZ0 - 0.1, stairZ1 + 0.1, 'wood', slabT, true);
+        B.addBox(stairLeftX - 0.02, y2, (stairZ0 + stairZ1) * 0.5, 0.08, 0.96, (stairZ1 - stairZ0) + 0.2, '#5a3e28', true);
+        B.addBox((stairLeftX - 0.06 + hw - extT) * 0.5, y2, stairZ1 + 0.12, (hw - extT) - (stairLeftX - 0.06), 0.96, 0.08, '#5a3e28', true);
 
         B.addWallX(-hw, hw, hd - 0.12, y2, fH, extT, wallCol, [
-            { uCenter: -2.0, width: 1.9, yBottom: 0.90, yTop: 2.35, glass: true, shutterZone: 'house_f2', shutterLabel: 'Upstairs Front' },
-            { uCenter: 2.0, width: 1.9, yBottom: 0.90, yTop: 2.35, glass: true, shutterZone: 'house_f2', shutterLabel: 'Upstairs Front' }
+            { uCenter: -2.0, width: 1.9, yBottom: 0.90, yTop: 2.35, glass: true, shutterZone: 'house_f2', shutterLabel: 'Master Front' },
+            { uCenter: 2.0, width: 1.9, yBottom: 0.90, yTop: 2.35, glass: true, shutterZone: 'house_f2', shutterLabel: 'Upper Nook Front' }
         ]);
         B.addWallX(-hw, hw, -hd + 0.12, y2, fH, extT, wallCol, [
-            { uCenter: -2.0, width: 1.9, yBottom: 0.90, yTop: 2.35, glass: true, shutterZone: 'house_f2', shutterLabel: 'Upstairs Rear' },
-            { uCenter: 2.0, width: 1.9, yBottom: 0.90, yTop: 2.35, glass: true, shutterZone: 'house_f2', shutterLabel: 'Upstairs Rear' }
+            { uCenter: -2.0, width: 1.9, yBottom: 0.90, yTop: 2.35, glass: true, shutterZone: 'house_f2', shutterLabel: 'Guest Rear' },
+            { uCenter: 2.0, width: 1.9, yBottom: 0.90, yTop: 2.35, glass: true, shutterZone: 'house_f2', shutterLabel: 'Upstairs Bath' }
         ]);
         B.addWallZ(-hd + 0.24, hd - 0.24, -hw + 0.12, y2, fH, extT, wallCol, [
             { uCenter: 2.4, width: 2.0, yBottom: 0.90, yTop: 2.35, glass: true, shutterZone: 'house_f2', shutterLabel: 'Master Side' },
             { uCenter: -2.8, width: 2.0, yBottom: 0.90, yTop: 2.35, glass: true, shutterZone: 'house_f2', shutterLabel: 'Guest Side' }
         ]);
         B.addWallZ(-hd + 0.24, hd - 0.24, hw - 0.12, y2, fH, extT, wallCol, [
-            { uCenter: -3.2, width: 1.8, yBottom: 0.90, yTop: 2.35, glass: true, shutterZone: 'house_f2', shutterLabel: 'Study Window' }
+            { uCenter: -3.2, width: 1.8, yBottom: 0.90, yTop: 2.35, glass: true, shutterZone: 'house_f2', shutterLabel: 'Landing Window' }
         ]);
 
+        // Left Wing Partitions: Master Bedroom (Front-Left) & Guest Bedroom (Rear-Left)
         B.addWallX(-hw + extT, 0.35, 0.0, y2, innerH2, 0.14, intWall, []);
         B.addWallZ(-hd + extT, hd - extT, 0.35, y2, innerH2, 0.14, intWall, [
-            { uCenter: 2.6, width: 1.10, yBottom: 0, yTop: 2.20, glass: false },
-            { uCenter: -2.6, width: 1.10, yBottom: 0, yTop: 2.20, glass: false }
+            { uCenter: 2.10, width: 1.10, yBottom: 0, yTop: 2.20, glass: false },
+            { uCenter: -2.10, width: 1.10, yBottom: 0, yTop: 2.20, glass: false }
         ]);
-        B.addDoor({ ux: 0.35, y0: y2, uz: 2.6, width: 1.10, height: 2.20, wallThick: 0.14, alongX: false, label: 'Master Bedroom', color: '#9c7a54' });
-        B.addDoor({ ux: 0.35, y0: y2, uz: -2.6, width: 1.10, height: 2.20, wallThick: 0.14, alongX: false, label: 'Guest Bedroom', color: '#9c7a54' });
+        B.addDoor({ ux: 0.35, y0: y2, uz: 2.10, width: 1.10, height: 2.20, wallThick: 0.14, alongX: false, label: 'Master Bedroom', color: '#9c7a54' });
+        B.addDoor({ ux: 0.35, y0: y2, uz: -2.10, width: 1.10, height: 2.20, wallThick: 0.14, alongX: false, label: 'Guest Bedroom', color: '#9c7a54' });
 
-        addResidentialBed(B, -2.05, y2, 3.6, '+z', bedCol);
-        B.addRug(-2.05, y2, 2.2, 2.6, 2.0, rugCol);
-        addResidentialBed(B, -2.15, y2, -4.0, '-z', SOFA_COLORS[(bldg.seed + 1) % SOFA_COLORS.length]);
-        B.addOfficeDesk(2.35, y2, -4.4, 1);
+        // Master Bedroom (Front-Left): Single wall-flush bed, twin nightstands, rug, dresser & wardrobe
+        const bedWallUX = -hw + extT + 1.06;
+        addResidentialBed(B, bedWallUX, y2, bedAnchorZ, '-x', bedCol);
+        B.addBox(-hw + extT + 0.34, y2, hd - extT - 0.36, 0.50, 0.52, 0.50, '#6b4c32', true);
+        B.addBox(-hw + extT + 0.34, y2, bedAnchorZ - 1.18, 0.50, 0.52, 0.50, '#6b4c32', true);
+        B.addRug(-2.15, y2, bedAnchorZ, 2.4, 2.3, rugCol);
+        B.addBox(-0.02, y2, bedAnchorZ, 0.52, 0.90, 1.65, '#6b4c32', true);
+        B.addBox(-2.75, y2, 0.44, 1.85, 2.15, 0.60, '#5a3e28', true);
+        B.addPlant(-3.45, y2, 2.2);
 
+        // Guest Bedroom (Rear-Left): Single wall-flush bed, twin nightstands, rug, dresser & wardrobe
+        addResidentialBed(B, bedWallUX, y2, -bedAnchorZ, '-x', SOFA_COLORS[(bldg.seed + 1) % SOFA_COLORS.length]);
+        B.addBox(-hw + extT + 0.34, y2, -(hd - extT - 0.36), 0.50, 0.52, 0.50, '#6b4c32', true);
+        B.addBox(-hw + extT + 0.34, y2, -(bedAnchorZ - 1.18), 0.50, 0.52, 0.50, '#6b4c32', true);
+        B.addRug(-2.15, y2, -bedAnchorZ, 2.4, 2.3, RUG_COLORS[(bldg.seed + 2) % RUG_COLORS.length]);
+        B.addBox(-0.02, y2, -bedAnchorZ, 0.52, 0.90, 1.65, '#6b4c32', true);
+        B.addBox(-2.75, y2, -0.44, 1.85, 2.15, 0.60, '#5a3e28', true);
+        B.addPlant(-3.45, y2, -2.1);
+        // Upstairs Walled Full Bathroom (Rear-Right — door centered cleanly into the open floor aisle!)
+        const bathMidZ = (bathWallZ + (-hd + extT)) * 0.5;
+        const bathDoorUX = (0.35 + hw - extT) * 0.5; // ~2.15 m — dead center clear of vanity sink & tub
+        B.addFloorSlab((0.42 + hw - extT) * 0.5, y2 + 0.015, bathMidZ, (hw - extT - 0.42) - 0.10, (bathWallZ - (-hd + extT)) - 0.14, 'tile', 0.016, false);
+        B.addWallX(0.35, hw - extT, bathWallZ, y2, innerH2, 0.14, intWall, [
+            { uCenter: bathDoorUX, width: 1.02, yBottom: 0, yTop: 2.20, glass: false }
+        ]);
+        B.addDoor({ ux: bathDoorUX, y0: y2, uz: bathWallZ, width: 1.02, height: 2.20, wallThick: 0.14, alongX: true, label: 'Upstairs Bathroom', color: '#cbd5e1' });
+        B.addBathroomRoom({
+            x0: 0.48,
+            x1: hw - extT - 0.06,
+            z0: -hd + extT + 0.06,
+            z1: bathWallZ - 0.08,
+            y0: y2 + 0.015,
+            doorWall: 'z1'
+        });
+
+        // Front-Right Sunlit Upper Reading Nook (Open Alcove — Study lives downstairs!)
+        const nookMidZ = (stairZ1 + 0.4 + (hd - extT)) * 0.5;
+        B.addRug(2.30, y2, nookMidZ, 2.0, Math.min(2.2, (hd - extT - stairZ1) - 1.2), rugCol);
+        B.addBench(2.65, y2, hd - extT - 0.65, 2.1, true, { color: sofaCol });
+        B.addBox(0.68, y2, nookMidZ, 0.44, 2.05, 1.75, '#5a3e28', true);
+        B.addPlant(3.52, y2, stairZ1 + 0.72);
+
+        // SINGLE Upper-Floor LumaStat (padded roomBounds so walls never flip lighting exterior!)
         B.addLumaStat({
             zoneId: 'house_f2',
             label: 'Upper Floor',
             ux: 0.44,
             y0: y2,
-            uz: -1.1,
+            uz: -0.75,
             faceDir: '+x',
-            roomBounds: { ux0: -hw, ux1: hw, uz0: -hd, uz1: hd, y0: y2 - 0.1, y1: y2 + fH + 0.5 }
+            roomBounds: {
+                ux0: -hw - 0.5,
+                ux1: hw + 0.5,
+                uz0: -hd - 0.5,
+                uz1: hd + 0.5,
+                y0: y2 - 0.25,
+                y1: y2 + fH + 0.8
+            }
         });
-        B.addLightPanel(-1.8, y2 + innerH2 - 0.04, 3.0, 1.3, 1.3, false, 'house_f2');
-        B.addLightPanel(-1.8, y2 + innerH2 - 0.04, -3.4, 1.3, 1.3, false, 'house_f2');
-        B.addLightPanel(2.2, y2 + innerH2 - 0.04, -4.0, 1.2, 1.2, false, 'house_f2');
+        B.addLightPanel(-1.8, y2 + innerH2 - 0.04, (hd - extT) * 0.5, 1.3, 1.3, false, 'house_f2');
+        B.addLightPanel(-1.8, y2 + innerH2 - 0.04, -(hd - extT) * 0.5, 1.3, 1.3, false, 'house_f2');
+        B.addLightPanel(2.2, y2 + innerH2 - 0.04, nookMidZ, 1.2, 1.2, false, 'house_f2');
+        B.addLightPanel(2.2, y2 + innerH2 - 0.04, bathMidZ, 1.0, 1.0, false, 'house_f2');
+        B.addLightPanel(2.1, y2 + innerH2 - 0.04, -3.2, 1.1, 1.1, false, 'house_f2');
     }
 
     B.addFloorSlab(0, yG + floors * fH, 0, inW, inD, wallCol, ceilT, true);

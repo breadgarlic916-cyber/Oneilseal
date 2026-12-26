@@ -105,8 +105,8 @@ function buildFloorDefinitions(bldg, ledger) {
         return flCount >= 2
             ? [
                 siteDef,
-                { index: 1, floorLevel: 0, y0: yBase,      floorH: fH, cutY: yBase + 1.45,      label: 'Floor 1 • Living, Kitchen & Garage' },
-                { index: 2, floorLevel: 1, y0: yBase + fH, floorH: fH, cutY: yBase + fH + 1.45, label: 'Floor 2 • Bedrooms & Study' }
+                { index: 1, floorLevel: 0, y0: yBase,      floorH: fH, cutY: yBase + 1.45,      label: 'Floor 1 • Living, Study & Garage' },
+                { index: 2, floorLevel: 1, y0: yBase + fH, floorH: fH, cutY: yBase + fH + 1.45, label: 'Floor 2 • Bedrooms & Bath' }
               ]
             : [
                 siteDef,
@@ -149,12 +149,14 @@ function getRoomAnnotations(bldg, floorIdx) {
         const hasGarage = Boolean(bldg.garage);
         if (floorIdx === 0) {
             notes.push(
-                { ux: -1.6, uz: 2.8, label: 'LIVING' },
-                { ux: -1.8, uz: -3.2, label: 'KITCHEN & DINING' },
-                { ux: 2.6, uz: -4.8, label: 'BATH' }
+                { ux: -1.6, uz: 2.6, label: 'LIVING' },
+                { ux: -2.0, uz: -Math.max(2.1, hd * 0.40), label: 'KITCHEN & DINING' },
+                { ux: 2.65, uz: (-hd + 0.24 - 3.1) * 0.5, label: (bldg.floors || 1) >= 2 ? 'STUDY' : 'BATH' }
             );
             if ((bldg.floors || 1) === 1) {
-                notes.push({ ux: 2.5, uz: 2.4, label: 'BEDROOM' });
+                const gDoorZ = hd - 1.55;
+                const brFrontZ = Math.min(hd - 2.55, gDoorZ - 0.72);
+                notes.push({ ux: 2.5, uz: (-0.2 + brFrontZ) * 0.5, label: 'BEDROOM' });
             }
             if (hasGarage) {
                 const gW = bldg.garage.w || 3.7;
@@ -164,9 +166,10 @@ function getRoomAnnotations(bldg, floorIdx) {
             }
         } else {
             notes.push(
-                { ux: -2.0, uz: 3.2, label: 'MASTER BED' },
-                { ux: -2.0, uz: -3.6, label: 'GUEST BED' },
-                { ux: 2.2, uz: -3.8, label: 'STUDY' }
+                { ux: -1.9, uz: (hd - 0.24) * 0.5, label: 'MASTER BED' },
+                { ux: -1.9, uz: -(hd - 0.24) * 0.5, label: 'GUEST BED' },
+                { ux: 2.2, uz: (2.8 + hd - 0.24) * 0.5, label: 'READING NOOK' },
+                { ux: 2.2, uz: (-hd + 0.24 - 4.10) * 0.5, label: 'BATH' }
             );
         }
     } else if (bldg.type === 'apartment') {
@@ -391,13 +394,13 @@ export function sliceBuildingFloor(bpData, floorIdx = 1) {
             expandBounds(cx - s.sx * 0.5, cx + s.sx * 0.5, cy - s.sz * 0.5, cy + s.sz * 0.5);
         }
     }
-
-    // 2. Doors on this level
+    // 2. Doors on this level (record exact 3D swing orientation `swingSign` for accurate CAD arcs!)
+    const swingSign = bpData.facing >= 0 ? 1 : -1;
     const floorDoors = [];
     for (let i = 0; i < ledger.doors.length; i++) {
         const d = ledger.doors[i];
         if (Math.abs(d.y0 - y0) <= 0.65) {
-            const rec = { ...d, cx: mapX(d.ux), cy: mapY(d.uz) };
+            const rec = { ...d, cx: mapX(d.ux), cy: mapY(d.uz), swingSign };
             floorDoors.push(rec);
             doors.push(rec);
         }

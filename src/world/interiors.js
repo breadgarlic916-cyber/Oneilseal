@@ -8,9 +8,11 @@
  *  - `./interiors/runtime/interactions.js` -> proximity scan, [E]/[Q]/[R]/[G]/[X], elevators & prompts
  */
 
+import * as THREE from 'three';
 import { player, uiState } from '../state.js';
 import { playerInTargetLocal } from './interiors/builder.js';
 import { updateZonesAndLighting } from './interiors/lumastat.js';
+import { updateFixtureLighting } from './interiors/fixtureLighting.js';
 import {
     getLoadedPool,
     getLoadedInteriors,
@@ -33,6 +35,18 @@ import {
 } from './interiors/runtime/interactions.js';
 
 initInteriorRuntimeHooks();
+
+// Inert non-light Object3D stubs passed to `updateZonesAndLighting()` so LumaStat shutters,
+// indoor daylight shade, and panel dimming stay 100% active with ZERO PointLight scene mutations!
+function makeInertLightStub() {
+    const o = new THREE.Object3D();
+    o.visible = false;
+    o.intensity = 0;
+    o.distance = 1;
+    o.color = new THREE.Color(0x000000);
+    return o;
+}
+const SUPPRESSED_PLAYER_LIGHTS = [makeInertLightStub(), makeInertLightStub()];
 
 export {
     getLoadedInteriors,
@@ -108,6 +122,19 @@ export function updateInteriors(dt) {
     updateZonesAndLighting(
         dt,
         loadedPool.values(),
+        foundPlayerEntry,
+        foundPlayerLocal,
+        SUPPRESSED_PLAYER_LIGHTS
+    );
+    for (let i = 0; i < SUPPRESSED_PLAYER_LIGHTS.length; i++) {
+        const dl = SUPPRESSED_PLAYER_LIGHTS[i];
+        dl.intensity = 0;
+        dl.visible = false;
+        if (dl.parent) dl.parent.remove(dl);
+    }
+
+    updateFixtureLighting(
+        dt,
         foundPlayerEntry,
         foundPlayerLocal,
         ensureSharedLights()

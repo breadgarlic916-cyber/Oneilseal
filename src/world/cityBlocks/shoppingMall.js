@@ -10,6 +10,8 @@
  *    overhead steel dock canopy, safety bollards, and side steps — keeping 53-ft semis 100% off the street!
  */
 
+import { buildMallExterior } from './exteriors/landmarks.js';
+
 /**
  * Emit the 3D exterior shell, skylight roof crown, customer canopies, 3-bay rear raised loading dock,
  * colliders, flood lamps & interior registration for Solstice Galleria Mall.
@@ -17,7 +19,7 @@
 export function buildMallBlock3D(c, blk, ctx) {
     const {
         ca, sa, baseH, terraceR,
-        bld, specials, exitSigns, boxCols, lamps, blockPaintList,
+        bld, specials, exitSigns, boxCols, lamps, blockPaintList, ext,
         pushBoxCol, registerBuilding, rv, nearHw
     } = ctx;
     const { j } = blk;
@@ -52,75 +54,17 @@ export function buildMallBlock3D(c, blk, ctx) {
     const mSStart = specials.length;
     const mEStart = exitSigns.length;
     const colStart = boxCols.length;
+    const rearWallY = bldgY - mallFacing * (d / 2);
+    const dockPlatY = rearWallY + sgn * 1.8;
 
-    // 1. Main 2-Story Limestone & Glass Mall Volume
-    bld.push([cx, bldgY, w, d, h, 0, '#e8e4dc']);
-
-    // Horizontal mid-story slate belt & dark architectural roofline cornice
-    specials.push([cx, bldgY + mallFacing * (d / 2 + 0.18), w + 0.6, 0.42, 0.45, 5.45, '#334155']);
-    specials.push([cx, bldgY + mallFacing * (d / 2 + 0.24), w + 0.8, 0.55, 0.95, 10.35, '#1e293b']);
-    specials.push([cx, bldgY - mallFacing * (d / 2 + 0.24), w + 0.8, 0.55, 0.95, 10.35, '#1e293b']);
-
-    // Front Boulevard Panoramic Clerestory Glass Facade Bands (Floors 1 & 2)
-    specials.push([cx, bldgY + mallFacing * (d / 2 + 0.12), 28.0, 0.24, 3.8, 6.2, '#1e3a5f']);
-    specials.push([cx - 28.0, bldgY + mallFacing * (d / 2 + 0.12), 22.0, 0.24, 3.2, 6.4, '#24456b']);
-    specials.push([cx + 28.0, bldgY + mallFacing * (d / 2 + 0.12), 22.0, 0.24, 3.2, 6.4, '#24456b']);
-
-    // Signature Illuminated Boulevard Sign Board ("SOLSTICE GALLERIA")
-    specials.push([cx, bldgY + mallFacing * (d / 2 + 0.42), 40.0, 0.85, 2.5, 11.2, '#0f172a']);
-    specials.push([cx, bldgY + mallFacing * (d / 2 + 0.88), 35.0, 0.20, 0.48, 12.25, '#38bdf8']);
-    specials.push([cx, bldgY + mallFacing * (d / 2 + 0.88), 26.0, 0.20, 0.26, 11.60, '#f59e0b']);
-
-    // Raised Central Skylight Atrium Monitor Roof (`22.4 m x 36.4 m`, rises +1.95 m above main roof!)
-    specials.push([cx, bldgY, 22.4, 36.4, 1.95, h, '#334155']);
-    specials.push([cx, bldgY, 20.6, 34.6, 0.25, h + 1.95, '#7dd3fc']);
-    for (let rib = -15; rib <= 15; rib += 6) {
-        specials.push([cx, bldgY + rib, 22.8, 0.35, 0.35, h + 2.05, '#1e293b']);
-    }
-
-    // 2. Grand Front Covered Glass Entrance Canopy & Wide Sliding Doors (Boulevard Side)
-    specials.push([cx, bldgY + mallFacing * (d / 2 + 2.1), 18.0, 4.2, 0.32, 4.15, '#1e293b']);
-    specials.push([cx, bldgY + mallFacing * (d / 2 + 4.1), 17.2, 0.24, 0.24, 4.10, '#38bdf8']);
-    specials.push([cx - 8.4, bldgY + mallFacing * (d / 2 + 3.8), 0.45, 0.45, 4.15, 0, '#475569']);
-    specials.push([cx + 8.4, bldgY + mallFacing * (d / 2 + 3.8), 0.45, 0.45, 4.15, 0, '#475569']);
-    specials.push([cx, bldgY + mallFacing * (d / 2 + 0.14), 5.6, 0.32, 3.2, 0, '#1e3a5f']);
-
-    // 3. West & East Side Customer Parking-Lot Entrances (`uz = +26.8` -> `y = bldgY + mallFacing * 26.8`)
-    const sideEntY = bldgY + mallFacing * 26.8;
-    for (const sSide of [-1, 1]) {
-        const sx = cx + sSide * (w / 2);
-        specials.push([sx + sSide * 1.4, sideEntY, 2.8, 10.0, 0.28, 3.75, '#1e293b']);
-        specials.push([sx + sSide * 2.75, sideEntY, 0.20, 9.2, 0.20, 3.72, '#38bdf8']);
-        specials.push([sx + sSide * 0.14, sideEntY, 0.32, 4.4, 3.0, 0, '#1e3a5f']);
-    }
-
-    // 4. Rear Raised Concrete 3-Bay Freight Loading Dock (`+1.22 m` flush with 53-ft semi trailers!)
-    const rearWallY = bldgY - mallFacing * (d / 2); // `cy + sgn * 21`
-    const dockPlatY = rearWallY + sgn * 1.8;        // spans `cy + sgn * 21.0 .. cy + sgn * 24.6`
-    specials.push([cx, dockPlatY, 48.0, 3.6, 1.22, 0, '#94a3b8']);
-    // Protective cantilevered steel dock canopy overhead (`+5.45 m` clears 4.1 m semi trailers!)
-    specials.push([cx, dockPlatY + sgn * 0.2, 48.4, 4.0, 0.34, 5.45, '#334155']);
-    // 3 Industrial Steel Roll-Up Receiving Dock Doors, Rubber Bumpers & Yellow Bollards
-    for (const dx of [-16, 0, 16]) {
-        specials.push([cx + dx, rearWallY + sgn * 0.16, 3.6, 0.35, 3.85, 1.22, '#1e293b']);
-        specials.push([cx + dx - 1.85, rearWallY + sgn * 3.65, 0.36, 0.42, 1.15, 0.10, '#0f172a']);
-        specials.push([cx + dx + 1.85, rearWallY + sgn * 3.65, 0.36, 0.42, 1.15, 0.10, '#0f172a']);
-        specials.push([cx + dx - 2.35, rearWallY + sgn * 3.95, 0.28, 0.28, 1.25, 0, '#facc15']);
-        specials.push([cx + dx + 2.35, rearWallY + sgn * 3.95, 0.28, 0.28, 1.25, 0, '#facc15']);
-    }
-    // Concrete personnel dock steps on the West end of the raised dock platform
-    specials.push([cx - 25.6, dockPlatY, 3.2, 3.2, 0.62, 0, '#cbd5e1']);
-
-    // 5. Rear Service Fire Exits safely flanking the loading dock bays (`ux = -40, +40`)
+    // Rear Service Fire Exit glowing signs + solid colliders; true 2-story shell builds via `ext`
     for (const ex of [-40, 40]) {
-        specials.push([cx + ex, rearWallY + sgn * 0.16, 2.2, 0.35, 2.55, 0, '#b91c1c']);
         exitSigns.push([cx + ex, rearWallY + sgn * 0.32, 0.9, 0.16, 0.32, 2.80]);
     }
-
     pushBoxCol(cx, bldgY, w, d, 0, h + 2.2);
     pushBoxCol(cx, dockPlatY, 48.0, 3.6, 0, 1.22);
 
-    registerBuilding({
+    const bMeta = registerBuilding({
         seed: c.seed * 829 + 113,
         type: 'shopping_mall',
         label: 'Solstice Galleria Mall',
@@ -136,12 +80,15 @@ export function buildMallBlock3D(c, blk, ctx) {
         col: '#e8e4dc',
         roofCol: '#334155',
         facing: mallFacing,
-        mBIdx: [mBStart],
+        mBIdx: Array.from({ length: bld.length - mBStart }, (_, q) => mBStart + q),
         mSIdx: Array.from({ length: specials.length - mSStart }, (_, q) => mSStart + q),
         mEIdx: Array.from({ length: exitSigns.length - mEStart }, (_, q) => mEStart + q),
         colStart,
         colEnd: boxCols.length
     });
+    if (ext) {
+        bMeta.extRanges = buildMallExterior(ext, bMeta);
+    }
 
     // Lot perimeter flood lamps placed along customer parking wings & rear freight yard corners
     const lampSpots = [

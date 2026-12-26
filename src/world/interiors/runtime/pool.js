@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../../../config.js';
 import {
+    world,
     player,
     bike,
     truck,
@@ -23,6 +24,7 @@ import { showToast } from '../../../ui/hud.js';
 import { disposeInteriorGroup } from '../builder.js';
 import { getTargetWeight, buildInteriorByType } from '../registry.js';
 import { syncInitialZoneStates, handleLumaEntryUnloaded } from '../lumastat.js';
+import { MAX_INTERIOR_FIXTURE_LIGHTS } from '../lightingConfig.js';
 import { detachDCInteriorOps } from '../../../logistics/dcOps.js';
 import { detachDCForklifts } from '../../../vehicles/forklift.js';
 
@@ -63,10 +65,21 @@ export function isAutoInteriorsEnabled() {
 
 export function ensureSharedLights() {
     if (!sharedLights) {
-        sharedLights = [
-            new THREE.PointLight(0xfff1d6, 0, 22, 1.5),
-            new THREE.PointLight(0xfff1d6, 0, 22, 1.5)
-        ];
+        sharedLights = [];
+        for (let i = 0; i < MAX_INTERIOR_FIXTURE_LIGHTS; i++) {
+            const light = new THREE.PointLight(0xfff4e0, 0, 20, 1.5);
+            light.position.set(0, -99999, 0);
+            sharedLights.push(light);
+        }
+    }
+    // Keep all fixture PointLights permanently attached to `world.scene` so Three.js NEVER
+    // triggers expensive shader recompilations when entering, exiting, or switching interiors!
+    if (world.scene) {
+        for (let i = 0; i < sharedLights.length; i++) {
+            if (!sharedLights[i].parent) {
+                world.scene.add(sharedLights[i]);
+            }
+        }
     }
     return sharedLights;
 }
@@ -166,11 +179,37 @@ export function gatherAllTargets() {
 
 export function isPlayerInsideEntry(entry, pl) {
     const t = entry.target;
+    if (t.type === 'house') {
+        const mainHW = t.w * 0.5 + 0.25;
+        const mainHD = t.d * 0.5 + 0.35;
+        const maxY = t.h + 0.65;
+        if (pl.y < -4.5 || pl.y >= maxY) return false;
+        // Main house body
+        if (Math.abs(pl.x) < mainHW && Math.abs(pl.z) < mainHD) return true;
+        // Attached garage strictly on its actual `garage.side` (never bleeds into neighboring houses!)
+        if (t.garage) {
+            const gSide = t.garage.side || 1;
+            const gW = t.garage.w || 3.70;
+            const gD = t.garage.d || 6.50;
+            const gFront = t.d * 0.5 + (t.garage.frontProud || 0.30);
+            const gBack = gFront - gD;
+            const f = t.facing || 1;
+            const xMin = gSide > 0 ? (t.w * 0.5 - 0.25) : (-t.w * 0.5 - gW - 0.25);
+            const xMax = gSide > 0 ? (t.w * 0.5 + gW + 0.25) : (-t.w * 0.5 + 0.25);
+            const zA = f * gBack;
+            const zB = f * gFront;
+            const zMin = Math.min(zA, zB) - 0.25;
+            const zMax = Math.max(zA, zB) + 0.25;
+            if (pl.x >= xMin && pl.x <= xMax && pl.z >= zMin && pl.z <= zMax && pl.y < (t.garage.h || 3.15) + 0.55) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     const hw = t.type === 'maglev_station'
         ? 23.0
-        : t.type === 'house' && t.garage
-            ? t.w / 2 + t.garage.w + 0.45
-            : t.w / 2 + 0.35;
+        : t.w / 2 + 0.35;
     const hd = t.type === 'maglev_station'
         ? 7.2
         : t.type === 'dc_warehouse'
@@ -178,9 +217,7 @@ export function isPlayerInsideEntry(entry, pl) {
             : t.d / 2 + 0.55;
     const maxY = t.type === 'maglev_station'
         ? 12.8
-        : t.type === 'house'
-            ? t.h + 0.5
-            : (t.floors * t.floorH) + 0.8;
+        : (t.floors * t.floorH) + 0.8;
     return Math.abs(pl.x) < hw && Math.abs(pl.z) < hd && pl.y >= -4.5 && pl.y < maxY;
 }
 
@@ -192,6 +229,18 @@ function hideMeshIndices(mesh, indices, saved) {
     if (!mesh || !indices || !indices.length) return;
     for (const idx of indices) {
         if (idx < 0 || idx >= mesh.count) continue;
+        const orig = new THREE.Matrix4();
+        mesh.getMatrixAt(idx, orig);
+        saved.push({ mesh, idx, orig });
+        mesh.setMatrixAt(idx, ZERO_MAT);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+}
+
+function hideMeshRange(mesh, start, end, saved) {
+    if (!mesh || end <= start) return;
+    const hi = Math.min(mesh.count, end);
+    for (let idx = Math.max(0, start); idx < hi; idx++) {
         const orig = new THREE.Matrix4();
         mesh.getMatrixAt(idx, orig);
         saved.push({ mesh, idx, orig });
@@ -238,6 +287,12 @@ export function loadEntry(target) {
         hideMeshIndices(target.c.mT, target.mTIdx, savedMeshes);
         hideMeshIndices(target.c.mS, target.mSIdx, savedMeshes);
         hideMeshIndices(target.c.mE, target.mEIdx, savedMeshes);
+        if (target.extRanges && target.c.extMeshes) {
+            for (let ri = 0; ri < target.extRanges.length; ri++) {
+                const [bucket, start, end] = target.extRanges[ri];
+                hideMeshRange(target.c.extMeshes[bucket], start, end, savedMeshes);
+            }
+        }
     } else if (target.extMeshes) {
         for (const em of target.extMeshes) hideMeshIndices(em.mesh, em.indices, savedMeshes);
     }
@@ -260,6 +315,7 @@ export function loadEntry(target) {
         shutters: compiled.shutters || [],
         lumastats: compiled.lumastats || [],
         zoneLightMats: compiled.zoneLightMats || {},
+        lightFixtures: compiled.lightFixtures || [],
         furniture: compiled.furniture || [],
         elevator,
         elevators: elevators || (elevator ? [elevator] : null),
@@ -303,9 +359,10 @@ export function unloadEntry(entry) {
 
     if (sharedLights) {
         for (const l of sharedLights) {
-            if (l.parent === entry.grp) {
-                entry.grp.remove(l);
+            if (l.userData.entryKey === entry.key) {
                 l.intensity = 0;
+                l.userData.assignedFx = null;
+                l.userData.entryKey = null;
             }
         }
     }

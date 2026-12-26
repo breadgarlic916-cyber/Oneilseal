@@ -98,32 +98,35 @@ export function drawDoorSymbol(ctx, d, tx, ty, scale) {
         return;
     }
 
-    // Standard / Fire Exit hinged swing door with CAD 90° arc
+    // Standard / Fire Exit hinged swing door with exact 3D-matched CAD 90° swing arc
     const col = d.isFireExit ? '#f87171' : d.accessTag ? '#fbbf24' : '#38bdf8';
+    const sg = d.swingSign < 0 ? -1 : 1;
     ctx.strokeStyle = col;
     ctx.lineWidth = 1.6;
     if (d.alongX) {
-        const hx = cx - wPx * 0.5;
+        const hx = cx - sg * wPx * 0.5;
         ctx.beginPath();
         ctx.moveTo(hx, cy);
-        ctx.lineTo(hx, cy - wPx);
+        ctx.lineTo(hx, cy - sg * wPx);
         ctx.stroke();
         ctx.save();
         ctx.setLineDash([3, 3]);
         ctx.beginPath();
-        ctx.arc(hx, cy, wPx, -Math.PI * 0.5, 0);
+        if (sg > 0) ctx.arc(hx, cy, wPx, -Math.PI * 0.5, 0);
+        else ctx.arc(hx, cy, wPx, Math.PI * 0.5, Math.PI);
         ctx.stroke();
         ctx.restore();
     } else {
-        const hy = cy - wPx * 0.5;
+        const hy = cy - sg * wPx * 0.5;
         ctx.beginPath();
         ctx.moveTo(cx, hy);
-        ctx.lineTo(cx + wPx, hy);
+        ctx.lineTo(cx + sg * wPx, hy);
         ctx.stroke();
         ctx.save();
         ctx.setLineDash([3, 3]);
         ctx.beginPath();
-        ctx.arc(cx, hy, wPx, 0, Math.PI * 0.5);
+        if (sg > 0) ctx.arc(cx, hy, wPx, 0, Math.PI * 0.5);
+        else ctx.arc(cx, hy, wPx, Math.PI, Math.PI * 1.5);
         ctx.stroke();
         ctx.restore();
     }
@@ -338,12 +341,24 @@ export function drawBuildingBlueprint(ctx, slice, { scale, ox, oy }, options) {
         ctx.beginPath();
         if (st.axis === 'z') {
             const mx = sx + sw * 0.5;
-            ctx.moveTo(mx, ty(st.fromY));
-            ctx.lineTo(mx, ty(st.toY));
+            const ay0 = ty(st.fromY);
+            const ay1 = ty(st.toY);
+            const dir = ay1 >= ay0 ? 1 : -1;
+            ctx.moveTo(mx, ay0);
+            ctx.lineTo(mx, ay1);
+            ctx.moveTo(mx - 4, ay1 - dir * 5);
+            ctx.lineTo(mx, ay1);
+            ctx.lineTo(mx + 4, ay1 - dir * 5);
         } else {
             const my = sy + sh * 0.5;
-            ctx.moveTo(tx(st.fromX), my);
-            ctx.lineTo(tx(st.toX), my);
+            const ax0 = tx(st.fromX);
+            const ax1 = tx(st.toX);
+            const dir = ax1 >= ax0 ? 1 : -1;
+            ctx.moveTo(ax0, my);
+            ctx.lineTo(ax1, my);
+            ctx.moveTo(ax1 - dir * 5, my - 4);
+            ctx.lineTo(ax1, my);
+            ctx.lineTo(ax1 - dir * 5, my + 4);
         }
         ctx.stroke();
 

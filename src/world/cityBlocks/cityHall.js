@@ -10,6 +10,8 @@
  *  - Formal lower Civic Forecourt with twin symmetrical sky-blue reflecting pools & medallion
  */
 
+import { buildCityHallExterior } from './exteriors/landmarks.js';
+
 /**
  * Emit the 3D exterior shell, raised terrace, portico, skylight drum, colliders, lamps,
  * and walk-in interior registration for City Hall on Civic Lot 01.
@@ -17,7 +19,7 @@
 export function buildCityHallBlock3D(c, blk, ctx) {
     const {
         ca, sa, baseH, terraceR,
-        bld, specials, exitSigns, boxCols, lamps, blockPaintList,
+        bld, specials, exitSigns, boxCols, lamps, blockPaintList, ext,
         pushBoxCol, registerBuilding, rv, nearHw
     } = ctx;
     const { j, bx, by } = blk;
@@ -40,84 +42,17 @@ export function buildCityHallBlock3D(c, blk, ctx) {
     const mSStart = specials.length;
     const mEStart = exitSigns.length;
     const colStart = boxCols.length;
-
-    // 0. Raised +1.20 m Travertine Civic Terrace Plinth (`68 m × 56.5 m`), Monumental Front Stairs,
-    //    Flanking ADA Ramps, Rear Stairs, Corner Planters & Civic Obelisks (mirrors walk-in interior)
     const terraceW = 68.0;
     const terraceD = 56.5;
-    const terraceY = bldgY + hallFacing * 2.75; // canonical uz: -25.5 .. +31.0
-    specials.push([bx, terraceY, terraceW, terraceD, terraceH, 0, '#d8d2c5']);
-    specials.push([bx, terraceY, terraceW + 0.16, terraceD + 0.16, 0.18, 0.50, '#475569']);
-
-    // Monumental 15.6 m Front Staircase (`uz = +31.0 .. +35.8`) + Cheek Walls & Lanterns
-    for (let st = 0; st < 4; st++) {
-        const stepH = terraceH * (1 - st / 4);
-        const stepU = 31.6 + st * 1.2;
-        specials.push([bx, bldgY + hallFacing * stepU, 15.6, 1.25, stepH, 0, '#d6d0c4']);
-    }
-    for (const side of [-1, 1]) {
-        specials.push([bx + side * 8.15, bldgY + hallFacing * 33.4, 0.68, 4.85, 1.50, 0, '#cbd5e1']);
-        specials.push([bx + side * 8.15, bldgY + hallFacing * 35.55, 0.50, 0.50, 0.28, 1.50, '#38bdf8']);
-        // Flanking ADA ramp top landings & sloped limestone ramp wedges
-        specials.push([bx + side * 9.65, bldgY + hallFacing * 32.2, 2.35, 2.40, terraceH, 0, '#cbd5e1']);
-        specials.push([bx + side * 15.6, bldgY + hallFacing * 32.2, 9.6, 2.20, terraceH * 0.55, 0, '#cbd5e1']);
-        // Ceremonial Civic Obelisk Flagpoles (`ux = ±15.2, uz = +28.4`)
-        specials.push([bx + side * 15.2, bldgY + hallFacing * 28.4, 1.35, 1.35, 0.78, terraceH, '#cbd5e1']);
-        specials.push([bx + side * 15.2, bldgY + hallFacing * 28.4, 0.22, 0.22, 6.10, terraceH + 0.78, '#94a3b8']);
-        specials.push([bx + side * 15.2, bldgY + hallFacing * 28.4, 0.42, 0.42, 0.42, terraceH + 6.88, '#38bdf8']);
-        // 4 Corner Raised Stone Planter Beds & Ornamental Shrubs
-        for (const pz of [28.2, -22.8]) {
-            specials.push([bx + side * 31.0, bldgY + hallFacing * pz, 2.8, 2.8, 0.72, terraceH, '#cbd5e1']);
-            specials.push([bx + side * 31.0, bldgY + hallFacing * pz, 2.0, 2.0, 1.65, terraceH + 0.72, '#3d7d47']);
-        }
-    }
-    // Rear service stairs (`uz = -25.5 .. -28.9`)
-    specials.push([bx, bldgY - hallFacing * 27.2, 3.6, 3.4, terraceH * 0.55, 0, '#cbd5e1']);
-
-    // 1. Main 2-Story Warm Limestone Civic Volume seated cleanly atop the +1.20 m terrace
-    bld.push([bx, bldgY, w, d, bodyH, terraceH, '#e6e2d8']);
-
-    // Mid-story slate architectural belt & dark civic roofline cornice on all 4 facades
-    specials.push([bx, bldgY + hallFacing * (d / 2 + 0.18), w + 0.8, 0.45, 0.42, terraceH + 5.15, '#334155']);
-    specials.push([bx, bldgY + hallFacing * (d / 2 + 0.24), w + 1.2, 0.65, 0.92, terraceH + 9.65, '#1e293b']);
-    specials.push([bx, bldgY - hallFacing * (d / 2 + 0.24), w + 1.2, 0.65, 0.92, terraceH + 9.65, '#1e293b']);
-    specials.push([bx - w / 2 - 0.24, bldgY, 0.65, d + 0.8, 0.92, terraceH + 9.65, '#1e293b']);
-    specials.push([bx + w / 2 + 0.24, bldgY, 0.65, d + 0.8, 0.92, terraceH + 9.65, '#1e293b']);
-
-    // Subtle illuminated civic sky-blue frieze & roof signboard ("CITY HALL")
-    specials.push([bx, bldgY + hallFacing * (d / 2 + 0.42), 28.0, 0.80, 1.95, terraceH + 10.45, '#0f172a']);
-    specials.push([bx, bldgY + hallFacing * (d / 2 + 0.84), 24.0, 0.20, 0.36, terraceH + 11.25, '#38bdf8']);
-
-    // Raised Central Skylight Rotunda Drum (`14.4 m × 14.4 m`, synced with interior `rotH = 7.0`)
-    specials.push([bx, bldgY, 14.4, 14.4, 2.20, h, '#334155']);
-    specials.push([bx, bldgY, 12.6, 12.6, 0.28, h + 2.20, '#7dd3fc']);
-    specials.push([bx, bldgY, 14.8, 0.42, 0.36, h + 2.32, '#1e293b']);
-    specials.push([bx, bldgY, 0.42, 14.8, 0.36, h + 2.32, '#1e293b']);
-
-    // 2. Grand Front Ceremonial Portico (6 Limestone Columns + Pediment Canopy + Portico Threshold)
-    const frontY = bldgY + hallFacing * (d / 2);
-    specials.push([bx, frontY + hallFacing * 2.2, 22.0, 4.4, 0.34, terraceH + 4.94, '#1e293b']);
-    specials.push([bx, frontY + hallFacing * 4.3, 21.2, 0.22, 0.24, terraceH + 4.91, '#38bdf8']);
-    specials.push([bx, frontY + hallFacing * 2.2, 22.4, 4.6, 0.22, terraceH, '#cbd5e1']);
-    for (const cxOff of [-9.5, -5.7, -2.4, 2.4, 5.7, 9.5]) {
-        specials.push([bx + cxOff, frontY + hallFacing * 3.8, 0.65, 0.65, 4.74, terraceH + 0.20, '#e6e2d8']);
-    }
-
-    // Front Panoramic Entrance Glass & Upper Council Chamber Windows (strictly clear of ±11.5 interior wing walls)
-    specials.push([bx, frontY + hallFacing * 0.14, 4.8, 0.32, 3.1, terraceH + 0.20, '#1e3a5f']);
-    specials.push([bx - 20.1, frontY + hallFacing * 0.14, 11.6, 0.24, 3.2, terraceH + 5.95, '#1e3a5f']);
-    specials.push([bx + 20.1, frontY + hallFacing * 0.14, 11.6, 0.24, 3.2, terraceH + 5.95, '#1e3a5f']);
-    specials.push([bx, frontY + hallFacing * 0.14, 12.0, 0.24, 3.2, terraceH + 5.95, '#1e3a5f']);
-
-    // Rear Service / Fire Exit door & glowing green EXIT sign
+    const terraceY = bldgY + hallFacing * 2.75;
     const rearY = bldgY - hallFacing * (d / 2);
-    specials.push([bx, rearY - hallFacing * 0.16, 2.2, 0.35, 2.55, terraceH + 0.20, '#b91c1c']);
-    exitSigns.push([bx, rearY - hallFacing * 0.32, 0.9, 0.16, 0.32, terraceH + 3.00]);
 
+    // Keep rear glowing EXIT sign + solid colliders; emit full architectural exterior via `ext`!
+    exitSigns.push([bx, rearY - hallFacing * 0.32, 0.9, 0.16, 0.32, terraceH + 3.00]);
     pushBoxCol(bx, terraceY, terraceW, terraceD, 0, terraceH);
     pushBoxCol(bx, bldgY, w, d, terraceH, h + 2.4);
 
-    registerBuilding({
+    const bMeta = registerBuilding({
         seed: c.seed * 613 + 37,
         type: 'city_hall',
         label: 'City Hall',
@@ -134,12 +69,15 @@ export function buildCityHallBlock3D(c, blk, ctx) {
         col: '#e6e2d8',
         roofCol: '#334155',
         facing: hallFacing,
-        mBIdx: [mBStart],
+        mBIdx: Array.from({ length: bld.length - mBStart }, (_, q) => mBStart + q),
         mSIdx: Array.from({ length: specials.length - mSStart }, (_, q) => mSStart + q),
-        mEIdx: Array.from({ length: exitSigns.length - mEStart }, (_, q) => mEStart + q),
+        mEIdx: [mEStart],
         colStart,
         colEnd: boxCols.length
     });
+    if (ext) {
+        bMeta.extRanges = buildCityHallExterior(ext, bMeta);
+    }
 
     // Ceremonial Civic Plaza perimeter lamps (strictly clear of raised terrace, stairs, ramps & pools)
     const lampSpots = [

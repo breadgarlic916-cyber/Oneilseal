@@ -15,19 +15,21 @@ const TMP_SUN_DIR = new THREE.Vector3(0.5, 0.72, 0.35).normalize();
  *  - Exterior Front Face (`gl_FrontFacing`):
  *      * Daytime: bright upright sky & drifting cloud reflection with subtle per-pane glass bow
  *        and Fresnel opacity (0.76 -> 0.94), making towers look sleek and mirror-reflective outside.
- *      * Nighttime: sky reflection fades away and opacity drops (0.14 -> 0.30) so warmly lit
- *        interior offices shine cleanly through the mullion grid.
+ *      * Nighttime: sky reflection fades away; interior-loaded towers turn transparent so real
+ *        lit offices shine through, while city-wide exterior shells (`enableExtNightGlow = true`)
+ *        bloom with realistic multi-pane illuminated office suites.
  *  - Interior Back Face (`!gl_FrontFacing`):
  *      * Day & Night: crystal-clear low-glare viewing glass (0.08 -> 0.19 opacity) so looking out
  *        at the O'Neill Cylinder valleys from inside offices stays effortless.
  */
-function createCurtainWallMaterial() {
+function createCurtainWallMaterial(enableExtNightGlow = false) {
     return new THREE.ShaderMaterial({
         uniforms: {
             uDay: { value: 1.0 },
             uCloud: { value: 0.0 },
             uTime: { value: 0.0 },
-            uSunDir: { value: TMP_SUN_DIR.clone() }
+            uSunDir: { value: TMP_SUN_DIR.clone() },
+            uExtNightCap: { value: enableExtNightGlow ? 1.0 : 0.0 }
         },
         vertexShader: `
             #include <common>
@@ -60,11 +62,16 @@ function createCurtainWallMaterial() {
                 vWorldPos = worldPosition.xyz;
                 vWorldNormal = normalize(mat3(modelMatrix) * localN);
 
-                // Building upright gravity basis in world space (keeps cylinder sky reflections upright!)
-                mat3 m3 = mat3(modelMatrix);
-                vLocalRight = normalize(m3 * vec3(1.0, 0.0, 0.0));
-                vLocalUp = normalize(m3 * vec3(0.0, 1.0, 0.0));
-                vLocalFwd = normalize(m3 * vec3(0.0, 0.0, 1.0));
+                // Building upright gravity basis in world space (keeps cylinder sky reflections
+                // upright across ALL 3 valleys for both batched city exteriors & walk-in interiors!)
+                #ifdef USE_INSTANCING
+                    mat3 basisM3 = mat3(modelMatrix) * mat3(instanceMatrix);
+                #else
+                    mat3 basisM3 = mat3(modelMatrix);
+                #endif
+                vLocalRight = normalize(basisM3 * vec3(1.0, 0.0, 0.0));
+                vLocalUp = normalize(basisM3 * vec3(0.0, 1.0, 0.0));
+                vLocalFwd = normalize(cross(vLocalRight, vLocalUp));
 
                 vec4 mvPosition = viewMatrix * worldPosition;
                 gl_Position = projectionMatrix * mvPosition;
@@ -78,6 +85,7 @@ function createCurtainWallMaterial() {
             uniform float uCloud;
             uniform float uTime;
             uniform vec3 uSunDir;
+            uniform float uExtNightCap;
 
             varying vec2 vUv;
             varying vec2 vPaneGrid;
@@ -177,6 +185,20 @@ function createCurtainWallMaterial() {
                     float alpha = mix(nightAlpha, dayAlpha, dayVis);
                     alpha = max(alpha, edgeMask * mix(0.32, 0.88, dayVis));
 
+                    // Warm multi-suite illuminated office glow on exterior skyscraper shells at night!
+                    float nightGlow = (1.0 - dayVis) * uExtNightCap;
+                    if (nightGlow > 0.01) {
+                        vec2 suiteId = vec2(floor(paneId.x * 0.5), paneId.y);
+                        float suiteRand = hash21(suiteId + vec2(vInstSeed * 71.0, 17.3));
+                        float isLit = step(0.36, suiteRand);
+                        float warmMix = hash21(suiteId + vec2(3.1, vInstSeed * 53.0));
+                        vec3 officeCol = mix(vec3(1.0, 0.84, 0.55), vec3(0.84, 0.92, 1.0), smoothstep(0.55, 0.95, warmMix));
+                        float vertGrad = mix(0.68, 1.16, smoothstep(0.08, 0.90, paneUv.y));
+                        vec3 litOffice = officeCol * vertGrad * (0.78 + 0.28 * hash21(paneId + 7.1));
+                        glassCol = mix(glassCol, litOffice, nightGlow * isLit * (1.0 - edgeMask * 0.85));
+                        alpha = mix(alpha, max(alpha, 0.88 * isLit), nightGlow);
+                    }
+
                     gl_FragColor = vec4(glassCol, clamp(alpha, 0.08, 0.96));
                 } else {
                     // Interior looking OUT: always crystal clear, crisp, low-glare view of the habitat
@@ -200,14 +222,17 @@ function createCurtainWallMaterial() {
  * Sync shared skyscraper curtain-wall glass reflections & day/night opacity with orbital clock.
  */
 export function updateInteriorGlassUniforms(dayFactor, cloudCover, sunPos, dt = 0) {
-    if (!sharedMats || !sharedMats.curtainGlassMat) return;
-    const u = sharedMats.curtainGlassMat.uniforms;
-    u.uDay.value = dayFactor;
-    u.uCloud.value = cloudCover;
-    u.uTime.value = (u.uTime.value + dt) % 10000;
-    if (sunPos) {
-        TMP_SUN_DIR.copy(sunPos).normalize();
-        u.uSunDir.value.copy(TMP_SUN_DIR);
+    if (!sharedMats) return;
+    if (sunPos) TMP_SUN_DIR.copy(sunPos).normalize();
+    const list = [sharedMats.curtainGlassMat, sharedMats.extCurtainGlassMat];
+    for (let i = 0; i < list.length; i++) {
+        const mat = list[i];
+        if (!mat || !mat.uniforms) continue;
+        const u = mat.uniforms;
+        u.uDay.value = dayFactor;
+        u.uCloud.value = cloudCover;
+        u.uTime.value = (u.uTime.value + dt) % 10000;
+        if (sunPos) u.uSunDir.value.copy(TMP_SUN_DIR);
     }
 }
 
@@ -324,7 +349,8 @@ export function getInteriorMaterials() {
             side: THREE.DoubleSide,
             depthWrite: false
         }),
-        curtainGlassMat: createCurtainWallMaterial(),
+        curtainGlassMat: createCurtainWallMaterial(false),
+        extCurtainGlassMat: createCurtainWallMaterial(true),
         lightMat: new THREE.MeshBasicMaterial({ color: 0xfff8e7 }),
         growLightMat: new THREE.MeshBasicMaterial({ color: 0xe879f9 }),
         exitSignMat: new THREE.MeshBasicMaterial({ map: exitTex }),
@@ -365,8 +391,9 @@ export function disposeInteriorGroup(grp) {
     const M = getInteriorMaterials();
     const sharedSet = new Set([
         M.solidMat, M.woodFloorMat, M.tileFloorMat, M.concreteFloorMat,
-        M.metalMat, M.glassMat, M.curtainGlassMat, M.lightMat, M.growLightMat, M.exitSignMat,
-        M.screenMat, M.shutterMat, M.shutterValanceMat, M.lumastatBezelMat, M.lumastatFaceMat, M.lumastatHitMat,
+        M.metalMat, M.glassMat, M.curtainGlassMat, M.extCurtainGlassMat,
+        M.lightMat, M.growLightMat, M.exitSignMat, M.screenMat,
+        M.shutterMat, M.shutterValanceMat, M.lumastatBezelMat, M.lumastatFaceMat, M.lumastatHitMat,
         M.doorHandleMat, M.doorTrackFrameMat,
         ...M.doorMatCache.values()
     ]);

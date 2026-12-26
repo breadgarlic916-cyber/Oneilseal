@@ -9,6 +9,8 @@
  *  - Spacious 49 m front customer parking & moving-van loading court facing the Main Boulevard
  */
 
+import { buildStorageExterior } from './cityBlocks/exteriors/landmarks.js';
+
 /**
  * Emit the 3-story 3D exterior shell, signage, architectural floor bands, colliders, lamps
  * & interior registration for Orbital Vault Moving & Storage on a city block.
@@ -16,7 +18,7 @@
 export function buildStorageBlock3D(c, blk, ctx) {
     const {
         ca, sa, baseH, terraceR,
-        bld, specials, exitSigns, boxCols, lamps, blockPaintList,
+        bld, specials, exitSigns, boxCols, lamps, blockPaintList, ext,
         pushBoxCol, registerBuilding, rv, nearHw
     } = ctx;
     const { j, bx, by } = blk;
@@ -37,35 +39,11 @@ export function buildStorageBlock3D(c, blk, ctx) {
     const mEStart = exitSigns.length;
     const colStart = boxCols.length;
 
-    // 1. Main 3-Story Commercial Moving & Storage Hull
-    bld.push([bx, bldgY, w, d, h, 0, '#e2e8f0']);
-
-    // Floor 1 -> Floor 2 crisp slate architectural divider band + signature orange accent stripe
-    specials.push([bx, bldgY + stFacing * (d / 2 + 0.20), w + 0.8, 0.5, 0.55, 4.65, '#334155']);
-    specials.push([bx, bldgY + stFacing * (d / 2 + 0.28), w + 1.0, 0.4, 0.35, 9.25, '#f97316']);
-
-    // Floor 3 Panoramic Executive Penthouse dark-glass crown band around the top floor
-    specials.push([bx, bldgY + stFacing * (d / 2 + 0.14), w - 6.0, 0.25, 2.75, 10.15, '#1e3a5f']);
-    specials.push([bx, bldgY - stFacing * (d / 2 + 0.14), w - 8.0, 0.25, 2.75, 10.15, '#1e3a5f']);
-    specials.push([bx - w / 2 - 0.14, bldgY, 0.25, d - 10.0, 2.75, 10.15, '#1e3a5f']);
-    specials.push([bx + w / 2 + 0.14, bldgY, 0.25, d - 10.0, 2.75, 10.15, '#1e3a5f']);
-
-    // Deep Navy Roof Parapet Fascia + Illuminated Roof Sign Board ("ORBITAL VAULT • MOVING & STORAGE")
-    specials.push([bx, bldgY + stFacing * (d / 2 + 0.32), w + 1.2, 0.85, 1.35, 12.95, '#0f172a']);
-    specials.push([bx, bldgY + stFacing * (d / 2 + 0.42), 38, 0.95, 2.5, 14.2, '#0f172a']);
-    specials.push([bx, bldgY + stFacing * (d / 2 + 0.92), 34, 0.24, 0.55, 15.1, '#38bdf8']);
-
-    // Front Glass Lobby Canopy & Automatic Sliding Entrance Frame
-    specials.push([bx, bldgY + stFacing * (d / 2 + 1.65), 11.0, 3.3, 0.28, 3.65, '#334155']);
-    specials.push([bx, bldgY + stFacing * (d / 2 + 0.14), 4.4, 0.32, 3.0, 0, '#1e3a5f']);
-
-    // Rear Fire Exit door & green EXIT sign
-    specials.push([bx, bldgY - stFacing * (d / 2 + 0.16), 2.2, 0.35, 2.55, 0, '#b91c1c']);
+    // Rear glowing EXIT sign + solid exterior collider; true 3-story architectural shell builds via `ext`
     exitSigns.push([bx, bldgY - stFacing * (d / 2 + 0.32), 0.9, 0.16, 0.32, 2.8]);
-
     pushBoxCol(bx, bldgY, w, d, 0, h);
 
-    registerBuilding({
+    const bMeta = registerBuilding({
         seed: c.seed * 733 + 51,
         type: 'moving_storage',
         label: 'Orbital Vault Moving & Storage',
@@ -81,12 +59,15 @@ export function buildStorageBlock3D(c, blk, ctx) {
         col: '#e2e8f0',
         roofCol: '#475569',
         facing: stFacing,
-        mBIdx: [mBStart],
+        mBIdx: Array.from({ length: bld.length - mBStart }, (_, q) => mBStart + q),
         mSIdx: Array.from({ length: specials.length - mSStart }, (_, q) => mSStart + q),
         mEIdx: [mEStart],
         colStart,
         colEnd: boxCols.length
     });
+    if (ext) {
+        bMeta.extRanges = buildStorageExterior(ext, bMeta);
+    }
 
     // Lot perimeter lamps clear of the front driveway and moving-van loading zone
     const lampSpots = [
