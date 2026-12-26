@@ -32,6 +32,16 @@ export function buildSeg(sg, parent) {
     const inBridgeSpan = (t) =>
         Boolean(sg.bridges && sg.bridges.some(br => Math.abs(t - br.t) <= br.spanLen * 0.5 + 4));
 
+    // On Shuttle Access Highway Spurs (`sg.isShuttleSpur`), `sg.B` is the ground-level Shuttle
+    // Terminal Parking Lot — NEVER apply the +8.0 m City-B ramp on the second half of the spur!
+    const getRoadElev = (t) => {
+        if (!sg.isShuttleSpur || t <= L * 0.5) return getHighwayElevation(sg, t);
+        const stBaseH = sg.B && sg.B.baseH != null ? sg.B.baseH : DATUM.VALLEY_H;
+        const u = Math.max(0, Math.min(1, (t - (L - 75)) / 75));
+        const sm = u * u * (3 - 2 * u);
+        return DATUM.VALLEY_H + (stBaseH - DATUM.VALLEY_H) * sm;
+    };
+
     // Elevation-following highway & sidewalk ribbon over +8.0 m city ramps & 3D river bridges
     const ribbon = (ta, tb, l0, l1, mat, vl, yOff = 0.14) => {
         const t0 = Math.max(0, Math.min(L, ta));
@@ -48,7 +58,7 @@ export function buildSeg(sg, parent) {
             const q0 = segAt(sg, t, l0);
             const q1 = segAt(sg, t, l1);
             const qM = segAt(sg, t, (l0 + l1) * 0.5);
-            const hRoad = getHighwayElevation(sg, t);
+            const hRoad = getRoadElev(t);
             const hSec = inBridgeSpan(t)
                 ? hRoad
                 : Math.max(hRoad, hAt(q0[0], q0[1]), hAt(qM[0], qM[1]), hAt(q1[0], q1[1]));
@@ -80,7 +90,9 @@ export function buildSeg(sg, parent) {
 
     ribbon(tRoadStart, tRoadEnd, -12, 12, A.roadMat, 16, 0.14);
     ribbon(tRoadStart, tRoadEnd, 12, 16, A.padMat, 4, 0.15);
-    [tA, tB].forEach(t => ribbon(t - 50, t + 50, 16, 38, A.padMat, 4, 0.15));
+    if (!sg.noMaglev) {
+        [tA, tB].forEach(t => ribbon(t - 50, t + 50, 16, 38, A.padMat, 4, 0.15));
+    }
 
     // Highway street lamps (skip EV Rest Area ramps, DC/Farm driveway mouths & 3D River Bridges)
     for (let t = tRoadStart + 20; t < tRoadEnd - 10; t += 48) {
@@ -89,29 +101,31 @@ export function buildSeg(sg, parent) {
             if (sd === -1 && sg.stops && sg.stops.some(ev => Math.abs(t - ev.t) < 182)) continue;
             if (sg.driveways && sg.driveways.some(dw => dw.sideSign === sd && Math.abs(t - dw.t) < dw.halfW)) continue;
             const q = segAt(sg, t, 10 * sd);
-            const hLamp = Math.max(getHighwayElevation(sg, t), hAt(q[0], q[1]));
+            const hLamp = Math.max(getRoadElev(t), hAt(q[0], q[1]));
             lamps.push([q[0], q[1], hLamp]);
         }
     }
 
-    // Elevated Maglev Guideway (pylons over carved river canyons anchor down to -7.5 m)
-    const gStart = Math.max(18, tA - 36);
-    const gEnd = Math.min(L - 18, tB + 36);
-    const cnt = Math.max(0, Math.floor((gEnd - gStart) / 36));
-    const mD = mkInst(grp, A.box, A.rMat, cnt);
-    const mP = mkInst(grp, A.box, A.rMat, cnt + 1);
+    // Elevated Maglev Guideway (skipped on Shuttle Access Highway Spurs where `sg.noMaglev === true`)
     const deckBase = sg.baseH || DATUM.VALLEY_H;
-    for (let i = 0; i <= cnt; i++) {
-        const q = segAt(sg, gStart + i * 36, 24);
-        const nearRiv = V && Math.abs(q[0] - riverS(q[1], V.rs)) < 38;
-        const pyGround = nearRiv ? -7.5 : Math.min(deckBase, hAt(q[0], q[1]) - 0.5);
-        const pyH = (deckBase + 6.0) - pyGround;
-        placeAt(mP, i, sg.thv, q[0], q[1], pyGround, 2.2, pyH, 3.2, q[2], '#8f96a1');
-        boxCols.push(q[0], q[1], 1.15, 1.65, pyGround, deckBase + 6.0, Math.cos(q[2]), Math.sin(q[2]));
-        if (i < cnt) {
-            const m = segAt(sg, gStart + i * 36 + 18, 24);
-            placeAt(mD, i, sg.thv, m[0], m[1], deckBase + 6.0, 36.5, 1.2, 6.5, m[2], '#c6cbd3');
-            boxCols.push(m[0], m[1], 18.25, 3.25, deckBase + 6.0, deckBase + 7.2, Math.cos(m[2]), Math.sin(m[2]));
+    if (!sg.noMaglev) {
+        const gStart = Math.max(18, tA - 36);
+        const gEnd = Math.min(L - 18, tB + 36);
+        const cnt = Math.max(0, Math.floor((gEnd - gStart) / 36));
+        const mD = mkInst(grp, A.box, A.rMat, cnt);
+        const mP = mkInst(grp, A.box, A.rMat, cnt + 1);
+        for (let i = 0; i <= cnt; i++) {
+            const q = segAt(sg, gStart + i * 36, 24);
+            const nearRiv = V && Math.abs(q[0] - riverS(q[1], V.rs)) < 38;
+            const pyGround = nearRiv ? -7.5 : Math.min(deckBase, hAt(q[0], q[1]) - 0.5);
+            const pyH = (deckBase + 6.0) - pyGround;
+            placeAt(mP, i, sg.thv, q[0], q[1], pyGround, 2.2, pyH, 3.2, q[2], '#8f96a1');
+            boxCols.push(q[0], q[1], 1.15, 1.65, pyGround, deckBase + 6.0, Math.cos(q[2]), Math.sin(q[2]));
+            if (i < cnt) {
+                const m = segAt(sg, gStart + i * 36 + 18, 24);
+                placeAt(mD, i, sg.thv, m[0], m[1], deckBase + 6.0, 36.5, 1.2, 6.5, m[2], '#c6cbd3');
+                boxCols.push(m[0], m[1], 18.25, 3.25, deckBase + 6.0, deckBase + 7.2, Math.cos(m[2]), Math.sin(m[2]));
+            }
         }
     }
 

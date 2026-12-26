@@ -2,6 +2,8 @@
  * Shared mutable runtime state across rendering, physics, weather, vehicles, equipment, and UI
  */
 
+import { DEV_CONFIG } from './devMode.js';
+
 export const world = {
     scene: null,
     camera: null,
@@ -28,7 +30,7 @@ export const player = {
 };
 
 export const economy = {
-    aero: 1000000,
+    aero: DEV_CONFIG.startingAero,
     loadsCompleted: 0
 };
 
@@ -190,6 +192,16 @@ export const yardDog = {
     cabPitch: 0.0,
     trailer: null,
     order: null
+};
+
+export const shuttleRide = {
+    active: false,
+    shuttleId: null,
+    inVacuum: false,
+    chase: false,
+    camYaw: 0,
+    cabPitch: 0.02,
+    chasePitch: 0.22
 };
 
 export const built = {

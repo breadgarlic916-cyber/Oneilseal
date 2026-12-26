@@ -14,6 +14,7 @@ import {
     truck,
     forklift,
     yardDog,
+    shuttleRide,
     uiState,
     built
 } from '../../../state.js';
@@ -126,7 +127,7 @@ function findNearestYardSign(maxDist = 3.2) {
  * right beside a doorway NEVER hijacks or blocks opening the door!
  */
 function findNearestEInteraction() {
-    if (uiState.isExteriorView || truck.active || forklift.active || yardDog.active || uiState.ride || bike.on) {
+    if (uiState.isExteriorView || truck.active || forklift.active || yardDog.active || uiState.ride || shuttleRide.active || bike.on) {
         return null;
     }
 
@@ -264,7 +265,7 @@ function findNearestEInteraction() {
  * Find the nearest mountable `[F]` vehicle (deployed hoverbike, forklift, or Yard Dog).
  */
 function findNearestVehicleInteraction() {
-    if (uiState.isExteriorView || truck.active || forklift.active || yardDog.active || uiState.ride || bike.on) {
+    if (uiState.isExteriorView || truck.active || forklift.active || yardDog.active || uiState.ride || shuttleRide.active || bike.on) {
         return null;
     }
 

@@ -18,6 +18,7 @@ import {
     truck,
     forklift,
     yardDog,
+    shuttleRide,
     built,
     activeCylGroup
 } from './state.js';
@@ -50,6 +51,11 @@ import { updateParkChargers } from './world/cityBlocks/parkChargers.js';
 import { updateTruck } from './vehicles/semi.js';
 import { updateForklift, updateForkliftCamera } from './vehicles/forklift.js';
 import { updateYardDogs, updateYardDogCamera } from './vehicles/yardDog.js';
+import {
+    initInterCylinderShuttles,
+    updateInterCylinderShuttles,
+    updateShuttleCamera
+} from './world/shuttle/shuttleSystem.js';
 import { updateBeaconVisual } from './logistics/dispatch.js';
 import { positionOnCylinder } from './world/assets.js';
 import { updateInteriors, preloadBuildingInterior } from './world/interiors.js';
@@ -161,6 +167,8 @@ function init() {
         world.bridgeGroup = buildConnectingBridges();
         world.scene.add(world.bridgeGroup);
 
+        initInterCylinderShuttles();
+
         world.starfield = buildStarfield();
         world.scene.add(world.starfield);
 
@@ -251,6 +259,7 @@ function animate() {
     updateBeaconVisual(now * 0.001);
     updateHomeBeacon(now * 0.001);
     updateHydrology(dt);
+    updateInterCylinderShuttles(dt);
 
     let moveSpeed = SPEED_MODES[uiState.speedModeIndex].speed;
     if (keys['ShiftLeft'] || keys['ShiftRight']) moveSpeed *= 4.0;
@@ -264,7 +273,12 @@ function animate() {
         updateParkChargers(dt);
         const activeGroup = activeCylGroup();
 
-        if (truck.active) {
+        if (shuttleRide.active) {
+            updateForklift(dt);
+            updateYardDogs(dt);
+            updateRide(dt);
+            updateShuttleCamera(world.camera);
+        } else if (truck.active) {
             updateYardDogs(dt);
             updateTruck(dt);
             updateRide(dt);
@@ -324,7 +338,7 @@ function animate() {
                         const sinY = Math.sin(player.yaw);
                         const dz = (forward * cosY + right * sinY) * moveSpeed * dt;
                         const ds = (-forward * sinY + right * cosY) * moveSpeed * dt;
-                        const nz = Math.max(-CONFIG.LENGTH / 2 + 120, Math.min(CONFIG.LENGTH / 2 - 120, player.z + dz));
+                        const nz = Math.max(-CONFIG.LENGTH / 2 + 40, Math.min(CONFIG.LENGTH / 2 - 40, player.z + dz));
                         const nt = player.theta - ds / CONFIG.RADIUS;
 
                         if (moveSpeed > 40 || !isBlocked3D(nt, nz, prevAbsElev, 0.45, 1.75)) {

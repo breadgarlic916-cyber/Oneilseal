@@ -23,8 +23,10 @@ import {
     truck,
     forklift,
     yardDog,
+    shuttleRide,
     uiState
 } from '../../state.js';
+import { DEV_CONFIG } from '../../devMode.js';
 import { wrapAngle, groundAt } from '../../math.js';
 import { positionOnCylinder } from '../../world/assets.js';
 import { isBlocked3D, getSupportHeight, getCeilingHeight } from '../../world/collision.js';
@@ -44,7 +46,7 @@ function hasLoadedCargo(bikeItem) {
 
 export function getEquippedHoverbike() {
     if (!equipment.initialized && !equipment.back) {
-        equipment.back = createHoverbikeItem('viceroy_hobbyist');
+        equipment.back = createHoverbikeItem(DEV_CONFIG.startingHoverbike);
     }
     return equipment.back && equipment.back.itemType === 'hoverbike'
         ? equipment.back
@@ -123,6 +125,7 @@ export function findNearbyDeployedBike(maxDist = 4.2) {
         bike.on ||
         uiState.isExteriorView ||
         uiState.ride ||
+        shuttleRide.active ||
         truck.active ||
         forklift.active ||
         yardDog.active
@@ -169,7 +172,7 @@ function findPlacementSpot() {
         const ds = fwdS * fOff + rightS * rOff;
         const dz = fwdZ * fOff + rightZ * rOff;
         const th = player.theta + ds / CONFIG.RADIUS;
-        const z = Math.max(-CONFIG.LENGTH / 2 + 120, Math.min(CONFIG.LENGTH / 2 - 120, player.z + dz));
+        const z = Math.max(-CONFIG.LENGTH / 2 + 40, Math.min(CONFIG.LENGTH / 2 - 40, player.z + dz));
         const supH = getSupportHeight(th, z, curElev + 0.55, 0.55);
 
         if (Math.abs(supH - curElev) > 1.35) continue;
@@ -256,7 +259,7 @@ function completeRideDismount(supH, { stowIfEmpty = false, forceFreeFall = false
  * recall a distant hoverbike, OR double-tap [B] while riding to emergency-stow & unstick!
  */
 export function toggleBike() {
-    if (uiState.ride || uiState.isExteriorView || truck.active || forklift.active || yardDog.active) return;
+    if (uiState.ride || shuttleRide.active || uiState.isExteriorView || truck.active || forklift.active || yardDog.active) return;
 
     const bikeItem = getEquippedHoverbike();
     if (!bikeItem) {
@@ -384,7 +387,7 @@ export function toggleBike() {
  * Dock the equipped Back-slot hoverbike cleanly onto a specific Park / EV Recharge Pad spot.
  */
 export function dockBikeAtSpot(cylLetter, thv, s, z, padTopElev, head) {
-    if (uiState.ride || uiState.isExteriorView || truck.active || forklift.active || yardDog.active) {
+    if (uiState.ride || shuttleRide.active || uiState.isExteriorView || truck.active || forklift.active || yardDog.active) {
         return { ok: false };
     }
     if (bike.on) {
@@ -430,7 +433,7 @@ export function dockBikeAtSpot(cylLetter, thv, s, z, padTopElev, head) {
  * Includes a double-tap [F] force-dismount safeguard so you can NEVER get stuck off-ground!
  */
 export function handleBikeMountKey() {
-    if (uiState.isExteriorView || uiState.ride || truck.active || forklift.active || yardDog.active) {
+    if (uiState.isExteriorView || uiState.ride || shuttleRide.active || truck.active || forklift.active || yardDog.active) {
         return false;
     }
 
@@ -658,13 +661,13 @@ export function updateBike(dt, fw, rt) {
 
     const ds = bike.vs * dt;
     const dz = bike.vz * dt;
-    const nz = Math.max(-CONFIG.LENGTH / 2 + 120, Math.min(CONFIG.LENGTH / 2 - 120, player.z + dz));
+    const nz = Math.max(-CONFIG.LENGTH / 2 + 40, Math.min(CONFIG.LENGTH / 2 - 40, player.z + dz));
     const nt = player.theta + ds / CONFIG.RADIUS;
 
     // Anti-wedge safeguard: if already overlapping a collider, allow smooth slow escape instead of freezing!
     const wedgedNow = isBlocked3D(player.theta, player.z, absElev, 0.95, 1.65);
     if (wedgedNow) {
-        player.z = Math.max(-CONFIG.LENGTH / 2 + 120, Math.min(CONFIG.LENGTH / 2 - 120, player.z + dz * 0.55));
+        player.z = Math.max(-CONFIG.LENGTH / 2 + 40, Math.min(CONFIG.LENGTH / 2 - 40, player.z + dz * 0.55));
         player.theta = player.theta + (ds * 0.55) / CONFIG.RADIUS;
     } else if (!isBlocked3D(nt, nz, absElev, 1.0, 1.65)) {
         player.z = nz;

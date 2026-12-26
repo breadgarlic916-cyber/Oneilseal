@@ -23,6 +23,7 @@ import {
     uiState,
     timeState,
     weatherState,
+    shuttleRide,
     built,
     activeCylGroup
 } from '../state.js';
@@ -565,7 +566,12 @@ function updateRainSplashes(dt, rain) {
         ? grp.userData.valleys[((Math.round(player.theta / (2 * Math.PI / 3)) % 3) + 3) % 3]
         : null;
 
-    if (uiState.isExteriorView || (rain < 0.03 && weatherState.groundWetness < 0.01) || playerElev > 240) {
+    if (
+        uiState.isExteriorView ||
+        (shuttleRide.active && shuttleRide.inVacuum) ||
+        (rain < 0.03 && weatherState.groundWetness < 0.01) ||
+        playerElev > 240
+    ) {
         splashGroup.visible = false;
         return;
     }

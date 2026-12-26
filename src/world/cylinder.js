@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import { CONFIG, VALLEY_W, TIME_SPEEDS } from '../config.js';
-import { world, player, timeState, weatherState, lightingState, activeCylGroup } from '../state.js';
+import { world, player, uiState, timeState, weatherState, lightingState, shuttleRide, activeCylGroup } from '../state.js';
 import { wrapAngle, mulberry, riverS, forestD, terrainH, sstep } from '../math.js';
 import { DATUM } from './terrain.js';
 import { createWindowTexture, getWaterMat, getCachedCityAssets } from './assets.js';
@@ -35,11 +35,16 @@ const LC = {
     skyR: new THREE.Color(0x475e78),
     sunD: new THREE.Color(0xfffbeb),
     sunW: new THREE.Color(0xff9a55),
+    sunSpace: new THREE.Color(0xfffdf5),
+    ambSpace: new THREE.Color(0xb8cbe0),
+    skySpace: new THREE.Color(0xc8dcf2),
     cloudD: new THREE.Color(0xffffff),
     cloudR: new THREE.Color(0x6c7c92),
     cloudEmD: new THREE.Color(0x9db4cf),
     cloudEmR: new THREE.Color(0x3a4a60)
 };
+
+let spaceLightBlend = 0;
 
 export const MIRROR_PHASES = [
     {
@@ -595,19 +600,60 @@ export function buildONeillCylinder(name, valleySeed) {
 export function buildConnectingBridges() {
     const bridge = new THREE.Group();
     const trussMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.7, roughness: 0.35 });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65, roughness: 0.35 });
+    const cyanRailMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const amberRailMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
     const span = ISLAND_THREE_CENTER_DIST;
     const bridgeGeo = new THREE.BoxGeometry(span, 240, 240);
 
-    const frontTruss = new THREE.Mesh(bridgeGeo, trussMat);
-    frontTruss.position.set(span / 2, 0, CONFIG.LENGTH / 2 + 650);
-    bridge.add(frontTruss);
+    // Dual Shuttle Guideways mounted on the LITERAL SIDES (+Y and -Y flanks in the rotation plane!)
+    // of the Connecting Arm — spanning outer-rim to outer-rim (`x = 4,060 m .. 55,940 m`):
+    //  +Y Side = Outbound Cyl A -> Cyl B (Cyan)  |  -Y Side = Inbound Cyl B -> Cyl A (Amber)
+    const rimStartX = CONFIG.RADIUS + 60; // 4,060 m
+    const rimSpan = span - rimStartX * 2;
+    const guideRailGeo = new THREE.BoxGeometry(rimSpan, 28, 34);
+    const guideGlowGeo = new THREE.BoxGeometry(rimSpan, 2.2, 4.4);
+    const bracketGeo = new THREE.BoxGeometry(28, 316, 38);
+    const captureClampGeo = new THREE.BoxGeometry(72, 28, 48);
 
-    const rearTruss = new THREE.Mesh(bridgeGeo, trussMat);
-    rearTruss.position.set(span / 2, 0, -CONFIG.LENGTH / 2 - 650);
-    bridge.add(rearTruss);
+    for (const endSign of [1, -1]) {
+        const zArm = endSign * (CONFIG.LENGTH / 2 + 650);
+        const truss = new THREE.Mesh(bridgeGeo, trussMat);
+        truss.position.set(span / 2, 0, zArm);
+        bridge.add(truss);
+
+        // +Y Literal Side of Arm (Cyan: Cyl A -> Cyl B, outer riding surface flush at y = +161.3)
+        const outRail = new THREE.Mesh(guideRailGeo, railMat);
+        outRail.position.set(span / 2, 146, zArm);
+        const outGlow = new THREE.Mesh(guideGlowGeo, cyanRailMat);
+        outGlow.position.set(span / 2, 160.2, zArm);
+
+        // -Y Literal Side of Arm (Amber: Cyl B -> Cyl A, outer riding surface flush at y = -161.3)
+        const inRail = new THREE.Mesh(guideRailGeo, railMat);
+        inRail.position.set(span / 2, -146, zArm);
+        const inGlow = new THREE.Mesh(guideGlowGeo, amberRailMat);
+        inGlow.position.set(span / 2, -160.2, zArm);
+        bridge.add(outRail, outGlow, inRail, inGlow);
+
+        // Structural cross-brackets tying both side guideways rigidly onto the main truss
+        for (let x = 5000; x < span - 4500; x += 4000) {
+            const br = new THREE.Mesh(bracketGeo, railMat);
+            br.position.set(x, 0, zArm);
+            bridge.add(br);
+        }
+
+        // Outer-Rim Side Capture Sockets at Cylinder A (`x = 4,060`) & Cylinder B (`x = 55,940`)
+        for (const rx of [rimStartX, span - rimStartX]) {
+            const cPos = new THREE.Mesh(captureClampGeo, railMat);
+            cPos.position.set(rx, 146, zArm);
+            const cNeg = new THREE.Mesh(captureClampGeo, railMat);
+            cNeg.position.set(rx, -146, zArm);
+            bridge.add(cPos, cNeg);
+        }
+    }
 
     const beaconMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-    for (let x = 3000; x < span; x += 3000) {
+    for (let x = 6000; x < span - 5000; x += 3000) {
         const b1 = new THREE.Mesh(new THREE.SphereGeometry(80, 8, 8), beaconMat);
         b1.position.set(x, 0, CONFIG.LENGTH / 2 + 650);
         const b2 = b1.clone();
@@ -635,6 +681,13 @@ export function buildStarfield() {
 }
 
 export function updateLightFrame() {
+    const inSpace = uiState.isExteriorView || Boolean(shuttleRide.active && shuttleRide.inVacuum);
+    if (inSpace) {
+        // In open orbital space, the Sun shines continuously from a steady inertial direction
+        world.hemiLight.position.set(0.35, 0.85, 0.40);
+        world.sunLight.position.set(24000, 34000, 42000);
+        return;
+    }
     const g = activeCylGroup();
     const wt = player.theta + g.rotation.z;
     const ux = -Math.sin(wt);
@@ -700,14 +753,25 @@ export function updateDayNight(dt) {
     const ambDim = (1 - 0.18 * cover) * (1 - 0.80 * shade);
     const hemiDim = (1 - 0.15 * cover) * (1 - 0.82 * shade);
 
-    world.sunLight.intensity = 0.72 * D * sunDim;
-    world.sunLight.color.copy(LC.sunD).lerp(LC.sunW, W * (1 - 0.45 * cover));
+    // Outside the cylinders in open space (Exterior Orbit or Inter-Cylinder Shuttle in vacuum),
+    // the Sun NEVER turns off when the colonies close their mirrors for interior night!
+    const inSpace = uiState.isExteriorView || Boolean(shuttleRide.active && shuttleRide.inVacuum);
+    const targetSpace = inSpace ? 1 : 0;
+    spaceLightBlend += (targetSpace - spaceLightBlend) * Math.min(1, (dt || 0.016) * 3.5);
+    const sp = spaceLightBlend;
 
-    world.ambientLight.intensity = (0.06 + 0.28 * D) * ambDim;
-    world.ambientLight.color.copy(LC.ambN).lerp(LC.ambD, D).lerp(LC.ambR, cover * 0.55);
+    const intSunI = 0.72 * D * sunDim;
+    const intAmbI = (0.06 + 0.28 * D) * ambDim;
+    const intHemiI = (0.05 + 0.22 * D) * hemiDim;
 
-    world.hemiLight.intensity = (0.05 + 0.22 * D) * hemiDim;
-    world.hemiLight.color.copy(LC.skyN).lerp(LC.skyD, D).lerp(LC.skyR, cover * 0.6);
+    world.sunLight.intensity = intSunI + (1.55 - intSunI) * sp;
+    world.sunLight.color.copy(LC.sunD).lerp(LC.sunW, W * (1 - 0.45 * cover)).lerp(LC.sunSpace, sp);
+
+    world.ambientLight.intensity = intAmbI + (0.34 - intAmbI) * sp;
+    world.ambientLight.color.copy(LC.ambN).lerp(LC.ambD, D).lerp(LC.ambR, cover * 0.55).lerp(LC.ambSpace, sp);
+
+    world.hemiLight.intensity = intHemiI + (0.28 - intHemiI) * sp;
+    world.hemiLight.color.copy(LC.skyN).lerp(LC.skyD, D).lerp(LC.skyR, cover * 0.6).lerp(LC.skySpace, sp);
 
     for (const g of [world.cylAGroup, world.cylBGroup]) {
         g.userData.mirrors.forEach(m => { m.rotation.x = -ISLAND_THREE_MIRROR_ANGLE * D; });

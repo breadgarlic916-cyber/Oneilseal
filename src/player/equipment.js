@@ -12,6 +12,7 @@
  */
 
 import { equipment, bike, player } from '../state.js';
+import { DEV_CONFIG } from '../devMode.js';
 import { showToast } from '../ui/hud.js';
 import {
     createHoverbikeItem,
@@ -37,12 +38,12 @@ export function notifyEquipmentChanged(eventInfo = {}) {
 
 /**
  * Provision the default starting equipment on game boot (idempotent).
- * Places the starter Viceroy — The Hobbyist hoverbike into the Back slot.
+ * Uses `DEV_CONFIG.startingHoverbike` (Monarch in DEV_MODE, Hobbyist otherwise).
  */
 export function initPlayerEquipment() {
     if (equipment.initialized) return equipment;
     if (!equipment.back) {
-        equipment.back = createHoverbikeItem('viceroy_hobbyist');
+        equipment.back = createHoverbikeItem(DEV_CONFIG.startingHoverbike);
     }
     if (!Array.isArray(equipment.carriedItems)) {
         equipment.carriedItems = [];

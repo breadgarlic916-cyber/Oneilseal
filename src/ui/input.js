@@ -5,7 +5,8 @@
  */
 
 import { CONFIG, SPEED_MODES } from '../config.js';
-import { world, player, extCam, keys, uiState, bike, truck, maglev, forklift, yardDog } from '../state.js';
+import { DEV_CONFIG, applyDevModeUI } from '../devMode.js';
+import { world, player, extCam, keys, uiState, bike, truck, maglev, forklift, yardDog, shuttleRide } from '../state.js';
 import { dom, showToast } from './hud.js';
 import { advanceMirrorPhase, cycleTimeSpeed } from '../world/cylinder.js';
 import { initWeatherAudio, toggleWeatherMute } from '../world/weather.js';
@@ -24,6 +25,10 @@ import {
     handleYardDogHitch,
     cycleYardDogOrder
 } from '../vehicles/yardDog.js';
+import {
+    handleShuttleRideKey,
+    toggleShuttleCam
+} from '../world/shuttle/shuttleSystem.js';
 import { toggleBeaconMode } from '../logistics/dispatch.js';
 import { initHomeBeaconUI, toggleHomeBeacon } from '../world/homeBeacon.js';
 import { initEquipmentUI, toggleEquipmentUI } from '../player/equipmentUI.js';
@@ -35,18 +40,25 @@ function shouldShowReticle() {
     if (truck.active) return truck.cabView;
     if (forklift.active) return forklift.cabView;
     if (yardDog.active) return yardDog.cabView;
+    if (shuttleRide.active) return !shuttleRide.chase;
     if (uiState.ride) return !maglev.chase;
     return true;
 }
 
 export function swapCylinder() {
-    if (truck.active || forklift.active || yardDog.active) {
+    if (!DEV_CONFIG.allowInstantCylSwap) {
+        showToast('Travel to the North or South End-Cap Shuttle Terminal to cross between cylinders');
+        return;
+    }
+    if (truck.active || forklift.active || yardDog.active || shuttleRide.active) {
         showToast(
             forklift.active
                 ? 'Exit the forklift (F) before switching cylinders'
                 : yardDog.active
                     ? 'Exit the Yard Dog (F) before switching cylinders'
-                    : 'Park the semi in the Home Lot (F) before switching cylinders'
+                    : shuttleRide.active
+                        ? 'Already riding an Inter-Cylinder Shuttle!'
+                        : 'Park the semi in the Home Lot (F) before switching cylinders'
         );
         return;
     }
@@ -65,6 +77,7 @@ export function swapCylinder() {
 }
 
 export function toggleViewMode() {
+    if (!DEV_CONFIG.allowExteriorOrbit) return;
     uiState.isExteriorView = !uiState.isExteriorView;
     dom.btnViewMode.textContent = uiState.isExteriorView ? 'View: Exterior Orbit' : 'View: Inside (1.7m)';
     dom.reticle.style.display = shouldShowReticle() ? 'block' : 'none';
@@ -75,6 +88,7 @@ export function setupEvents() {
     initCursorMode();
     initHomeBeaconUI();
     initEquipmentUI();
+    applyDevModeUI(dom);
 
     window.addEventListener('resize', () => {
         world.camera.aspect = window.innerWidth / window.innerHeight;
@@ -118,14 +132,16 @@ export function setupEvents() {
         }
 
         keys[e.code] = true;
-        if (e.code === 'KeyV') toggleViewMode();
+        if (e.code === 'KeyV' && DEV_CONFIG.allowExteriorOrbit) toggleViewMode();
         if (e.code === 'KeyC') swapCylinder();
-        if (e.code === 'KeyN') advanceMirrorPhase();
+        if (e.code === 'KeyN' && DEV_CONFIG.allowTimeSkip) advanceMirrorPhase();
         if (e.code === 'KeyU') toggleWeatherMute();
         if (e.code === 'KeyI') toggleAutoInteriors();
         if (e.code === 'KeyK') toggleHomeBeacon();
         if (e.code === 'KeyE') {
-            if (forklift.active) {
+            if (shuttleRide.active) {
+                handleShuttleRideKey('KeyE');
+            } else if (forklift.active) {
                 handleForkliftAction();
             } else if (yardDog.active) {
                 handleYardDogHitch();
@@ -139,16 +155,17 @@ export function setupEvents() {
             else interactInterior('KeyG');
         }
         if (e.code === 'KeyQ' || e.code === 'KeyX') {
-            if (!forklift.active) interactInterior(e.code);
+            if (!forklift.active && !shuttleRide.active) interactInterior(e.code);
         }
         if (e.code === 'KeyB') toggleBike();
         if (e.code === 'KeyF') {
-            if (!handleBikeMountKey() && !handleForkliftKey() && !handleYardDogKey()) {
+            if (!shuttleRide.active && !handleBikeMountKey() && !handleForkliftKey() && !handleYardDogKey()) {
                 handleTruckKey();
             }
         }
         if (e.code === 'KeyT') {
-            if (forklift.active) toggleForkliftCam();
+            if (shuttleRide.active) toggleShuttleCam();
+            else if (forklift.active) toggleForkliftCam();
             else if (yardDog.active) toggleYardDogCam();
             else if (uiState.ride) toggleMaglevCam();
             else toggleTruckCam();
@@ -178,6 +195,7 @@ export function setupEvents() {
             !truck.active &&
             !forklift.active &&
             !yardDog.active &&
+            !shuttleRide.active &&
             !uiState.ride
         ) {
             player.vh = CONFIG.JUMP_VELOCITY;
@@ -224,6 +242,13 @@ export function setupEvents() {
             } else {
                 yardDog.chasePitch = Math.max(0.06, Math.min(1.12, yardDog.chasePitch + e.movementY * sensitivity));
             }
+        } else if (shuttleRide.active) {
+            shuttleRide.camYaw += e.movementX * sensitivity;
+            if (!shuttleRide.chase) {
+                shuttleRide.cabPitch = Math.max(-0.45, Math.min(0.85, shuttleRide.cabPitch - e.movementY * sensitivity));
+            } else {
+                shuttleRide.chasePitch = Math.max(-0.45, Math.min(1.05, shuttleRide.chasePitch + e.movementY * sensitivity));
+            }
         } else if (uiState.ride) {
             maglev.camYaw += e.movementX * sensitivity;
             if (!maglev.chase) {
@@ -257,6 +282,7 @@ export function setupEvents() {
 
     dom.btnSwapCyl.addEventListener('click', swapCylinder);
     dom.btnSpeedToggle.addEventListener('click', () => {
+        if (!DEV_CONFIG.allowSpeedCheat) return;
         uiState.speedModeIndex = (uiState.speedModeIndex + 1) % SPEED_MODES.length;
         const mode = SPEED_MODES[uiState.speedModeIndex];
         dom.btnSpeedToggle.textContent = 'Mode: ' + mode.name;
@@ -265,11 +291,18 @@ export function setupEvents() {
     });
     dom.btnViewMode.addEventListener('click', toggleViewMode);
     dom.btnNight.addEventListener('click', () => {
+        if (!DEV_CONFIG.allowTimeSkip) return;
         initWeatherAudio();
         advanceMirrorPhase();
     });
-    dom.btnTime.addEventListener('click', cycleTimeSpeed);
-    dom.btnGotoDc.addEventListener('click', () => gotoNearestDC(toggleViewMode));
+    dom.btnTime.addEventListener('click', () => {
+        if (!DEV_CONFIG.allowTimeSkip) return;
+        cycleTimeSpeed();
+    });
+    dom.btnGotoDc.addEventListener('click', () => {
+        if (!DEV_CONFIG.allowGotoDC) return;
+        gotoNearestDC(toggleViewMode);
+    });
     dom.btnBeacons.addEventListener('click', toggleBeaconMode);
 
     document.querySelectorAll('.touch-btn[data-key]').forEach(btn => {

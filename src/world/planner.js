@@ -75,6 +75,11 @@ export function wildBlocked(V, s, z) {
             if (Math.hypot(s - pm.s, z - pm.z) < 62) return true;
         }
     }
+    if (V.shuttleSites) {
+        for (const st of V.shuttleSites) {
+            if (Math.hypot(s - st.s, z - st.z) < 118) return true;
+        }
+    }
     if (V.pathC) for (const p of V.pathC) if (Math.hypot(s - p[0], z - p[1]) < 16) return true;
     return false;
 }
@@ -525,14 +530,109 @@ export function planValleys(seed, cyl) {
             spatial.addOBB('ev_stop', plazaCheck[0], plazaCheck[1], 115, 28, q[2], evStop);
         });
 
+        // 7b. Valley 0 North & South End-Cap Shuttle Sites + Paved Shuttle Access Highways from End Cities
+        const shuttleSites = [];
+        const spurVirtualEnds = [];
+        if (v === 0 && cs.length >= 2) {
+            const endConfigs = [
+                { endKey: 'S', endSign: -1, city: cs[0] },
+                { endKey: 'N', endSign: 1,  city: cs[cs.length - 1] }
+            ];
+
+            for (let ei = 0; ei < endConfigs.length; ei++) {
+                const { endKey, endSign, city: endCity } = endConfigs[ei];
+                const stZ = endSign * 15840;
+                const sRiv = riverS(stZ, rs);
+                const stS = sRiv >= 0 ? Math.max(-1650, sRiv - 210) : Math.min(1650, sRiv + 210);
+                const site = { endKey, endSign, s: stS, z: stZ };
+                shuttleSites.push(site);
+                spatial.addOBB('shuttle', stS, stZ - endSign * 22, 54, 72, 0, site);
+
+                // Smooth C1 Hermite 2-lane highway spur from the end city's outer gate straight into
+                // the front mouth of the Shuttle Terminal's 24-stall Parking Lot (`stZ - endSign * 65`)!
+                const uCity = [Math.cos(endCity.a), Math.sin(endCity.a)];
+                const sgnOut = Math.sign(uCity[0] * (stS - endCity.sc) + uCity[1] * (stZ - endCity.zc)) || endSign;
+                const uA = [uCity[0] * sgnOut, uCity[1] * sgnOut];
+                const uB = [0, -endSign]; // enters the parking lot mouth straight along Z
+                const p0 = [endCity.sc + uA[0] * endCity.terraceR, endCity.zc + uA[1] * endCity.terraceR];
+                const p1 = [stS, stZ - endSign * 65];
+
+                const ch = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+                const kk = ch * 0.85;
+                const nn = Math.max(8, Math.ceil(ch / 12));
+                const pts = [];
+                const cum = [0];
+
+                for (let j = 0; j <= nn; j++) {
+                    const t = j / nn;
+                    const t2 = t * t;
+                    const t3 = t2 * t;
+                    const h00 = 2 * t3 - 3 * t2 + 1;
+                    const h10 = t3 - 2 * t2 + t;
+                    const h01 = -2 * t3 + 3 * t2;
+                    const h11 = t3 - t2;
+                    const ps = h00 * p0[0] + h10 * uA[0] * kk + h01 * p1[0] - h11 * uB[0] * kk;
+                    const pz = h00 * p0[1] + h10 * uA[1] * kk + h01 * p1[1] - h11 * uB[1] * kk;
+                    if (j > 0) {
+                        const prev = pts[j - 1];
+                        cum.push(cum[j - 1] + Math.hypot(ps - prev[0], pz - prev[1]));
+                    }
+                    pts.push([ps, pz]);
+                }
+
+                const L = cum[cum.length - 1];
+                const pc = pts.filter((q, j) => j % 6 === 0 || j === pts.length - 1);
+                const bb = [
+                    Math.min(...pts.map(q => q[0])) - 180,
+                    Math.min(...pts.map(q => q[1])) - 180,
+                    Math.max(...pts.map(q => q[0])) + 180,
+                    Math.max(...pts.map(q => q[1])) + 180
+                ];
+                const virtualB = {
+                    sc: stS,
+                    zc: stZ,
+                    r: 0,
+                    terraceR: 0,
+                    baseH: DATUM.VALLEY_H,
+                    V: null
+                };
+                spurVirtualEnds.push(virtualB);
+
+                const spurSeg = {
+                    cyl, v, thv,
+                    A: endCity,
+                    B: virtualB,
+                    p0, p1,
+                    leadA: 0, leadB: 0,
+                    tStart: 0,
+                    tEnd: L,
+                    pts, cum, pc, bb, L,
+                    baseH: DATUM.VALLEY_H,
+                    built: null,
+                    boxCols: null,
+                    st: [],
+                    stops: [],
+                    driveways: [],
+                    bridges: [],
+                    noMaglev: true,
+                    isShuttleSpur: true,
+                    shuttleEndKey: endKey
+                };
+                segs.push(spurSeg);
+                spatial.addCorridor('highway', pc, 30, spurSeg);
+            }
+        }
+
         const Vo = {
             cyl, v, thv, rs,
             cs, lakes, segs, dcs, farms, stops,
+            shuttleSites,
             path, pathC,
             spatial,
             hydro: null
         };
         cs.forEach(c => { c.V = Vo; });
+        spurVirtualEnds.forEach(vb => { vb.V = Vo; });
 
         // 8. Plan Approach B Hydrology (6 terraced reaches, clip-free pump stations, bridges & outfalls)
         Vo.hydro = planValleyHydrology(Vo);

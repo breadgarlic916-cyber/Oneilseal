@@ -153,6 +153,14 @@ export function gatherAllTargets() {
             for (const t of item.interiors) list.push(normalizeFacilityTarget(t));
         }
     }
+    const curGrp = activeCylGroup();
+    const shStations = curGrp && curGrp.userData && curGrp.userData.shuttleStations;
+    if (shStations) {
+        for (let i = 0; i < shStations.length; i++) {
+            const t = shStations[i].interiorTarget;
+            if (t && t.cyl === player.cylinder) list.push(normalizeFacilityTarget(t));
+        }
+    }
     return list;
 }
 
@@ -233,6 +241,9 @@ export function loadEntry(target) {
     } else if (target.extMeshes) {
         for (const em of target.extMeshes) hideMeshIndices(em.mesh, em.indices, savedMeshes);
     }
+    if (target.extGroupHideObj) {
+        target.extGroupHideObj.visible = false;
+    }
 
     const padS = Math.max(target.unloadW || target.w, target.unloadD || target.d) * 0.8 + 8;
     const entry = {
@@ -307,6 +318,9 @@ export function unloadEntry(entry) {
         }
     }
     for (const m of touched) m.instanceMatrix.needsUpdate = true;
+    if (entry.target && entry.target.extGroupHideObj) {
+        entry.target.extGroupHideObj.visible = true;
+    }
 
     rebuildSkipRanges(entry.colSource);
     disposeInteriorGroup(entry.grp);
@@ -354,7 +368,7 @@ export function openMaglevStationInterior(st) {
 
 export function preloadBuildingInterior(bldg) {
     if (!bldg) return null;
-    return loadEntry(normalizeCityTarget(bldg));
+    return loadEntry(bldg.c ? normalizeCityTarget(bldg) : normalizeFacilityTarget(bldg));
 }
 
 /**

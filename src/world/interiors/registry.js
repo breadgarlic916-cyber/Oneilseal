@@ -19,6 +19,7 @@ import {
     buildGreenhouseInterior,
     buildDCWarehouseInterior
 } from './facilitiesInteriors.js';
+import { buildShuttleStationInterior } from './facilities/shuttleStation.js';
 
 const INTERIOR_REGISTRY = new Map();
 
@@ -70,3 +71,4 @@ registerInteriorType('maglev_station',       { weight: 4.0, build: buildMaglevSt
 registerInteriorType('farm_barn',            { weight: 3.0, build: buildFarmBarnInterior });
 registerInteriorType('farm_greenhouse',      { weight: 3.0, build: buildGreenhouseInterior });
 registerInteriorType('dc_warehouse',         { weight: 5.5, build: buildDCWarehouseInterior });
+registerInteriorType('shuttle_station',      { weight: 4.0, build: buildShuttleStationInterior });

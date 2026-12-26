@@ -23,6 +23,7 @@ import {
     weatherState,
     truck,
     maglev,
+    shuttleRide,
     built,
     activeCylGroup
 } from '../state.js';
@@ -540,10 +541,12 @@ export function updateWeather(dt) {
 
     const inVehicleCab =
         (truck.active && truck.cabView) ||
-        Boolean(uiState.ride && !maglev.chase);
+        Boolean(uiState.ride && !maglev.chase) ||
+        Boolean(shuttleRide.active && !shuttleRide.inVacuum);
     const underCanopy = !insideLoadedBuilding && !inVehicleCab && playerCeil < 1e8;
+    const inSpace = uiState.isExteriorView || Boolean(shuttleRide.active && shuttleRide.inVacuum);
 
-    weatherState.sheltered = insideLoadedBuilding || inVehicleCab || underCanopy;
+    weatherState.sheltered = inSpace || insideLoadedBuilding || inVehicleCab || underCanopy;
 
     // Update adaptive Web Audio rainfall layers
     if (
@@ -558,7 +561,7 @@ export function updateWeather(dt) {
         indoorTapFilter
     ) {
         const now = audioCtx.currentTime;
-        const muted = weatherState.muted || uiState.isExteriorView;
+        const muted = weatherState.muted || inSpace;
 
         let outVol = 0;
         let outPatterVol = 0;
@@ -616,8 +619,8 @@ export function updateWeather(dt) {
         indoorTapFilter.frequency.setTargetAtTime(inTapFreq, now, 0.22);
     }
 
-    // Hide 3D rain streaks when clear, above the cloud deck, or viewing from exterior space orbit
-    if (rain < 0.02 || cloudFade < 0.02 || uiState.isExteriorView) {
+    // Hide 3D rain streaks when clear, above the cloud deck, or outside the cylinder in vacuum
+    if (rain < 0.02 || cloudFade < 0.02 || inSpace) {
         rainLines.visible = false;
         occCount = 0;
         return;
