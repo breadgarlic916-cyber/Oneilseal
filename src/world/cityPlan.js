@@ -28,7 +28,7 @@ export const CITY_GRID = {
 
 const CIVIC_PLOT_SPECS = [
     { purpose: 'city_hall', label: 'CITY HALL', sublabel: 'Civic Center & Planning', builtZone: 'city_hall' },
-    { purpose: 'civic_02', label: 'CIVIC LOT 02', sublabel: 'Public Services' },
+    { purpose: 'library', label: 'CENTRAL LIBRARY', sublabel: 'Civic Archives & Reading Halls', builtZone: 'library' },
     { purpose: 'civic_03', label: 'CIVIC LOT 03', sublabel: 'Public Services' },
     { purpose: 'civic_04', label: 'CIVIC LOT 04', sublabel: 'Public Services' },
     { purpose: 'civic_05', label: 'CIVIC LOT 05', sublabel: 'Public Services' },

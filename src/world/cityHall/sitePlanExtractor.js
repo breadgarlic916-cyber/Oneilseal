@@ -79,11 +79,13 @@ export function buildBuildingSitePlan(bpData, floorDef, totalFloors) {
     // Detect exterior cut height (lowest floor + 1.45 m) for capturing the building's true exterior footprint
     const baseY = bldg.type === 'city_hall'
         ? (bldg.terraceH || 1.20) + 0.20
-        : bldg.type === 'tower'
-            ? 0.34
-            : bldg.type === 'house'
-                ? 0.26
-                : 0.28;
+        : bldg.type === 'library'
+            ? (bldg.terraceH || 0.80) + 0.20
+            : bldg.type === 'tower'
+                ? 0.34
+                : bldg.type === 'house'
+                    ? 0.26
+                    : 0.28;
     const extCutY = baseY + 1.45;
     const isInsideMainBody = (ux, uz, pad = 0.45) =>
         Math.abs(ux) < hw - pad && Math.abs(uz) < hd - pad;
@@ -133,6 +135,46 @@ export function buildBuildingSitePlan(bpData, floorDef, totalFloors) {
             { cx: 0, cy: -27.2, label: 'REAR STAIRS' },
             { cx: 0, cy: 52.0, label: 'FORECOURT', sub: 'ELEV +0.00m' },
             { cx: 0, cy: blkCY + bh * 0.5 + 4.5, label: 'CIVIC BOULEVARD (STREET)' }
+        );
+    } else if (bldg.type === 'library') {
+        // Library sits at `bldgY = by + sgn * 10`, `facing = -sgn`, so block center `(bx, by)` is at `uz = +10`
+        const blkCY = 10.0;
+        addRectZone('street', 0, blkCY + bh * 0.5 + 4.5, bw + 14, 9.0);
+        addRectZone('street', 0, blkCY - bh * 0.5 - 4.5, bw + 14, 9.0);
+        addRectZone('sidewalk', 0, blkCY, bw, bh);
+        addRectZone('turf', 0, blkCY, bw - 6, bh - 6);
+        addRectZone('plaza', 0, blkCY, 68, bh - 12);
+        // Central sandstone promenade leading straight to the grand front stairs
+        addRectZone('plaza', 0, blkCY + bh * 0.5 - 12.5, 20, 25);
+        addLotOutline(0, blkCY, bw, bh);
+
+        // Twin symmetrical Reading Garden botanical beds (`uz = +49`, `ux = ±20.5`)
+        for (const side of [-1, 1]) {
+            const px = mapX(side * 20.5);
+            const py = 49.0;
+            addRectZone('concrete', px, py, 17.6, 15.6);
+            addRectZone('turf', px, py, 16.0, 14.0);
+            groundZones.push({ kind: 'plaza', cx: px, cy: py, r: 3.4 });
+            annotations.push({ cx: px, cy: py, label: 'READING', sub: 'GARDEN' });
+        }
+        // Central Forecourt Medallion
+        groundZones.push({ kind: 'concrete', cx: 0, cy: 49.0, r: 5.2 });
+        siteLines.push({ kind: 'medallion', cx: 0, cy: 49.0, r: 3.9 });
+
+        // Perimeter garden lamps matching `cityBlocks/library.js`
+        for (const [lx, ly] of [[-30, 60], [-11, 60], [11, 60], [30, 60], [-35, -35], [35, -35]]) {
+            siteLamps.push({ cx: mapX(lx), cy: ly });
+        }
+
+        annotations.push(
+            { cx: 0, cy: 0, label: 'CENTRAL LIBRARY', sub: '3-STORY • +1.00m' },
+            { cx: 0, cy: 27.2, label: 'READING TERRACE', sub: 'ELEV +0.80m' },
+            { cx: 0, cy: 31.25, label: 'GRAND STAIRS', sub: '+0.00m → +0.80m' },
+            { cx: mapX(-13.45), cy: 30.65, label: 'ADA RAMP' },
+            { cx: mapX(13.45), cy: 30.65, label: 'ADA RAMP' },
+            { cx: 0, cy: -27.85, label: 'REAR STAIRS' },
+            { cx: 0, cy: 49.0, label: 'GARDEN COURT', sub: 'ELEV +0.00m' },
+            { cx: 0, cy: blkCY + bh * 0.5 + 4.5, label: 'CIVIC AVENUE (STREET)' }
         );
     } else if (bldg.type === 'shopping_mall') {
         const superBW = 194;

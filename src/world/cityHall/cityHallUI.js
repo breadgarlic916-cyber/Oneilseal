@@ -162,7 +162,7 @@ export function openCityHallUI(city, { initialView = 'map' } = {}) {
         const q = searchFilter.trim().toLowerCase();
         const filtered = allEntities.filter(it => {
             if (categoryFilter === 'landmarks') {
-                if (it.kind !== 'building' || !['city_hall', 'shopping_mall', 'supermarket', 'moving_storage'].includes(it.type)) return false;
+                if (it.kind !== 'building' || !['city_hall', 'library', 'shopping_mall', 'supermarket', 'moving_storage'].includes(it.type)) return false;
             } else if (categoryFilter === 'parks') {
                 if (it.kind !== 'park') return false;
             } else if (categoryFilter === 'buildings') {

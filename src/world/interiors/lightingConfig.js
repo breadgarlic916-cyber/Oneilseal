@@ -44,6 +44,14 @@ export const BUILDING_LIGHTING_PROFILES = {
         decay: 1.45,
         maxActiveLights: 4
     },
+    library: {
+        color: 0xfff4e0,    // Warm scholarly architectural reading light
+        dayIntensity: 0.06, // Tall clerestory rotunda keeps daytime bright and glare-free
+        nightIntensity: 0.62,
+        distance: 26,
+        decay: 1.45,
+        maxActiveLights: 4
+    },
     shopping_mall: {
         color: 0xfff8eb,    // Bright retail promenade & skylight atrium gallery
         dayIntensity: 0.08,

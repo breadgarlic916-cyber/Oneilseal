@@ -306,7 +306,7 @@ export function createCityMapController(canvas, mapData, { onSelect, onHover } =
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
 
-        const landmarkTypes = new Set(['city_hall', 'shopping_mall', 'supermarket', 'moving_storage']);
+        const landmarkTypes = new Set(['city_hall', 'library', 'shopping_mall', 'supermarket', 'moving_storage']);
         if (state.layers.buildings) {
             for (let i = 0; i < mapData.buildings.length; i++) {
                 const b = mapData.buildings[i];
@@ -314,18 +314,21 @@ export function createCityMapController(canvas, mapData, { onSelect, onHover } =
                 const { sx, sy } = cityToScreen(b.x, b.y);
                 const text = b.type === 'city_hall'
                     ? 'CITY HALL'
-                    : b.type === 'shopping_mall'
-                        ? 'GALLERIA MALL'
-                        : b.type === 'moving_storage'
-                            ? 'ORBITAL VAULT'
-                            : 'SUPERMARKET';
+                    : b.type === 'library'
+                        ? 'LIBRARY'
+                        : b.type === 'shopping_mall'
+                            ? 'GALLERIA MALL'
+                            : b.type === 'moving_storage'
+                                ? 'ORBITAL VAULT'
+                                : 'SUPERMARKET';
+                const isCivic = b.type === 'city_hall' || b.type === 'library';
                 const tw = ctx.measureText(text).width + 10;
                 ctx.fillStyle = 'rgba(7, 17, 31, 0.86)';
                 ctx.fillRect(sx - tw * 0.5, sy - 8, tw, 16);
-                ctx.strokeStyle = b.type === 'city_hall' ? '#22d3ee' : '#f59e0b';
+                ctx.strokeStyle = b.type === 'library' ? '#2dd4bf' : isCivic ? '#22d3ee' : '#f59e0b';
                 ctx.lineWidth = 1;
                 ctx.strokeRect(sx - tw * 0.5, sy - 8, tw, 16);
-                ctx.fillStyle = b.type === 'city_hall' ? '#67e8f9' : '#fde68a';
+                ctx.fillStyle = b.type === 'library' ? '#99f6e4' : isCivic ? '#67e8f9' : '#fde68a';
                 ctx.fillText(text, sx, sy + 0.5);
             }
         }

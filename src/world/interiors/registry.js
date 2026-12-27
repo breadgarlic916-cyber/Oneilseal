@@ -12,6 +12,7 @@ import { buildSupermarketInterior } from './supermarket.js';
 import { buildStorageInterior } from './storage.js';
 import { buildShoppingMallInterior } from './shoppingMall.js';
 import { buildCityHallInterior } from './cityHall.js';
+import { buildLibraryInterior } from './library.js';
 import { buildEVConvenienceStoreInterior } from './evConvenienceStore.js';
 import {
     buildMaglevStationInterior,
@@ -66,6 +67,7 @@ registerInteriorType('supermarket',          { weight: 4.0, build: buildSupermar
 registerInteriorType('moving_storage',       { weight: 4.5, build: buildStorageInterior });
 registerInteriorType('shopping_mall',        { weight: 5.5, build: buildShoppingMallInterior });
 registerInteriorType('city_hall',            { weight: 5.0, build: buildCityHallInterior });
+registerInteriorType('library',              { weight: 5.5, build: buildLibraryInterior });
 registerInteriorType('ev_convenience_store', { weight: 3.0, build: buildEVConvenienceStoreInterior });
 registerInteriorType('maglev_station',       { weight: 4.0, build: buildMaglevStationInterior });
 registerInteriorType('farm_barn',            { weight: 3.0, build: buildFarmBarnInterior });

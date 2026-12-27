@@ -85,6 +85,16 @@ function buildFloorDefinitions(bldg, ledger) {
         ];
     }
 
+    if (bldg.type === 'library') {
+        const yBase = (bldg.terraceH || 0.80) + 0.20;
+        return [
+            siteDef,
+            { index: 1, floorLevel: 0, y0: yBase,          floorH: fH, cutY: yBase + 1.50,          label: 'Floor 1 • Grand Rotunda & Halls 1A–1D' },
+            { index: 2, floorLevel: 1, y0: yBase + fH,     floorH: fH, cutY: yBase + fH + 1.50,     label: 'Floor 2 • Mezzanine & Galleries 2A–2D' },
+            { index: 3, floorLevel: 2, y0: yBase + fH * 2, floorH: fH, cutY: yBase + fH * 2 + 1.50, label: 'Floor 3 • Upper Rotunda & Halls 3A–3D' }
+        ];
+    }
+
     if (bldg.type === 'apartment') {
         const yBase = 0.28;
         return [
@@ -145,6 +155,21 @@ function getRoomAnnotations(bldg, floorIdx) {
                 { ux: 0, uz: 14.5, label: 'OVERLOOK GALLERY' }
             );
         }
+    } else if (bldg.type === 'library') {
+        const flNum = floorIdx + 1;
+        notes.push(
+            { ux: 0, uz: 0, label: floorIdx === 0 ? 'LIBRARY ROTUNDA' : 'ROTUNDA WELL', sub: floorIdx === 0 ? '16m × 16m • 3-STORY' : 'OPEN BELOW' },
+            { ux: -20.1, uz: 14.6, label: `SUBJECT HALL ${flNum}A`, sub: 'RESERVED WING' },
+            { ux: -20.1, uz: -3.4, label: `SUBJECT HALL ${flNum}B`, sub: 'RESERVED WING' },
+            { ux: 20.1, uz: 14.6, label: `SUBJECT HALL ${flNum}C`, sub: 'RESERVED WING' },
+            { ux: 20.1, uz: -3.4, label: `SUBJECT HALL ${flNum}D`, sub: 'RESERVED WING' },
+            {
+                ux: 0,
+                uz: 17.5,
+                label: floorIdx === 0 ? 'ENTRY VESTIBULE' : floorIdx === 1 ? 'READING LOUNGE' : 'STUDY OVERLOOK',
+                sub: floorIdx === 0 ? 'REFERENCE DESKS' : 'ROTUNDA GALLERY'
+            }
+        );
     } else if (bldg.type === 'house') {
         const hasGarage = Boolean(bldg.garage);
         if (floorIdx === 0) {

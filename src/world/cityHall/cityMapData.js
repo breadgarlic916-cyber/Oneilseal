@@ -24,6 +24,7 @@ export const DISTRICT_META = {
 
 export const BUILDING_STYLE = {
     city_hall:       { label: 'City Hall',          fill: '#22d3ee', stroke: '#ecfeff', category: 'Civic' },
+    library:         { label: 'Central Library',    fill: '#2dd4bf', stroke: '#ccfbf1', category: 'Civic' },
     shopping_mall:   { label: 'Shopping Mall',      fill: '#f59e0b', stroke: '#fef3c7', category: 'Commercial' },
     supermarket:     { label: 'Supermarket',        fill: '#fb923c', stroke: '#ffedd5', category: 'Commercial' },
     moving_storage:  { label: 'Moving & Storage',   fill: '#a78bfa', stroke: '#ede9fe', category: 'Commercial' },
