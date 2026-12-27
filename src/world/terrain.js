@@ -13,14 +13,15 @@
 import { CONFIG, VALLEY_W } from '../config.js';
 import { activeCylGroup } from '../state.js';
 import { wrapAngle, riverS, sstep, segDist, vnoise, corridorDist } from '../math.js';
+import { getCityElevationAt } from './cityStyles/registry.js';
 
 export const DATUM = {
-    // Locked-in target vertical datum stack (basement & walkable storm-tunnel ready)
+    // Locked-in vertical datum stack (+12.0 m elevated city terrace -> spacious basement + storm-tunnel stack!)
     TARGET_VALLEY_H: 3.0,
-    TARGET_CITY_H: 8.0,
-    BASEMENT_FLOOR_H: 4.8,
-    STORM_TUNNEL_FLOOR_H: 3.6,
-    STORM_TUNNEL_ROOF_H: 6.8,
+    TARGET_CITY_H: 12.0,
+    BASEMENT_FLOOR_H: 9.0,
+    STORM_TUNNEL_FLOOR_H: 4.2,
+    STORM_TUNNEL_ROOF_H: 7.4,
 
     // Approach B 6-reach terraced river parameters
     RIVER_UPPER_SURFACE_H: -1.0,
@@ -29,17 +30,26 @@ export const DATUM = {
     RIVER_CHANNEL_HW: 52.0,
     RIVER_BANK_HW: 74.0,
 
-    // City embankment & smooth road ramp geometry
-    CITY_SHELF_PAD: 28.0,   // Keeps outer terrace vertices dead-flat at +8.0 m around terraceR
-    CITY_SLOPE_LEN: 96.0,   // Smooth S-curve embankment descending from +8.0 m to valley floor
+    // City embankment & smooth road ramp geometry (scaled cleanly for +9.0 m valley-to-city climb)
+    CITY_SHELF_PAD: 28.0,   // Keeps outer terrace vertices dead-flat at +12.0 m around terraceR
+    CITY_SLOPE_LEN: 120.0,  // Smooth S-curve embankment descending from +12.0 m to valley floor
     BRIDGE_DECK_H: 5.5,     // Arched 3D highway river bridge deck (+6.5..8.5 m clearance above river)
-    RAMP_LENGTH: 125.0,
+    RAMP_LENGTH: 185.0,     // 9.0 m climb over 185 m = 4.86% smooth semi-truck grade
 
-    // Active surface elevations (Drop 3B: full basement & storm-tunnel datum stack active!)
+    // Active surface elevations
     VALLEY_H: 3.0,
-    CITY_H: 8.0,
+    CITY_H: 12.0,
     CARVE_RIVER_UNDER_BRIDGES: true
 };
+
+let basementGroundHook = null;
+/**
+ * Register a runtime subterranean-floor hook `(theta, z) -> absElev | null` (set by `interiors.js`)
+ * so players walking inside a loaded house basement can descend cleanly below city surface grade.
+ */
+export function setBasementGroundHook(fn) {
+    basementGroundHook = typeof fn === 'function' ? fn : null;
+}
 
 /**
  * Find the active terraced river reach at axial coordinate `z` (zero allocations).
@@ -349,8 +359,12 @@ export function groundAt(theta, z) {
             if (Math.hypot(s - c.sc, z - c.zc) <= terraceR) {
                 insideCity = true;
                 if (Math.abs(s - riverS(z, c.rs)) > 21.1) {
-                    const cb = c.baseH || DATUM.CITY_H;
+                    const cb = getCityElevationAt(c, s, z);
                     if (cb > h) h = cb;
+                }
+                if (basementGroundHook) {
+                    const bFloor = basementGroundHook(theta, z);
+                    if (bFloor != null && bFloor < h) h = bFloor;
                 }
                 break;
             }

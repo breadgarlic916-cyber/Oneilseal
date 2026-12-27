@@ -91,8 +91,9 @@ export function buildCityCartographyData(c) {
         const sb = blk.superBlock || null;
         const bx = sb ? sb.cx : blk.bx;
         const by = sb ? sb.cy : blk.by;
-        const w = sb ? sb.superBW : bw;
-        const h = sb ? sb.superBH : bh;
+        const w = sb ? sb.superBW : (blk.bw || bw);
+        const h = sb ? sb.superBH : (blk.bh || bh);
+        const rotOff = blk.rotOff || 0;
         const distKey = blk.zone === 'park' ? 'park' : (blk.district || 'residential');
         districtCounts[distKey] = (districtCounts[distKey] || 0) + 1;
 
@@ -104,8 +105,12 @@ export function buildCityCartographyData(c) {
             by,
             w,
             h,
+            rotOff,
+            localEdges: blk.localEdges || null,
+            curbPts: blk.curbPts || null,
             zone: blk.zone,
             district: distKey,
+            parkStyle: blk.parkStyle || 'oval',
             plot: blk.plot || null
         });
 
@@ -124,6 +129,9 @@ export function buildCityCartographyData(c) {
                 y: by,
                 w: w - 6,
                 d: h - 6,
+                rotOff,
+                curbPts: blk.curbPts || null,
+                parkStyle: blk.parkStyle || 'oval',
                 block: blk,
                 charger: matchedCharger,
                 hasCharger: Boolean(matchedCharger),
@@ -147,6 +155,8 @@ export function buildCityCartographyData(c) {
                 y: by,
                 w: w - 10,
                 d: h - 10,
+                rotOff,
+                curbPts: blk.curbPts || null,
                 plot: p,
                 floors: 1
             });
@@ -178,6 +188,7 @@ export function buildCityCartographyData(c) {
             y: b.ly,
             w: drawW,
             d: b.d,
+            rotOff: b.rotOff || 0,
             floors: b.floors || 1,
             bldg: b
         });
@@ -210,6 +221,15 @@ export function buildCityCartographyData(c) {
     return {
         city: c,
         cityName: `Sector ${c.cyl}-${c.v + 1} City #${(Math.abs(c.seed) % 97) + 1}`,
+        layoutStyle: c.layoutStyle || 'classic_grid',
+        planarGraph: c.planarGraph || null,
+        roadPaths: c.roadPaths || null,
+        centralPark: c.centralPark || null,
+        hasRoundabout: c.hasRoundabout !== false,
+        roundabouts: c.roundabouts || null,
+        terraceWalls: c.terraceWalls || null,
+        terraceRamps: c.terraceRamps || null,
+        terraceStairs: c.terraceStairs || null,
         terraceR,
         tier: c.tier || 3,
         blocks,

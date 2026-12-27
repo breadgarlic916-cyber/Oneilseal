@@ -56,18 +56,38 @@ export function buildHouseInterior(bldg) {
     const floors = bldg.floors || 1;
     const fH = bldg.floorH || 3.2;
     const yG = 0.26;
+    const bH = 2.95; // Clear full-height finished basement (`2.95 m` floor-to-floor -> `2.73 m` headroom!)
+    const yB = yG - bH; // -2.69 m below house grade (+9.31 m on +12.0 m city terrace!)
     const slabT = 0.22;
     const ceilT = 0.22;
     const innerH1 = fH - slabT;
     const innerH2 = fH - ceilT;
+
+    // Stairwell coordinates (2-Story stacks Basement stairs directly beneath 2F stairs with a solid
+    // Floor-1 landing at z=+1.65..+2.40 for the 2F stair entry and 2.13 m+ headroom underneath;
+    // 1-Story tucks an enclosed Basement stairwell cleanly between Bath & Bedroom with 1.30 m entry!)
+    const stairW = 1.50;
+    const stairX = (hw - extT) - stairW * 0.5;
+    const stairLeftX = stairX - stairW * 0.5 - 0.06;
+    const stairZ0 = -2.2;
+    const stairZ1 = 2.4;
+    const bStairZ0 = floors >= 2 ? stairZ0 : -2.35;
+    const bStairZ1 = floors >= 2 ? stairZ1 : 0.85;
+    const bHoleZ1  = floors >= 2 ? 1.65 : bStairZ1;
+    const rearRoomZ = -3.65;
 
     // Front Porch Slab & Roof Overhang
     const porchW = Math.min(bldg.w * 0.64, 5.1);
     B.addFloorSlab(0, yG - 0.02, hd + 1.15, porchW, 2.2, 'concrete', 0.24, true);
     B.addBox(0, 2.75, hd + 1.15, porchW + 0.2, 0.20, 2.35, roofCol, false);
 
-    // ---------- GROUND FLOOR (fl = 0) ----------
-    B.addFloorSlab(0, yG, 0, bldg.w, bldg.d, 'wood', 0.34, true);
+    // ---------- GROUND FLOOR (fl = 0) WITH SEALED BASEMENT STAIRWELL CUTOUT ----------
+    B.addFloorSlabWithHole(bldg.w, bldg.d, yG, stairLeftX, hw - extT, bStairZ0 - 0.08, bHoleZ1 + 0.08, 'wood', 0.34, true);
+    // Crisp wooden safety railing strictly along the open stairwell hole (never blocks 2F stair entry!)
+    B.addBox(stairLeftX - 0.03, yG, (bStairZ0 + bHoleZ1) * 0.5, 0.08, 0.94, (bHoleZ1 - bStairZ0) + 0.16, '#5a3e28', true);
+    if (floors === 1) {
+        B.addBox((stairLeftX - 0.06 + hw - extT) * 0.5, yG, bHoleZ1 + 0.06, (hw - extT) - (stairLeftX - 0.06), 0.94, 0.08, '#5a3e28', true);
+    }
 
     const gW = hasGarage ? (bldg.garage.w || 3.70) : 0;
     const gD = hasGarage ? (bldg.garage.d || 6.50) : 0;
@@ -96,10 +116,10 @@ export function buildHouseInterior(bldg) {
     const rightOpsF1 = [];
     if (hasGarage) {
         rightOpsF1.push({ uCenter: gDoorZ, width: 1.15, yBottom: 0, yTop: 2.25, glass: false });
-        const rearSpan = Math.abs(-3.10 - (-hd + extT));
+        const rearSpan = Math.abs(rearRoomZ - (-hd + extT));
         if (rearSpan > 1.8) {
             rightOpsF1.push({
-                uCenter: (-hd + extT - 3.10) * 0.5,
+                uCenter: (-hd + extT + rearRoomZ) * 0.5,
                 width: Math.min(1.65, rearSpan - 1.1),
                 yBottom: 0.90,
                 yTop: 2.35,
@@ -168,7 +188,6 @@ export function buildHouseInterior(bldg) {
 
     // Rear-Right Ground Room: Full Bathroom (1-Story) OR Private Downstairs Study (2-Story)
     const rearRoomX = 1.30;
-    const rearRoomZ = -3.10;
     const rearRoomMidZ = (rearRoomZ + (-hd + extT)) * 0.5;
 
     if (floors === 1) {
@@ -208,15 +227,10 @@ export function buildHouseInterior(bldg) {
         B.addPlant(rearRoomX + 0.42, yG, -hd + extT + 0.52);
     }
 
-    // Ground-Floor Bedroom (1-Story) OR Walkable Staircase (2-Story — flush to exterior wall)
-    const stairW = 1.50;
-    const stairX = (hw - extT) - stairW * 0.5;
-    const stairLeftX = stairX - stairW * 0.5 - 0.06;
-    const stairZ0 = -2.2;
-    const stairZ1 = 2.4;
+    // Ground-Floor Bedroom (1-Story) OR Stacked 2F Staircase (2-Story — flush to exterior wall)
     if (floors === 1) {
-        const brZ = -0.2;
-        const brFrontZ = Math.min(hd - 2.55, gDoorZ - 0.72);
+        const brZ = 0.90;
+        const brFrontZ = Math.min(hd - 2.30, gDoorZ - 0.72);
         const brMidZ = (brZ + brFrontZ) * 0.5;
         B.addWallX(1.05, hw - extT, brZ, yG, innerH1, 0.14, intWall, [
             { uCenter: 2.1, width: 1.10, yBottom: 0, yTop: 2.20, glass: false }
@@ -235,6 +249,71 @@ export function buildHouseInterior(bldg) {
     } else {
         B.addStaircaseZ(stairX, stairZ1, stairZ0, yG, yG + fH, stairW, '#7c5c3e', -1, false);
     }
+
+    // ---------- SEALED WALKABLE FINISHED BASEMENT (yB = -2.69 m, 100% enclosed inside foundation!) ----------
+    const bWallT = 0.28;
+    const bWallCol = '#7c8591';
+    const bInnerH = bH - 0.24;
+
+    // Solid Concrete Basement Floor Slab & 4 Full-Height Windowless Foundation Walls (zero outside void!)
+    B.addFloorSlab(0, yB, 0, bldg.w, bldg.d, 'concrete', 0.28, true);
+    B.addWallX(-hw, hw, hd - bWallT * 0.5, yB, bH, bWallT, bWallCol, []);
+    B.addWallX(-hw, hw, -hd + bWallT * 0.5, yB, bH, bWallT, bWallCol, []);
+    B.addWallZ(-hd + bWallT, hd - bWallT, -hw + bWallT * 0.5, yB, bH, bWallT, bWallCol, []);
+    B.addWallZ(-hd + bWallT, hd - bWallT, hw - bWallT * 0.5, yB, bH, bWallT, bWallCol, []);
+
+    // Walkable Basement Staircase descending smoothly from Floor 1 (`bStairZ0`) down to Basement (`bStairZ1`)
+    B.addStaircaseZ(stairX, bStairZ0, bStairZ1, yG, yB, stairW, '#6b533b', -1, false);
+
+    // Structural Center Timber Support Beam & Steel Lally Columns
+    B.addBox(0, yG - 0.34, 0, 0.24, 0.26, inD - 0.2, '#5a3e28', false);
+    for (const cz of [-2.4, 2.4]) {
+        B.addCyl(0, yB, cz, 0.11, bInnerH, '#475569', true);
+    }
+
+    // Utility Corner (Rear-Right): Cylindrical Water Heater, HVAC Furnace + Duct & Electrical Breaker Panel
+    B.addCyl(hw - 0.95, yB, -hd + 0.95, 0.38, 1.65, '#cbd5e1', true);
+    B.addBox(hw - 2.05, yB, -hd + 0.85, 0.85, 1.55, 0.72, '#64748b', true);
+    B.addBox(hw - 2.05, yB + 1.55, -hd + 0.85, 0.42, bInnerH - 1.55, 0.36, '#94a3b8', false);
+    B.addBox(hw - 0.36, yB + 1.15, -hd + 2.35, 0.14, 0.82, 0.54, '#334155', false);
+
+    // Laundry Alcove (Rear-Left): Side-by-Side Washer & Dryer + Folding Table
+    B.addBox(-hw + 1.05, yB, -hd + 0.82, 0.76, 0.96, 0.72, '#f1f5f9', true);
+    B.addBox(-hw + 1.92, yB, -hd + 0.82, 0.76, 0.96, 0.72, '#e2e8f0', true);
+    B.addBox(-hw + 3.05, yB, -hd + 0.78, 1.15, 0.86, 0.62, '#9c7a54', true);
+
+    // Industrial Storage Racks along Left Foundation Wall (clear of Lounge & Laundry)
+    B.addBox(-hw + 0.64, yB, -0.55, 0.56, 1.95, 2.20, '#475569', true);
+    B.addBox(-hw + 0.64, yB + 0.45, -1.05, 0.46, 0.34, 0.62, '#b45309', false);
+    B.addBox(-hw + 0.64, yB + 1.12, -0.15, 0.46, 0.34, 0.62, '#0369a1', false);
+
+    // Cozy Basement Rec Lounge (Front-Left, clear of foot of basement stairs!)
+    B.addRug(-1.65, yB, 2.75, 3.2, 2.6, rugCol);
+    B.addSofa(-3.15, yB, 2.75, '+x', sofaCol, 2.1);
+    B.addBox(-1.45, yB, 2.75, 0.82, 0.42, 1.25, '#7c5838', true);
+    B.addBox(-1.65, yB, hd - 0.68, 1.75, 0.62, 0.46, '#334155', true);
+    B.addBox(-1.65, yB + 0.74, hd - 0.50, 1.38, 0.78, 0.08, '#0f172a', false);
+
+    // Dedicated Basement LumaStat (mounted cleanly on front foundation wall at foot of stairs!) & Ceiling Lights
+    B.addLumaStat({
+        zoneId: 'house_b1',
+        label: 'Basement',
+        ux: 1.65,
+        y0: yB,
+        uz: hd - 0.32,
+        faceDir: '-z',
+        roomBounds: {
+            ux0: -hw - 0.4,
+            ux1: hw + 0.4,
+            uz0: -hd - 0.4,
+            uz1: hd + 0.4,
+            y0: yB - 0.4,
+            y1: yG - 0.15
+        }
+    });
+    B.addLightPanel(-1.65, yG - 0.28, 2.6, 1.3, 1.3, false, 'house_b1');
+    B.addLightPanel(-1.65, yG - 0.28, -2.8, 1.3, 1.3, false, 'house_b1');
+    B.addLightPanel(1.95, yG - 0.28, -2.8, 1.1, 1.1, false, 'house_b1');
 
     // SINGLE Ground-Floor LumaStat (padded roomBounds so standing near any wall never flips exterior!)
     B.addLumaStat({

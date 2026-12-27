@@ -418,9 +418,10 @@ function createChannelRunoffMesh(channel, c) {
 function syncCityOutfallRunoff(dt, wet) {
     const activeCities = new Set(built.cities);
 
-    // Dispose outfall groups for unloaded cities
+    // Dispose outfall groups for unloaded cities OR cities whose `c.built` group was rebuilt
+    // (e.g. live layout style switches in City Hall or tier expansion)
     for (const [city, grp] of outfallGroups.entries()) {
-        if (!activeCities.has(city) || !city.built) {
+        if (!activeCities.has(city) || !city.built || grp.parent !== city.built) {
             if (grp.parent) grp.parent.remove(grp);
             grp.traverse(o => {
                 if (o.isMesh && o.geometry) o.geometry.dispose();
@@ -429,21 +430,7 @@ function syncCityOutfallRunoff(dt, wet) {
         }
     }
 
-    const runoff = sstep(0.08, 0.72, wet);
-
-    // Update shared scrolling outfall materials once per frame
-    if (outfallTex && outfallJetMat && outfallSprayMat) {
-        if (runoff > 0.005) {
-            outfallTex.offset.y = (outfallTex.offset.y - (2.8 + runoff * 3.8) * dt) % 1;
-            const d = timeState.dayFactor;
-            outfallJetMat.color.setRGB(0.62 + 0.34 * d, 0.74 + 0.24 * d, 0.86 + 0.14 * d);
-            outfallJetMat.opacity = Math.min(0.86, runoff * 0.86);
-            outfallSprayMat.opacity = Math.min(0.78, runoff * 0.78);
-        } else {
-            outfallJetMat.opacity = 0;
-            outfallSprayMat.opacity = 0;
-        }
-    }
+    const runoff = sstep(0.04, 0.52, wet);
 
     for (let i = 0; i < built.cities.length; i++) {
         const c = built.cities[i];
@@ -454,7 +441,7 @@ function syncCityOutfallRunoff(dt, wet) {
             grp = new THREE.Group();
             grp.name = 'CityStormOutfallRunoff';
 
-            // 1. Urban Canal Seawall Outfalls (+3.6 m grate -> river surface below)
+            // 1. Urban Canal & Riverfront Seawall Outfalls (+4.2 m grate -> river surface below)
             if (c.canalOutfalls && c.canalOutfalls.length) {
                 for (let k = 0; k < c.canalOutfalls.length; k++) {
                     const ofp = c.canalOutfalls[k];
@@ -462,7 +449,7 @@ function syncCityOutfallRunoff(dt, wet) {
                     const outHead = Math.atan2(ofp.outDz, ofp.outDx);
                     const surfH = c.V ? getRiverSurfaceAt(c.V, ofp.z) : -1.5;
                     const drop = Math.max(1.2, ofp.floorH - surfH);
-                    const jet = createOutfallJetMesh(3.4, 3.8, drop, 0);
+                    const jet = createOutfallJetMesh(3.4, 4.2, drop, 0);
                     positionOnCylinder(
                         jet,
                         c.thv + ofp.s / CONFIG.RADIUS,
@@ -474,7 +461,7 @@ function syncCityOutfallRunoff(dt, wet) {
                 }
             }
 
-            // 2. Daylighted Outer-Embankment Storm Drain Outfalls (+3.6 m grate -> splash apron -> drainage channel -> river)
+            // 2. Daylighted Outer-Embankment Storm Drain Outfalls (+4.2 m grate -> splash apron -> drainage channel -> river)
             if (c.embankmentOutfalls && c.embankmentOutfalls.length) {
                 for (let k = 0; k < c.embankmentOutfalls.length; k++) {
                     const ofp = c.embankmentOutfalls[k];
@@ -501,6 +488,20 @@ function syncCityOutfallRunoff(dt, wet) {
         }
 
         grp.visible = runoff > 0.01;
+    }
+
+    // Update shared scrolling outfall materials once per frame (after any lazy rebuild above)
+    if (outfallTex && outfallJetMat && outfallSprayMat) {
+        if (runoff > 0.005) {
+            outfallTex.offset.y = (outfallTex.offset.y - (2.8 + runoff * 3.8) * dt) % 1;
+            const d = timeState.dayFactor;
+            outfallJetMat.color.setRGB(0.62 + 0.34 * d, 0.74 + 0.24 * d, 0.86 + 0.14 * d);
+            outfallJetMat.opacity = Math.min(0.88, runoff * 0.88);
+            outfallSprayMat.opacity = Math.min(0.80, runoff * 0.80);
+        } else {
+            outfallJetMat.opacity = 0;
+            outfallSprayMat.opacity = 0;
+        }
     }
 }
 

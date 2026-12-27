@@ -199,12 +199,19 @@ export function createCityExteriorBuilder(c) {
         const originS = c.sc + bldg.lx * ca - bldg.ly * sa;
         const originZ = c.zc + bldg.lx * sa + bldg.ly * ca;
         const bldgTh = c.thv + originS / R;
-        const rrBase = R - baseH;
+        const effBaseH = baseH + (bldg.elevOff || 0);
+        const effRot = c.a + (bldg.rotOff || 0);
+        const rrBase = R - effBaseH;
         const bldgPos = new THREE.Vector3(Math.sin(bldgTh) * rrBase, -Math.cos(bldgTh) * rrBase, originZ);
-        const bldgQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -c.a, bldgTh, 'ZYX'));
+        const bldgQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -effRot, bldgTh, 'ZYX'));
         const bldgMat = new THREE.Matrix4().compose(bldgPos, bldgQuat, UNIT_SCALE);
 
         const toLocal = (ux, uz) => [mirror * ux, f * uz];
+
+        // Subtle 0.24 m concrete foundation footing below y = 0 (all graded blocks sit 100% flat!)
+        if (c.layoutStyle && c.layoutStyle !== 'classic_grid' && bldg.w && bldg.d) {
+            buckets.solid.push([bldgMat, 0, -0.12, 0, bldg.w + 0.12, 0.24, bldg.d + 0.12, '#7c8591', 0, 0, 0]);
+        }
 
         function addBox(ux, y0, uz, sx, sy, sz, col, isMetal = false, rx = 0, ry = 0, rz = 0) {
             const ax = Math.abs(sx);

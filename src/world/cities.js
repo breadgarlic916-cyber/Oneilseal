@@ -20,10 +20,10 @@ import {
     getYardSignSharedAssets
 } from './cityBlocks/yardSigns.js';
 import {
-    pickParkChargerSpot,
     createParkChargerGroup,
     getParkChargerSharedAssets
 } from './cityBlocks/parkChargers.js';
+import { placeCityHoverbikeChargers } from './cityBlocks/cityChargerPlanner.js';
 import { buildCityDecalTiles } from './cityBlocks/decalPainter.js';
 import {
     createCityExteriorBuilder,
@@ -35,6 +35,9 @@ import {
 } from './cityBlocks/exteriors/residential.js';
 import { buildTowerExterior } from './cityBlocks/exteriors/tower.js';
 import { isHouseForSale, ownsBuilding, getBuildingKey } from './ownership.js';
+import { getCityElevationAt } from './cityStyles/registry.js';
+import { pointInPolygon } from './cityStyles/planarGraph.js';
+import { subdivideCurbFrontageLots } from './cityStyles/parcelSubdivision.js';
 
 export { buildSpawn, refreshCityYardSigns };
 
@@ -48,7 +51,17 @@ export function buildCity(c, parent) {
     const sa = Math.sin(c.a);
 
     const rv = (x, y) => Math.abs(c.sc + x * ca - y * sa - riverS(c.zc + x * sa + y * ca, c.rs));
-    const nearHw = (x, y, pad) => Math.hypot(x, y) < pad + 27;
+    const nearHw = (x, y, pad) => {
+        if (c.roundabouts && c.roundabouts.length) {
+            for (let r = 0; r < c.roundabouts.length; r++) {
+                const rb = c.roundabouts[r];
+                if (Math.hypot(x - rb.x, y - rb.y) < (rb.rOuter || 22) + pad + 2) return true;
+            }
+            return false;
+        }
+        return c.hasRoundabout === false ? false : Math.hypot(x, y) < pad + 27;
+    };
+    const elevAtLocal = (x, y) => getCityElevationAt(c, c.sc + x * ca - y * sa, c.zc + x * sa + y * ca);
 
     const X = CITY_GRID.X;
     const Y = CITY_GRID.Y;
@@ -68,26 +81,35 @@ export function buildCity(c, parent) {
     const exitSigns = [];
     const buildings = [];
     const blockPaintList = [];
+    const houseBasementCuts = [];
     const yardSignSpecs = [];
-    const parkChargerSpecs = [];
     const ext = createCityExteriorBuilder(c);
 
-    const pushBoxCol = (lx, ly, w, dd, relBaseH, relTopH) => {
+    const pushBoxCol = (lx, ly, w, dd, relBaseH, relTopH, rotOff = 0, elevOff = 0) => {
         const ws = c.sc + lx * ca - ly * sa;
         const wz = c.zc + lx * sa + ly * ca;
-        boxCols.push(ws, wz, w / 2, dd / 2, baseH + relBaseH, baseH + relTopH, ca, sa);
+        const effA = c.a + rotOff;
+        boxCols.push(ws, wz, w / 2, dd / 2, baseH + elevOff + relBaseH, baseH + elevOff + relTopH, Math.cos(effA), Math.sin(effA));
     };
 
     const registerBuilding = (meta) => {
         const f = meta.facing;
-        const frontY = meta.ly + f * (meta.d / 2);
-        const backY = meta.ly - f * (meta.d / 2);
+        const rotOff = meta.rotOff || 0;
+        const effElevOff = meta.elevOff != null ? meta.elevOff : (elevAtLocal(meta.lx, meta.ly) - baseH);
+        const cb = Math.cos(rotOff);
+        const sb = Math.sin(rotOff);
+        const fx = meta.lx - (f * (meta.d / 2)) * sb;
+        const fy = meta.ly + (f * (meta.d / 2)) * cb;
+        const bkx = meta.lx + (f * (meta.d / 2)) * sb;
+        const bky = meta.ly - (f * (meta.d / 2)) * cb;
         meta.c = c;
-        meta.baseH = baseH;
-        meta.frontS = c.sc + meta.lx * ca - frontY * sa;
-        meta.frontZ = c.zc + meta.lx * sa + frontY * ca;
-        meta.backS = c.sc + meta.lx * ca - backY * sa;
-        meta.backZ = c.zc + meta.lx * sa + backY * ca;
+        meta.rotOff = rotOff;
+        meta.elevOff = effElevOff;
+        meta.baseH = baseH + effElevOff;
+        meta.frontS = c.sc + fx * ca - fy * sa;
+        meta.frontZ = c.zc + fx * sa + fy * ca;
+        meta.backS = c.sc + bkx * ca - bky * sa;
+        meta.backZ = c.zc + bkx * sa + bky * ca;
         buildings.push(meta);
         return meta;
     };
@@ -95,7 +117,7 @@ export function buildCity(c, parent) {
     const has = new Set();
     const addTree = (x, y, h, type, okPad) => {
         if (Math.hypot(x, y) < terraceR - 4 && rv(x, y) > 26 && !nearHw(x, y, okPad)) {
-            trees.push([x, y, h, type, baseH]);
+            trees.push([x, y, h, type, elevAtLocal(x, y)]);
         }
     };
 
@@ -111,15 +133,33 @@ export function buildCity(c, parent) {
         // Partner block merged into a 2-block Super-Plot (e.g., Solstice Galleria Mall)
         if (zone === 'superblock_part') continue;
 
-        // Registered Custom Commercial / Civic Landmark Blocks (Supermarket, Moving & Storage, Shopping Mall, etc.)
+        // Registered Custom Commercial / Civic Landmark Blocks (Supermarket, Moving & Storage, Shopping Mall, City Hall, Library)
         const customHandler = getCityBlockHandler(zone);
         if (customHandler && typeof customHandler.build3D === 'function') {
+            const padX = blk.superBlock ? blk.superBlock.cx : bx;
+            const padY = blk.superBlock ? blk.superBlock.cy : by;
+            const blkElevOff = blk.padElevOff != null ? blk.padElevOff : (elevAtLocal(padX, padY) - baseH);
+            const bld0 = bld.length;
+            const sp0 = specials.length;
+            const ex0 = exitSigns.length;
+            const bp0 = blockPaintList.length;
             customHandler.build3D(c, blk, {
-                ca, sa, baseH, terraceR,
+                ca, sa, baseH: baseH + blkElevOff, terraceR,
                 bld, specials, exitSigns, boxCols, lamps, blockPaintList,
                 ext,
-                pushBoxCol, registerBuilding, rv, nearHw
+                pushBoxCol: (lx, ly, w, dd, rb, rt) => pushBoxCol(lx, ly, w, dd, rb, rt, 0, blkElevOff),
+                registerBuilding: (meta) => registerBuilding({ ...meta, elevOff: blkElevOff }),
+                rv, nearHw
             });
+            for (let q = bp0; q < blockPaintList.length; q++) {
+                blockPaintList[q].localEdges = blk.localEdges || null;
+                blockPaintList[q].curbPts = blk.curbPts || null;
+            }
+            if (Math.abs(blkElevOff) > 0.001) {
+                for (let q = bld0; q < bld.length; q++) bld[q][5] += blkElevOff;
+                for (let q = sp0; q < specials.length; q++) specials[q][5] += blkElevOff;
+                for (let q = ex0; q < exitSigns.length; q++) exitSigns[q][5] += blkElevOff;
+            }
             continue;
         }
 
@@ -132,81 +172,260 @@ export function buildCity(c, parent) {
                 accent: '#38bdf8'
             };
             const sgn = j >= 0 ? 1 : -1;
-            blockPaintList.push({ kind: 'plot', zone, plot, bx, by, sgn });
+            blockPaintList.push({
+                kind: 'plot', zone, plot, bx, by, sgn,
+                bw: blk.bw || bw, bh: blk.bh || bh, rotOff: blk.rotOff || 0,
+                localEdges: blk.localEdges || null,
+                curbPts: blk.curbPts || null
+            });
 
-            const pxOff = bw / 2 - 9.0;
-            const pyOff = bh / 2 - 11.0;
+            const pRot = blk.rotOff || 0;
+            const pCb = Math.cos(pRot);
+            const pSb = Math.sin(pRot);
+            const pxOff = (blk.bw || bw) / 2 - 9.0;
+            const pyOff = (blk.bh || bh) / 2 - 11.0;
             for (const sx of [-1, 1]) {
                 for (const sy of [-1, 1]) {
-                    const lx = bx + sx * pxOff;
-                    const ly = by + sy * pyOff;
+                    const dx = sx * pxOff;
+                    const dy = sy * pyOff;
+                    const lx = bx + dx * pCb - dy * pSb;
+                    const ly = by + dx * pSb + dy * pCb;
                     if (!nearHw(lx, ly, 3) && rv(lx, ly) > 26 && Math.hypot(lx, ly) < terraceR - 4) {
-                        lamps.push([c.sc + lx * ca - ly * sa, c.zc + lx * sa + ly * ca, baseH]);
+                        lamps.push([c.sc + lx * ca - ly * sa, c.zc + lx * sa + ly * ca, elevAtLocal(lx, ly)]);
                     }
                 }
             }
             continue;
         }
 
-        // Urban Park Block (with a compact Hoverbike Solar Recharge Station off the entrance walkway)
+        // Urban Park Block (oval, radial_plaza, meadow_pond, terraced_meadow, or river_greenway)
         if (zone === 'park') {
-            const chSpot = pickParkChargerSpot(bx, by, bw, bh, rv, nearHw, terraceR);
-            blockPaintList.push({ kind: 'park', bx, by, charger: chSpot });
-            if (chSpot) {
-                const ws = c.sc + chSpot.lx * ca - chSpot.ly * sa;
-                const wz = c.zc + chSpot.lx * sa + chSpot.ly * ca;
-                parkChargerSpecs.push({
-                    id: `${c.cyl}|${c.seed}|park|${i},${j}`,
-                    ws,
-                    wz,
-                    head: c.a + chSpot.headOff
-                });
+            const pBW = blk.bw || bw;
+            const pBH = blk.bh || bh;
+            const pRot = blk.rotOff || 0;
+            const pCb = Math.cos(pRot);
+            const pSb = Math.sin(pRot);
+            const pStyle = blk.parkStyle || 'oval';
+            blockPaintList.push({
+                kind: 'park', bx, by, bw: pBW, bh: pBH, rotOff: pRot, parkStyle: pStyle,
+                charger: null, localEdges: blk.localEdges || null,
+                curbPts: blk.curbPts || null
+            });
+            const curbPoly = blk.curbPts && blk.curbPts.length >= 3 ? blk.curbPts : null;
+            const insideCurbSafe = (px, py) => {
+                if (!curbPoly) return true;
+                if (!pointInPolygon(px, py, curbPoly)) return false;
+                // Keep tree trunks >= 4.2 m inside the curb edge so foliage never overhangs the street
+                for (let ei = 0; ei < curbPoly.length; ei++) {
+                    const a = curbPoly[ei], b = curbPoly[(ei + 1) % curbPoly.length];
+                    const ex = b[0] - a[0], ey = b[1] - a[1];
+                    const l2 = ex * ex + ey * ey || 1;
+                    const t = Math.max(0, Math.min(1, ((px - a[0]) * ex + (py - a[1]) * ey) / l2));
+                    if (Math.hypot(px - (a[0] + t * ex), py - (a[1] + t * ey)) < 4.2) return false;
+                }
+                return true;
+            };
+            let minPX = bx - pBW * 0.5, maxPX = bx + pBW * 0.5, minPY = by - pBH * 0.5, maxPY = by + pBH * 0.5;
+            if (curbPoly) {
+                minPX = 1e9; maxPX = -1e9; minPY = 1e9; maxPY = -1e9;
+                for (let ci = 0; ci < curbPoly.length; ci++) {
+                    if (curbPoly[ci][0] < minPX) minPX = curbPoly[ci][0];
+                    if (curbPoly[ci][0] > maxPX) maxPX = curbPoly[ci][0];
+                    if (curbPoly[ci][1] < minPY) minPY = curbPoly[ci][1];
+                    if (curbPoly[ci][1] > maxPY) maxPY = curbPoly[ci][1];
+                }
             }
-            for (let t = 0; t < 90; t++) {
-                const tx = bx + (bRnd() - 0.5) * (bw - 10);
-                const ty = by + (bRnd() - 0.5) * (bh - 10);
-                const pine = bRnd() < 0.25;
-                if (Math.hypot(tx - bx, ty - by) < 11 || Math.abs(tx - bx) < 2.5 || Math.abs(ty - by) < 2.5) continue;
-                if (chSpot && Math.hypot(tx - chSpot.lx, ty - chSpot.ly) < 7.8) continue;
+            const treeCount = pStyle === 'pocket_grove'
+                ? Math.max(8, Math.min(46, Math.round((blk.faceArea || (pBW * pBH)) / 145)))
+                : pStyle === 'river_greenway'
+                    ? 68
+                    : pStyle === 'radial_plaza'
+                        ? 54
+                        : 84;
+            const attempts = curbPoly ? treeCount * 2 : treeCount;
+            let placed = 0;
+            for (let t = 0; t < attempts && placed < treeCount; t++) {
+                let tx, ty, dx, dy;
+                if (curbPoly) {
+                    tx = minPX + bRnd() * (maxPX - minPX);
+                    ty = minPY + bRnd() * (maxPY - minPY);
+                    if (!insideCurbSafe(tx, ty)) continue;
+                    const rx = tx - bx, ry = ty - by;
+                    dx = rx * pCb + ry * pSb;
+                    dy = -rx * pSb + ry * pCb;
+                } else {
+                    dx = (bRnd() - 0.5) * (pBW - 10);
+                    dy = (bRnd() - 0.5) * (pBH - 10);
+                    tx = bx + dx * pCb - dy * pSb;
+                    ty = by + dx * pSb + dy * pCb;
+                }
+                const pine = bRnd() < (pStyle === 'terraced_meadow' ? 0.45 : 0.25);
+                if (pStyle === 'radial_plaza' && Math.hypot(dx, dy) < 22) continue;
+                if (pStyle === 'meadow_pond' && Math.hypot(dx - 8, dy + 6) < 16) continue;
+                if (pStyle !== 'pocket_grove' && (Math.hypot(dx, dy) < 11 || Math.abs(dx) < 2.8 || Math.abs(dy) < 2.8)) continue;
+                if (pStyle === 'pocket_grove' && Math.hypot(dx, dy) < 6.5) continue;
                 addTree(tx, ty, pine ? 7 + bRnd() * 7 : 5 + bRnd() * 7, pine ? 1 : 0, 4);
+                placed++;
             }
             continue;
         }
 
         // Standard Built City Block (0 = Downtown Towers, 1 = Midrise Apartments, 2 = Houses)
+        const blkW = blk.bw || bw;
+        const blkH = blk.bh || bh;
+        const rotOff = blk.rotOff || 0;
+        const cb = Math.cos(rotOff);
+        const sb = Math.sin(rotOff);
+        const toCity = (dx, dy) => [bx + dx * cb - dy * sb, by + dx * sb + dy * cb];
         const zoneIdx = zone === 'downtown' ? 0 : zone === 'midrise' ? 1 : 2;
+
+        // Planar Road-Graph Cities: True Curb-Frontage Subdivision along every bounding street edge
+        // of `blk.curbPts` so every house faces its own road and every driveway joins the curb 0.00 m flush!
+        if (c.planarGraph && blk.curbPts && blk.curbPts.length >= 3) {
+            const lots = subdivideCurbFrontageLots(blk, { zoneIdx, bRnd, rv, nearHw, terraceR });
+            const blockDriveways = [];
+            blockPaintList.push({
+                kind: 'zone', zoneIdx, bx, by, bw: blkW, bh: blkH, rotOff: 0,
+                curbFrontage: true,
+                driveways: blockDriveways,
+                curbPts: blk.curbPts
+            });
+
+            for (let li = 0; li < lots.length; li++) {
+                const lot = lots[li];
+                const f = lot.facing;
+                const lRot = lot.rotOff;
+                const col = PAL[zoneIdx][bRnd() * PAL[zoneIdx].length | 0];
+                const bSeed = Math.abs((c.seed * 193) ^ (i * 73856093) ^ (lot.edgeIdx * 19349663) ^ (lot.q * 83492791) ^ (li * 1337));
+                const mBStart = bld.length;
+                const mTStart = towerBld.length;
+                const mSStart = specials.length;
+                const mEStart = exitSigns.length;
+                const colStart = boxCols.length;
+                const bElevOff = blk.padElevOff != null ? blk.padElevOff : (elevAtLocal(lot.lx, lot.ly) - baseH);
+
+                let h, floors, floorH, type, label, roofCol = null, garageMeta = null;
+                if (zoneIdx === 0) {
+                    type = 'tower';
+                    floorH = 4.0;
+                    floors = 8 + Math.floor(Math.pow(bRnd(), 1.6) * 13);
+                    h = floors * floorH;
+                    label = `Tower (${floors}F)`;
+                    pushBoxCol(lot.lx, lot.ly, lot.w, lot.dd, 0, h, lRot, bElevOff);
+                    exitSigns.push([lot.exLoc[0], lot.exLoc[1], 0.85, 0.14, 0.30, 2.65 + bElevOff, lRot]);
+                } else if (zoneIdx === 1) {
+                    type = 'apartment';
+                    floorH = 3.4;
+                    floors = 3 + Math.floor(bRnd() * 4);
+                    h = floors * floorH;
+                    label = `Apartments (${floors}F)`;
+                    pushBoxCol(lot.lx, lot.ly, lot.w, lot.dd, 0, h, lRot, bElevOff);
+                    exitSigns.push([lot.exLoc[0], lot.exLoc[1], 0.80, 0.14, 0.28, 2.58 + bElevOff, lRot]);
+                } else {
+                    type = 'house';
+                    floorH = 3.2;
+                    floors = bRnd() < 0.55 ? 2 : 1;
+                    h = floors * floorH + 0.1;
+                    roofCol = ROOFS[bRnd() * ROOFS.length | 0];
+                    label = floors === 2 ? '2-Story House' : '1-Story House';
+
+                    pushBoxCol(lot.lx, lot.ly, lot.w, lot.dd, 0, h, lRot, bElevOff);
+                    const rh = 2.2 + bRnd() * 1.3;
+                    roofs.push([lot.lx, lot.ly, lot.w + 0.9, lot.dd + 0.9, rh, h + bElevOff, roofCol, lRot]);
+                    pushBoxCol(lot.lx, lot.ly, lot.w * 0.65, lot.dd * 0.65, h, h + rh * 0.55, lRot, bElevOff);
+                    pushBoxCol(lot.gx, lot.gy, lot.gW, lot.gD, 0, lot.gH + 0.24, lRot, bElevOff);
+
+                    garageMeta = { side: lot.gSide, w: lot.gW, d: lot.gD, h: lot.gH, frontProud: 0.30 };
+                    if (lot.driveway) blockDriveways.push(lot.driveway);
+                    houseBasementCuts.push({ lx: lot.lx, ly: lot.ly, w: lot.w - 0.72, d: lot.dd - 0.72, rotOff: lRot });
+                }
+
+                const bMeta = registerBuilding({
+                    seed: bSeed,
+                    type,
+                    label,
+                    lx: lot.lx, ly: lot.ly,
+                    w: lot.w, d: lot.dd, h,
+                    floors, floorH,
+                    rotOff: lRot,
+                    elevOff: bElevOff,
+                    unloadW: garageMeta ? lot.w + garageMeta.w * 2 + 2 : lot.w,
+                    col, roofCol,
+                    garage: garageMeta,
+                    facing: f,
+                    mBIdx: Array.from({ length: bld.length - mBStart }, (_, k2) => mBStart + k2),
+                    mTIdx: Array.from({ length: towerBld.length - mTStart }, (_, k2) => mTStart + k2),
+                    mSIdx: Array.from({ length: specials.length - mSStart }, (_, k2) => mSStart + k2),
+                    mEIdx: Array.from({ length: exitSigns.length - mEStart }, (_, k2) => mEStart + k2),
+                    colStart, colEnd: boxCols.length
+                });
+
+                if (type === 'house') bMeta.extRanges = buildHouseExterior(ext, bMeta);
+                else if (type === 'apartment') bMeta.extRanges = buildApartmentExterior(ext, bMeta);
+                else if (type === 'tower') bMeta.extRanges = buildTowerExterior(ext, bMeta);
+
+                if (type === 'house' && lot.yardSign && (isHouseForSale(bMeta) || ownsBuilding(getBuildingKey(bMeta)))) {
+                    const [sx, sy] = lot.yardSign;
+                    if (Math.hypot(sx, sy) < terraceR - 6 && rv(sx, sy) > 26) {
+                        yardSignSpecs.push({
+                            bldg: bMeta,
+                            ws: c.sc + sx * ca - sy * sa,
+                            wz: c.zc + sx * sa + sy * ca,
+                            head: (f > 0 ? c.a : c.a + Math.PI) + lRot,
+                            baseH: elevAtLocal(sx, sy)
+                        });
+                    }
+                }
+                if (lot.treeSpot) {
+                    const [tx, ty] = lot.treeSpot;
+                    if (pointInPolygon(tx, ty, blk.curbPts)) {
+                        addTree(tx, ty, (zoneIdx === 1 ? 6 : 5) + bRnd() * 4, 0, 4);
+                    }
+                }
+            }
+            continue;
+        }
+
         const lw = zoneIdx === 0 ? 44.5 : zoneIdx === 1 ? 22.25 : 15;
-        const nx = Math.round((bw - 7) / lw);
-        const rd = (bh - 11) / 2;
-        const cw = (bw - 7) / nx;
-        const cut = zoneIdx >= 1 && h0 > 0.5 ? Math.floor(nx / 2) : -1;
+        const nx = Math.max(1, Math.round((blkW - 7) / lw));
+        const rd = (blkH - 11) / 2;
+        const cw = (blkW - 7) / nx;
+        const cut = zoneIdx >= 1 && h0 > 0.5 && nx >= 3 ? Math.floor(nx / 2) : -1;
         const blockDriveways = [];
 
-        blockPaintList.push({ kind: 'zone', zoneIdx, bx, by, cw, cut, driveways: blockDriveways });
+        blockPaintList.push({
+            kind: 'zone', zoneIdx, bx, by, bw: blkW, bh: blkH, rotOff, cw, cut,
+            driveways: blockDriveways, localEdges: blk.localEdges || null,
+            curbPts: blk.curbPts || null
+        });
 
         if (cut >= 0) {
-            const cxq = bx - (bw - 7) / 2 + (cut + 0.5) * cw;
+            const cxLocal = -(blkW - 7) / 2 + (cut + 0.5) * cw;
             for (let t = 0; t < 6; t++) {
                 for (const sd of [-1, 1]) {
-                    if (t !== 2 && t !== 3) addTree(cxq + sd * (cw / 2 - 2.5), by + (t - 2.5) * 17, 5 + bRnd() * 3, 0, 4);
+                    if (t !== 2 && t !== 3) {
+                        const [tx, ty] = toCity(cxLocal + sd * (cw / 2 - 2.5), (t - 2.5) * 17);
+                        addTree(tx, ty, 5 + bRnd() * 3, 0, 4);
+                    }
                 }
             }
         }
 
         for (let r2 = 0; r2 < 2; r2++) {
             for (let q = 0; q < nx; q++) {
-                const lotX = bx - (bw - 7) / 2 + (q + 0.5) * cw;
-                const ly = by + (r2 ? 1 : -1) * (rd / 2 + 2);
+                const lotDX = -(blkW - 7) / 2 + (q + 0.5) * cw;
+                const lyLocal = (r2 ? 1 : -1) * (rd / 2 + 2);
+                const [testX, testY] = toCity(lotDX, lyLocal);
                 const bPad = Math.max(cw, rd) / 2;
                 if (
                     q === cut ||
-                    rv(lotX, ly) < 42 + bPad * 0.45 ||
-                    Math.hypot(lotX, ly) + bPad > terraceR - 8 ||
-                    nearHw(lotX, ly, bPad + 4) ||
+                    rv(testX, testY) < 42 + bPad * 0.45 ||
+                    Math.hypot(testX, testY) + bPad > terraceR - 8 ||
+                    nearHw(testX, testY, bPad + 4) ||
                     (zoneIdx === 2 && bRnd() < 0.08)
                 ) continue;
 
-                let lx = lotX;
+                let dxLoc = lotDX;
                 const f = r2 ? 1 : -1;
                 const col = PAL[zoneIdx][bRnd() * PAL[zoneIdx].length | 0];
                 const bSeed = Math.abs((c.seed * 193) ^ (i * 73856093) ^ (j * 19349663) ^ (q * 83492791) ^ (r2 * 1337));
@@ -217,6 +436,7 @@ export function buildCity(c, parent) {
                 const colStart = boxCols.length;
 
                 let w, dd, h, floors, floorH, type, label, roofCol = null, garageMeta = null;
+                let lx, ly, bElevOff;
 
                 if (zoneIdx === 0) {
                     type = 'tower';
@@ -226,10 +446,12 @@ export function buildCity(c, parent) {
                     floors = 8 + Math.floor(Math.pow(bRnd(), 1.6) * 13);
                     h = floors * floorH;
                     label = `Tower (${floors}F)`;
+                    [lx, ly] = toCity(dxLoc, lyLocal);
+                    bElevOff = elevAtLocal(lx, ly) - baseH;
 
-                    // Keep solid exterior colliders & rear EXIT sign; true curtain-wall shell builds via `ext`
-                    pushBoxCol(lx, ly, w, dd, 0, h);
-                    exitSigns.push([lx, ly - f * (dd / 2 + 0.26), 0.85, 0.14, 0.30, 2.65]);
+                    pushBoxCol(lx, ly, w, dd, 0, h, rotOff, bElevOff);
+                    const [exX, exY] = toCity(dxLoc, lyLocal - f * (dd / 2 + 0.26));
+                    exitSigns.push([exX, exY, 0.85, 0.14, 0.30, 2.65 + bElevOff, rotOff]);
                 } else if (zoneIdx === 1) {
                     type = 'apartment';
                     w = cw - 2.0;
@@ -238,10 +460,12 @@ export function buildCity(c, parent) {
                     floors = 3 + Math.floor(bRnd() * 4);
                     h = floors * floorH;
                     label = `Apartments (${floors}F)`;
+                    [lx, ly] = toCity(dxLoc, lyLocal);
+                    bElevOff = elevAtLocal(lx, ly) - baseH;
 
-                    // Keep solid exterior collider & rear EXIT sign; true recessed-window + glass-balcony shell builds via `ext`
-                    pushBoxCol(lx, ly, w, dd, 0, h);
-                    exitSigns.push([lx, ly - f * (dd / 2 + 0.26), 0.80, 0.14, 0.28, 2.58]);
+                    pushBoxCol(lx, ly, w, dd, 0, h, rotOff, bElevOff);
+                    const [exX, exY] = toCity(dxLoc, lyLocal - f * (dd / 2 + 0.26));
+                    exitSigns.push([exX, exY, 0.80, 0.14, 0.28, 2.58 + bElevOff, rotOff]);
                 } else {
                     type = 'house';
                     w = 8.4;
@@ -256,36 +480,40 @@ export function buildCity(c, parent) {
                     const gW = 3.70;
                     const gD = 6.50;
                     const gH = 3.15;
-                    lx = lotX - gSide * 1.85;
-                    const gx = lx + gSide * (w / 2 + gW / 2);
-                    const frontY = ly + f * (dd / 2);
-                    const gFrontY = frontY + f * 0.30;
-                    const gy = gFrontY - f * (gD / 2);
+                    dxLoc = lotDX - gSide * 1.85;
+                    const gxLoc = dxLoc + gSide * (w / 2 + gW / 2);
+                    const frontYLoc = lyLocal + f * (dd / 2);
+                    const gFrontYLoc = frontYLoc + f * 0.30;
+                    const gyLoc = gFrontYLoc - f * (gD / 2);
 
-                    // Pitched roof stays in `mR` (remains visible even when walk-in interior loads);
-                    // walls, recessed windows, porch & attached garage build cleanly via `ext`!
-                    pushBoxCol(lx, ly, w, dd, 0, h);
+                    [lx, ly] = toCity(dxLoc, lyLocal);
+                    const [gx, gy] = toCity(gxLoc, gyLoc);
+                    bElevOff = elevAtLocal(lx, ly) - baseH;
+
+                    pushBoxCol(lx, ly, w, dd, 0, h, rotOff, bElevOff);
                     const rh = 2.2 + bRnd() * 1.3;
-                    roofs.push([lx, ly, w + 0.9, dd + 0.9, rh, h, roofCol]);
-                    pushBoxCol(lx, ly, w * 0.65, dd * 0.65, h, h + rh * 0.55);
-                    pushBoxCol(gx, gy, gW, gD, 0, gH + 0.24);
+                    roofs.push([lx, ly, w + 0.9, dd + 0.9, rh, h + bElevOff, roofCol, rotOff]);
+                    pushBoxCol(lx, ly, w * 0.65, dd * 0.65, h, h + rh * 0.55, rotOff, bElevOff);
+                    pushBoxCol(gx, gy, gW, gD, 0, gH + 0.24, rotOff, bElevOff);
 
                     garageMeta = { side: gSide, w: gW, d: gD, h: gH, frontProud: 0.30 };
+                    houseBasementCuts.push({ lx, ly, w: w - 0.72, d: dd - 0.72, rotOff });
 
-                    const curbY = by + f * (bh / 2);
-                    const swInY = by + f * (bh / 2 - 3.5);
+                    const curbYLoc = f * (blkH / 2);
+                    const swInYLoc = f * (blkH / 2 - 3.5);
+                    const [cGX, cGY] = toCity(gxLoc, curbYLoc);
                     if (
-                        rv(gx, curbY) > 26 &&
-                        Math.hypot(gx, curbY) < terraceR - 5 &&
-                        !nearHw(gx, curbY, 2)
+                        rv(cGX, cGY) > 26 &&
+                        Math.hypot(cGX, cGY) < terraceR - 5 &&
+                        !nearHw(cGX, cGY, 2)
                     ) {
                         blockDriveways.push({
-                            gx,
-                            gFrontY,
-                            lx,
-                            frontY,
-                            curbY,
-                            swInY,
+                            gx: bx + gxLoc,
+                            gFrontY: by + gFrontYLoc,
+                            lx: bx + dxLoc,
+                            frontY: by + frontYLoc,
+                            curbY: by + curbYLoc,
+                            swInY: by + swInYLoc,
                             f,
                             gSide
                         });
@@ -299,6 +527,8 @@ export function buildCity(c, parent) {
                     lx, ly,
                     w, d: dd, h,
                     floors, floorH,
+                    rotOff,
+                    elevOff: bElevOff,
                     unloadW: garageMeta ? w + garageMeta.w * 2 + 2 : w,
                     col, roofCol,
                     garage: garageMeta,
@@ -318,14 +548,14 @@ export function buildCity(c, parent) {
                 // Place a readable 3D Front-Yard Real Estate Sign for every For-Sale or Owned house
                 if (type === 'house' && (isHouseForSale(bMeta) || ownsBuilding(getBuildingKey(bMeta)))) {
                     const gSide = garageMeta ? garageMeta.side : 1;
-                    const sx = lx - gSide * 3.05;
-                    const sy = ly + f * (dd / 2 + 3.65);
+                    const [sx, sy] = toCity(dxLoc - gSide * 3.05, lyLocal + f * (dd / 2 + 3.65));
                     if (Math.hypot(sx, sy) < terraceR - 6 && rv(sx, sy) > 26) {
                         yardSignSpecs.push({
                             bldg: bMeta,
                             ws: c.sc + sx * ca - sy * sa,
                             wz: c.zc + sx * sa + sy * ca,
-                            head: f > 0 ? c.a : c.a + Math.PI
+                            head: (f > 0 ? c.a : c.a + Math.PI) + rotOff,
+                            baseH: elevAtLocal(sx, sy)
                         });
                     }
                 }
@@ -333,12 +563,40 @@ export function buildCity(c, parent) {
                 const sg = r2 ? 1 : -1;
                 if (zoneIdx === 2 && bRnd() < 0.72) {
                     const tSide = garageMeta ? -garageMeta.side : (bRnd() < 0.5 ? -1 : 1);
-                    addTree(lx + tSide * (1.2 + bRnd() * 2.0), ly + sg * (dd / 2 + 6.4 + bRnd() * 3.0), 5 + bRnd() * 4, 0, 4);
+                    const [tx, ty] = toCity(dxLoc + tSide * (1.2 + bRnd() * 2.0), lyLocal + sg * (dd / 2 + 6.4 + bRnd() * 3.0));
+                    addTree(tx, ty, 5 + bRnd() * 4, 0, 4);
                 }
-                if (zoneIdx === 1 && bRnd() < 0.35) addTree(lx + (bRnd() - 0.5) * (cw - 3), ly + sg * (dd / 2 + 4.0), 6 + bRnd() * 4, 0, 4);
+                if (zoneIdx === 1 && bRnd() < 0.35) {
+                    const [tx, ty] = toCity(dxLoc + (bRnd() - 0.5) * (cw - 3), lyLocal + sg * (dd / 2 + 4.0));
+                    addTree(tx, ty, 6 + bRnd() * 4, 0, 4);
+                }
             }
         }
     }
+
+    // Grand Central Park botanical groves (for `terraced_amphitheater`)
+    if (c.centralPark) {
+        const cp = c.centralPark;
+        const cpRnd = mulberry(c.seed * 521 + 41);
+        for (let t = 0; t < 165; t++) {
+            const ang = cpRnd() * Math.PI * 2;
+            const rr = 0.24 + 0.72 * Math.sqrt(cpRnd());
+            const tx = cp.cx + Math.cos(ang) * cp.rx * rr;
+            const ty = cp.cy + Math.sin(ang) * cp.ry * rr;
+            if (cp.curbPts && cp.curbPts.length >= 3 && !pointInPolygon(tx, ty, cp.curbPts)) continue;
+            if (Math.hypot(tx, ty) < 34) continue; // Keep central botanical pond & amphitheater clear!
+            if (Math.abs(ty) < 6.5 || Math.abs(tx) < 6.5) continue; // Keep grand cross-park promenades clear!
+            const pine = cpRnd() < 0.32;
+            addTree(tx, ty, pine ? 7 + cpRnd() * 7 : 5 + cpRnd() * 7, pine ? 1 : 0, 3);
+        }
+    }
+
+    // LAST-PASS IN-CITY HOVERBIKE RECHARGE STATION PLACEMENT:
+    // Placed strictly AFTER all roads, buildings, parks, retaining walls, ramps, stairs, and trees
+    // are finalized — maximizing travel-distance coverage with zero road/structure conflicts!
+    const { specs: parkChargerSpecs, decalPads: cityChargerPads } = placeCityHoverbikeChargers(c, {
+        activeBlocks, buildings, trees, terraceR, rv, nearHw, elevAtLocal, bw, bh
+    });
 
     // Street grid lines & crosswalks
     const vxs = [];
@@ -349,18 +607,32 @@ export function buildCity(c, parent) {
     // 2. Crisp 2x2 Tiled Curved City Decals (delegated to `cityBlocks/decalPainter.js`)
     const grp = new THREE.Group();
     const decalMats = buildCityDecalTiles(c, grp, {
-        blockPaintList, vxs, hys, has, terraceR, hs, baseH, n, m
+        blockPaintList, cityChargerPads, houseBasementCuts, vxs, hys, has, terraceR, hs, baseH, n, m
     });
 
-    // 4 perimeter lamps & 4 ornamental trees on the roundabout island
-    for (let k2 = 0; k2 < 4; k2++) {
-        const ang = (k2 * Math.PI) / 2 + Math.PI / 4;
-        const lx = Math.cos(ang) * 26.8;
-        const ly = Math.sin(ang) * 26.8;
-        lamps.push([c.sc + lx * ca - ly * sa, c.zc + lx * sa + ly * ca, baseH]);
-        const tx = Math.cos(ang) * 7.9;
-        const ty = Math.sin(ang) * 7.9;
-        trees.push([tx, ty, 6.5, 0, baseH + 0.35]);
+    // Perimeter lamps & ornamental trees on all active roundabouts (`c.roundabouts` or central default)
+    const activeRoundabouts = (c.roundabouts && c.roundabouts.length)
+        ? c.roundabouts
+        : (c.hasRoundabout !== false ? [{ x: 0, y: 0, rOuter: 24.0, rIsland: 10.2, isMain: true }] : []);
+
+    for (let rbi = 0; rbi < activeRoundabouts.length; rbi++) {
+        const rb = activeRoundabouts[rbi];
+        const rbElev = elevAtLocal(rb.x, rb.y);
+        const lampR = (rb.rOuter || 24.0) + 2.6;
+        const treeR = (rb.rIsland || 10.2) * 0.74;
+        for (let k2 = 0; k2 < 4; k2++) {
+            const ang = (k2 * Math.PI) / 2 + Math.PI / 4;
+            const lx = rb.x + Math.cos(ang) * lampR;
+            const ly = rb.y + Math.sin(ang) * lampR;
+            if (rv(lx, ly) > 26 && Math.hypot(lx, ly) < terraceR - 4) {
+                lamps.push([c.sc + lx * ca - ly * sa, c.zc + lx * sa + ly * ca, elevAtLocal(lx, ly)]);
+            }
+            if (rb.isMain) {
+                const tx = rb.x + Math.cos(ang) * treeR;
+                const ty = rb.y + Math.sin(ang) * treeR;
+                trees.push([tx, ty, 6.2, 0, rbElev + 0.35]);
+            }
+        }
     }
 
     // Surrounding woodland
@@ -384,13 +656,13 @@ export function buildCity(c, parent) {
 
     const dum = new THREE.Object3D();
     const col = new THREE.Color();
-    const put = (mesh, idx, x, y, bs, sx, sy, sz, color) => {
+    const put = (mesh, idx, x, y, bs, sx, sy, sz, color, rotOff = 0) => {
         const s = c.sc + x * ca - y * sa;
         const z = c.zc + x * sa + y * ca;
         const th = c.thv + s / R;
         const rr = R - (baseH + bs);
         dum.position.set(Math.sin(th) * rr, -Math.cos(th) * rr, z);
-        dum.rotation.set(0, -c.a, th, 'ZYX');
+        dum.rotation.set(0, -(c.a + rotOff), th, 'ZYX');
         dum.scale.set(sx, sy, sz);
         dum.updateMatrix();
         mesh.setMatrixAt(idx, dum.matrix);
@@ -402,10 +674,10 @@ export function buildCity(c, parent) {
     const mR = mkInst(grp, A.roof, A.rMat, roofs.length);
     const mS = mkInst(grp, A.box, A.rMat, specials.length);
     const mE = mkInst(grp, A.box, A.greenGlow, exitSigns.length);
-    bld.forEach((b, i) => put(mB, i, b[0], b[1], b[5], b[2], b[4], b[3], b[6]));
-    towerBld.forEach((b, i) => put(mT, i, b[0], b[1], b[5], b[2], b[4], b[3], b[6]));
-    roofs.forEach((r, i) => put(mR, i, r[0], r[1], r[5], r[2], r[4], r[3], r[6]));
-    specials.forEach((sp, i) => put(mS, i, sp[0], sp[1], sp[5], sp[2], sp[4], sp[3], sp[6]));
+    bld.forEach((b, i) => put(mB, i, b[0], b[1], b[5], b[2], b[4], b[3], b[6], b[7] || 0));
+    towerBld.forEach((b, i) => put(mT, i, b[0], b[1], b[5], b[2], b[4], b[3], b[6], b[7] || 0));
+    roofs.forEach((r, i) => put(mR, i, r[0], r[1], r[5], r[2], r[4], r[3], r[6], r[7] || 0));
+    specials.forEach((sp, i) => put(mS, i, sp[0], sp[1], sp[5], sp[2], sp[4], sp[3], sp[6], sp[7] || 0));
     if (mE) {
         exitSigns.forEach((es, i) => {
             const s = c.sc + es[0] * ca - es[1] * sa;
@@ -413,7 +685,7 @@ export function buildCity(c, parent) {
             const th = c.thv + s / R;
             const rr = R - (baseH + es[5]);
             dum.position.set(Math.sin(th) * rr, -Math.cos(th) * rr, z);
-            dum.rotation.set(0, -c.a, th, 'ZYX');
+            dum.rotation.set(0, -(c.a + (es[6] || 0)), th, 'ZYX');
             dum.scale.set(es[2], es[4], es[3]);
             dum.updateMatrix();
             mE.setMatrixAt(i, dum.matrix);
@@ -428,15 +700,16 @@ export function buildCity(c, parent) {
     const yardSigns = [];
     for (let i = 0; i < yardSignSpecs.length; i++) {
         const sp = yardSignSpecs[i];
+        const spBaseH = sp.baseH != null ? sp.baseH : baseH;
         const signGrp = createYardSignGroup(sp.bldg);
-        positionOnCylinder(signGrp, c.thv + sp.ws / R, sp.wz, baseH + 0.10, sp.head);
+        positionOnCylinder(signGrp, c.thv + sp.ws / R, sp.wz, spBaseH + 0.10, sp.head);
         grp.add(signGrp);
         yardSigns.push({
             cyl: c.cyl,
             thv: c.thv,
             s: sp.ws,
             z: sp.wz,
-            baseH,
+            baseH: spBaseH,
             bldg: sp.bldg,
             group: signGrp,
             board: signGrp.userData.board,
@@ -448,8 +721,9 @@ export function buildCity(c, parent) {
     const parkChargers = [];
     for (let i = 0; i < parkChargerSpecs.length; i++) {
         const sp = parkChargerSpecs[i];
+        const chBaseH = sp.baseH != null ? sp.baseH : baseH;
         const chGrp = createParkChargerGroup();
-        positionOnCylinder(chGrp, c.thv + sp.ws / R, sp.wz, baseH + 0.10, sp.head);
+        positionOnCylinder(chGrp, c.thv + sp.ws / R, sp.wz, chBaseH + 0.10, sp.head);
         grp.add(chGrp);
 
         const chCs = Math.cos(sp.head);
@@ -458,14 +732,15 @@ export function buildCity(c, parent) {
 
         // Compact colliders strictly for the side charging pedestal & rear canopy posts (pad stays 100% open!)
         const [pedS, pedZ] = toChW(-0.35, 1.38);
-        boxCols.push(pedS, pedZ, 0.28, 0.24, baseH, baseH + 1.65, chCs, chSn);
+        boxCols.push(pedS, pedZ, 0.28, 0.24, chBaseH, chBaseH + 1.65, chCs, chSn);
         for (const pz of [-1.24, 1.24]) {
             const [pS, pZ] = toChW(-1.62, pz);
-            boxCols.push(pS, pZ, 0.12, 0.12, baseH, baseH + 2.75, chCs, chSn);
+            boxCols.push(pS, pZ, 0.12, 0.12, chBaseH, chBaseH + 2.75, chCs, chSn);
         }
 
         parkChargers.push({
             id: sp.id,
+            label: sp.label || undefined,
             cyl: c.cyl,
             thv: c.thv,
             s: sp.ws,
@@ -473,7 +748,7 @@ export function buildCity(c, parent) {
             pedS,
             pedZ,
             head: sp.head,
-            baseH,
+            baseH: chBaseH,
             group: chGrp,
             hitMesh: chGrp.userData.hitMesh,
             ringMat: chGrp.userData.ringMat,
@@ -490,13 +765,24 @@ export function buildCity(c, parent) {
         cylCols.push(ws, wz, 0.42, g0, g0 + t[2]);
     });
 
-    const mIsland = mkInst(grp, A.cyl, A.rMat, 3);
-    placeAt(mIsland, 0, c.thv, c.sc, c.zc, baseH - 0.06, 10.2, 0.44, 10.2, 0, '#4d9a52');
-    placeAt(mIsland, 1, c.thv, c.sc, c.zc, baseH + 0.35, 3.6, 0.65, 3.6, 0, '#cbd5e1');
-    placeAt(mIsland, 2, c.thv, c.sc, c.zc, baseH + 0.95, 1.1, 3.4, 1.1, 0, '#94a3b8');
-    cylCols.push(c.sc, c.zc, 10.2, baseH, baseH + 0.38);
-    cylCols.push(c.sc, c.zc, 3.6, baseH + 0.35, baseH + 1.0);
-    cylCols.push(c.sc, c.zc, 1.15, baseH + 0.95, baseH + 4.35);
+    if (activeRoundabouts.length) {
+        const mIsland = mkInst(grp, A.cyl, A.rMat, activeRoundabouts.length * 3);
+        for (let rbi = 0; rbi < activeRoundabouts.length; rbi++) {
+            const rb = activeRoundabouts[rbi];
+            const rbBaseH = elevAtLocal(rb.x, rb.y);
+            const rbS = c.sc + rb.x * ca - rb.y * sa;
+            const rbZ = c.zc + rb.x * sa + rb.y * ca;
+            const rIsl = rb.rIsland || 10.2;
+            const rPed = Math.max(2.6, rIsl * 0.35);
+            const rOb = Math.max(0.85, rIsl * 0.11);
+            placeAt(mIsland, rbi * 3 + 0, c.thv, rbS, rbZ, rbBaseH - 0.06, rIsl, 0.44, rIsl, 0, '#4d9a52');
+            placeAt(mIsland, rbi * 3 + 1, c.thv, rbS, rbZ, rbBaseH + 0.35, rPed, 0.65, rPed, 0, '#cbd5e1');
+            placeAt(mIsland, rbi * 3 + 2, c.thv, rbS, rbZ, rbBaseH + 0.95, rOb, 3.2, rOb, 0, '#94a3b8');
+            cylCols.push(rbS, rbZ, rIsl, rbBaseH, rbBaseH + 0.38);
+            cylCols.push(rbS, rbZ, rPed, rbBaseH + 0.35, rbBaseH + 1.0);
+            cylCols.push(rbS, rbZ, rOb + 0.05, rbBaseH + 0.95, rbBaseH + 4.15);
+        }
+    }
 
     buildCityTerrace(c, grp, vxs, hys, boxCols, lamps);
 

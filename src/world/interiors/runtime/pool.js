@@ -101,10 +101,10 @@ export function normalizeCityTarget(bldg) {
     const sa = Math.sin(c.a);
     bldg.originS = c.sc + bldg.lx * ca - bldg.ly * sa;
     bldg.originZ = c.zc + bldg.lx * sa + bldg.ly * ca;
-    bldg.rot = c.a;
+    bldg.rot = c.a + (bldg.rotOff || 0);
     bldg.cyl = c.cyl;
     bldg.thv = c.thv;
-    bldg.baseH = c.baseH || 0;
+    bldg.baseH = (c.baseH || 0) + (bldg.elevOff || 0);
     bldg.colSource = c;
     bldg._key = `${c.cyl}|city|${c.seed}|${bldg.seed}|${bldg.type}`;
     bldg._normalized = true;

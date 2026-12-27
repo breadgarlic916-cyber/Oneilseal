@@ -10,9 +10,11 @@
  */
 
 import { getCityAssets, placeAt, mkInst, mkLamps } from './assets.js';
+import { getCityElevationAt } from './cityStyles/registry.js';
 import { buildCityCanalBridges } from './cityTerrace/bridges.js';
 import { buildCityCanalQuays, buildCityPerimeterWall } from './cityTerrace/quays.js';
 import { buildEmbankmentOutfalls } from './cityTerrace/outfalls.js';
+import { buildCitySteppedTerraces } from './cityStyles/masterPlanner/terraceStructures.js';
 
 export function buildCityTerrace(c, grp, vxs, hys, boxCols, lamps) {
     const A = getCityAssets();
@@ -39,8 +41,20 @@ export function buildCityTerrace(c, grp, vxs, hys, boxCols, lamps) {
     // 4. Outer-Embankment Stormwater Outfall Headwalls & Curved Downhill Concrete Flumes
     buildEmbankmentOutfalls(c, grp, terraceR, baseH, pushBox, boxCols);
 
-    // 5. Bake all concrete terrace boxes into a single InstancedMesh + place city lamps
+    // 4B. Engineered Inter-Tier Retaining Walls, Grand Pedestrian Staircases & Vehicle Ramp Cheeks
+    if (c.terraceWalls || c.terraceRamps || c.terraceStairs) {
+        buildCitySteppedTerraces(c, baseH, pushBox, boxCols, lamps);
+    }
+
+    // 5. Bake all concrete terrace boxes into a single InstancedMesh + ground EVERY non-bridge lamp
+    // directly onto the exact graded surface `getCityElevationAt(c, s, z)` (zero floating light posts!)
     const mTerrace = mkInst(grp, A.box, A.rMat, boxes.length);
     boxes.forEach((b, i) => placeAt(mTerrace, i, c.thv, b[0], b[1], b[5], b[2], b[3], b[4], b[6], b[7]));
+    for (let i = 0; i < lamps.length; i++) {
+        const l = lamps[i];
+        if (l[3] !== 'bridge') {
+            l[2] = getCityElevationAt(c, l[0], l[1]);
+        }
+    }
     mkLamps(grp, c.thv, lamps, baseH);
 }

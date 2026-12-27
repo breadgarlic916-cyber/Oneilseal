@@ -12,6 +12,7 @@
  */
 
 import { DISTRICT_META, BUILDING_STYLE, getPlayerInCityLocal } from './cityMapData.js';
+import { pointInPolygon } from '../cityStyles/planarGraph.js';
 
 export function createCityMapController(canvas, mapData, { onSelect, onHover } = {}) {
     const ctx = canvas.getContext('2d');
@@ -64,41 +65,38 @@ export function createCityMapController(canvas, mapData, { onSelect, onHover } =
     }
 
     function hitTestEntity(cxCity, cyCity) {
+        const hitRect = (it, pad = 0) => {
+            const dx = cxCity - it.x;
+            const dy = cyCity - it.y;
+            if (!it.rotOff) {
+                return Math.abs(dx) <= it.w * 0.5 + pad && Math.abs(dy) <= it.d * 0.5 + pad;
+            }
+            const cr = Math.cos(-it.rotOff);
+            const sr = Math.sin(-it.rotOff);
+            const lx = dx * cr - dy * sr;
+            const ly = dx * sr + dy * cr;
+            return Math.abs(lx) <= it.w * 0.5 + pad && Math.abs(ly) <= it.d * 0.5 + pad;
+        };
         // 1. Check built structures first (highest precision)
         if (state.layers.buildings) {
             const pad = Math.max(2.0, 6.0 / state.zoom);
             for (let i = mapData.buildings.length - 1; i >= 0; i--) {
                 const b = mapData.buildings[i];
-                if (
-                    Math.abs(cxCity - b.x) <= b.w * 0.5 + pad &&
-                    Math.abs(cyCity - b.y) <= b.d * 0.5 + pad
-                ) {
-                    return b;
-                }
+                if (hitRect(b, pad)) return b;
             }
         }
         // 2. Check Urban Parks
         if (state.layers.parks) {
             for (let i = 0; i < mapData.parks.length; i++) {
                 const pk = mapData.parks[i];
-                if (
-                    Math.abs(cxCity - pk.x) <= pk.w * 0.5 &&
-                    Math.abs(cyCity - pk.y) <= pk.d * 0.5
-                ) {
-                    return pk;
-                }
+                if (pk.curbPts && pk.curbPts.length >= 3 ? pointInPolygon(cxCity, cyCity, pk.curbPts) : hitRect(pk, 0)) return pk;
             }
         }
         // 3. Check Planned Empty Lots
         if (state.layers.plots) {
             for (let i = 0; i < mapData.plots.length; i++) {
                 const pl = mapData.plots[i];
-                if (
-                    Math.abs(cxCity - pl.x) <= pl.w * 0.5 &&
-                    Math.abs(cyCity - pl.y) <= pl.d * 0.5
-                ) {
-                    return pl;
-                }
+                if (pl.curbPts && pl.curbPts.length >= 3 ? pointInPolygon(cxCity, cyCity, pl.curbPts) : hitRect(pl, 0)) return pl;
             }
         }
         return null;
@@ -145,64 +143,168 @@ export function createCityMapController(canvas, mapData, { onSelect, onHover } =
         ctx.save();
         ctx.clip();
 
-        // 1. District Zoning Blocks
+        const tracePoly = (pts) => {
+            ctx.beginPath();
+            for (let i = 0; i < pts.length; i++) {
+                i === 0 ? ctx.moveTo(pts[i][0], pts[i][1]) : ctx.lineTo(pts[i][0], pts[i][1]);
+            }
+            ctx.closePath();
+        };
+
+        // 1. Street Network (Planar Road-Graph single-pass OR Classic Orbital Grid)
+        if (state.layers.roads) {
+            if (mapData.planarGraph && mapData.planarGraph.edges && mapData.planarGraph.edges.length) {
+                const { nodes, edges } = mapData.planarGraph;
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                for (let i = 0; i < edges.length; i++) {
+                    const e = edges[i];
+                    const nu = nodes[e.u], nv = nodes[e.v];
+                    ctx.strokeStyle = e.isMain ? '#3b4658' : '#334155';
+                    ctx.lineWidth = e.width || 14;
+                    ctx.beginPath();
+                    ctx.moveTo(nu.x, nu.y);
+                    ctx.lineTo(nv.x, nv.y);
+                    ctx.stroke();
+                    if (e.isMain) {
+                        ctx.strokeStyle = 'rgba(250, 204, 21, 0.42)';
+                        ctx.lineWidth = 1.8;
+                        ctx.stroke();
+                    }
+                }
+            } else if (mapData.roadPaths && mapData.roadPaths.length) {
+                // Active non-redundant block local streets (`blk.localEdges`)
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.strokeStyle = '#334155';
+                ctx.lineWidth = 14;
+                for (let i = 0; i < mapData.blocks.length; i++) {
+                    const blk = mapData.blocks[i];
+                    if (blk.localEdges) {
+                        for (let e = 0; e < blk.localEdges.length; e++) {
+                            const seg = blk.localEdges[e];
+                            ctx.beginPath();
+                            ctx.moveTo(seg[0][0], seg[0][1]);
+                            ctx.lineTo(seg[1][0], seg[1][1]);
+                            ctx.stroke();
+                        }
+                    } else {
+                        ctx.fillStyle = '#334155';
+                        ctx.save();
+                        ctx.translate(blk.bx, blk.by);
+                        if (blk.rotOff) ctx.rotate(blk.rotOff);
+                        ctx.fillRect(-blk.w * 0.5 - 14, -blk.h * 0.5 - 14, blk.w + 28, blk.h + 28);
+                        ctx.restore();
+                    }
+                }
+
+                for (let i = 0; i < mapData.roadPaths.length; i++) {
+                    const rp = mapData.roadPaths[i];
+                    if (!rp.pts || rp.pts.length < 2) continue;
+                    ctx.strokeStyle = '#334155';
+                    ctx.lineWidth = rp.width || 14;
+                    ctx.beginPath();
+                    for (let p = 0; p < rp.pts.length; p++) {
+                        p === 0 ? ctx.moveTo(rp.pts[p][0], rp.pts[p][1]) : ctx.lineTo(rp.pts[p][0], rp.pts[p][1]);
+                    }
+                    ctx.stroke();
+                    if (rp.isMain) {
+                        ctx.strokeStyle = 'rgba(250, 204, 21, 0.38)';
+                        ctx.lineWidth = 1.8;
+                        ctx.stroke();
+                    }
+                }
+            } else {
+                ctx.strokeStyle = '#334155';
+                ctx.lineCap = 'butt';
+                for (let i = 0; i < mapData.vxs.length; i++) {
+                    const vx = mapData.vxs[i];
+                    ctx.lineWidth = 14;
+                    ctx.beginPath();
+                    ctx.moveTo(vx, -R);
+                    ctx.lineTo(vx, R);
+                    ctx.stroke();
+                }
+                for (let i = 0; i < mapData.hys.length; i++) {
+                    const hy = mapData.hys[i];
+                    ctx.lineWidth = hy.width;
+                    ctx.beginPath();
+                    ctx.moveTo(-R, hy.y);
+                    ctx.lineTo(R, hy.y);
+                    ctx.stroke();
+                }
+                ctx.strokeStyle = 'rgba(250, 204, 21, 0.35)';
+                ctx.lineWidth = 1.8;
+                ctx.beginPath();
+                ctx.moveTo(-R, 0);
+                ctx.lineTo(R, 0);
+                ctx.stroke();
+            }
+
+            if (mapData.centralPark && state.layers.parks) {
+                const cp = mapData.centralPark;
+                ctx.fillStyle = '#14532d';
+                if (cp.curbPts && cp.curbPts.length >= 3) {
+                    tracePoly(cp.curbPts);
+                } else {
+                    ctx.beginPath();
+                    ctx.ellipse(cp.cx, cp.cy, cp.rx, cp.ry, 0, 0, Math.PI * 2);
+                }
+                ctx.fill();
+                ctx.strokeStyle = '#34d399';
+                ctx.lineWidth = 1.6 / scale;
+                ctx.stroke();
+                ctx.fillStyle = '#0ea5e9';
+                ctx.beginPath();
+                ctx.ellipse(cp.cx, cp.cy, 22, 17, 0, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            const mapRbs = (mapData.roundabouts && mapData.roundabouts.length)
+                ? mapData.roundabouts
+                : (mapData.hasRoundabout !== false ? [{ x: 0, y: 0, rOuter: 24.5, rIsland: 10.5 }] : []);
+            for (let rbi = 0; rbi < mapRbs.length; rbi++) {
+                const rb = mapRbs[rbi];
+                const rOut = rb.rOuter || 24.5;
+                const rIsl = rb.rIsland || 10.5;
+                ctx.fillStyle = '#334155';
+                ctx.beginPath(); ctx.arc(rb.x, rb.y, rOut, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = '#1b4d32';
+                ctx.beginPath(); ctx.arc(rb.x, rb.y, rIsl, 0, Math.PI * 2); ctx.fill();
+                ctx.strokeStyle = '#38bdf8';
+                ctx.lineWidth = 1.2 / scale;
+                ctx.beginPath(); ctx.arc(rb.x, rb.y, rOut, 0, Math.PI * 2); ctx.stroke();
+            }
+        }
+
+        // 2. District Zoning Blocks (exact polygonal curbs for planar styles, or rotated rect!)
         if (state.layers.districts) {
             for (let i = 0; i < mapData.blocks.length; i++) {
                 const blk = mapData.blocks[i];
                 if (blk.zone === 'park' && !state.layers.parks) continue;
                 const dm = DISTRICT_META[blk.district] || DISTRICT_META.residential;
-                ctx.fillStyle = dm.fill;
-                ctx.fillRect(blk.bx - blk.w * 0.5, blk.by - blk.h * 0.5, blk.w, blk.h);
-                ctx.strokeStyle = dm.stroke;
-                ctx.globalAlpha = 0.25;
-                ctx.lineWidth = 1.2 / scale;
-                ctx.strokeRect(blk.bx - blk.w * 0.5, blk.by - blk.h * 0.5, blk.w, blk.h);
+                ctx.save();
+                if (blk.curbPts && blk.curbPts.length >= 3) {
+                    tracePoly(blk.curbPts);
+                    ctx.fillStyle = dm.fill;
+                    ctx.fill();
+                    ctx.strokeStyle = dm.stroke;
+                    ctx.globalAlpha = 0.30;
+                    ctx.lineWidth = 1.2 / scale;
+                    ctx.stroke();
+                } else {
+                    ctx.translate(blk.bx, blk.by);
+                    if (blk.rotOff) ctx.rotate(blk.rotOff);
+                    ctx.fillStyle = dm.fill;
+                    ctx.fillRect(-blk.w * 0.5, -blk.h * 0.5, blk.w, blk.h);
+                    ctx.strokeStyle = dm.stroke;
+                    ctx.globalAlpha = 0.25;
+                    ctx.lineWidth = 1.2 / scale;
+                    ctx.strokeRect(-blk.w * 0.5, -blk.h * 0.5, blk.w, blk.h);
+                }
+                ctx.restore();
                 ctx.globalAlpha = 1.0;
             }
-        }
-
-        // 2. Street Grid, Main Highway Avenue & Central Roundabout
-        if (state.layers.roads) {
-            ctx.strokeStyle = '#334155';
-            ctx.lineCap = 'butt';
-            for (let i = 0; i < mapData.vxs.length; i++) {
-                const vx = mapData.vxs[i];
-                ctx.lineWidth = 14;
-                ctx.beginPath();
-                ctx.moveTo(vx, -R);
-                ctx.lineTo(vx, R);
-                ctx.stroke();
-            }
-            for (let i = 0; i < mapData.hys.length; i++) {
-                const hy = mapData.hys[i];
-                ctx.lineWidth = hy.width;
-                ctx.beginPath();
-                ctx.moveTo(-R, hy.y);
-                ctx.lineTo(R, hy.y);
-                ctx.stroke();
-            }
-            // Main Boulevard centerline highlight
-            ctx.strokeStyle = 'rgba(250, 204, 21, 0.35)';
-            ctx.lineWidth = 1.8;
-            ctx.beginPath();
-            ctx.moveTo(-R, 0);
-            ctx.lineTo(R, 0);
-            ctx.stroke();
-
-            // Central Roundabout
-            ctx.fillStyle = '#334155';
-            ctx.beginPath();
-            ctx.arc(0, 0, 24.5, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = '#1b4d32';
-            ctx.beginPath();
-            ctx.arc(0, 0, 10.5, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.strokeStyle = '#38bdf8';
-            ctx.lineWidth = 1.2 / scale;
-            ctx.beginPath();
-            ctx.arc(0, 0, 24.5, 0, Math.PI * 2);
-            ctx.stroke();
         }
 
         // 3. Urban River Canal
@@ -227,50 +329,117 @@ export function createCityMapController(canvas, mapData, { onSelect, onHover } =
             ctx.restore();
         }
 
-        // 4. Urban Parks (oval walkways & central fountain icon)
+        // 3B. Engineered Stepped Retaining Walls, Vehicle Ramps & Pedestrian Staircases (Master Terraces)
+        if (mapData.terraceWalls && mapData.terraceWalls.length) {
+            ctx.save();
+            ctx.strokeStyle = '#fb7185';
+            ctx.lineWidth = Math.max(2.2, 2.4 / scale);
+            ctx.lineCap = 'round';
+            for (let i = 0; i < mapData.terraceWalls.length; i++) {
+                const tw = mapData.terraceWalls[i];
+                ctx.beginPath();
+                ctx.moveTo(tw.ax, tw.ay);
+                ctx.lineTo(tw.bx, tw.by);
+                ctx.stroke();
+            }
+            ctx.restore();
+        }
+        if (mapData.terraceRamps && mapData.terraceRamps.length) {
+            ctx.save();
+            ctx.strokeStyle = '#fde047';
+            ctx.lineWidth = Math.max(2.6, 2.8 / scale);
+            ctx.setLineDash([8, 6]);
+            for (let i = 0; i < mapData.terraceRamps.length; i++) {
+                const r = mapData.terraceRamps[i];
+                ctx.beginPath();
+                if (r.kind === 'parallel_slip') {
+                    ctx.moveTo(r.ax, r.yLower);
+                    ctx.lineTo(r.ax, r.ySlip);
+                    ctx.lineTo(r.bx, r.ySlip);
+                    ctx.lineTo(r.bx, r.yUpper);
+                } else {
+                    ctx.moveTo(r.ax, r.ay);
+                    ctx.lineTo(r.bx, r.by);
+                }
+                ctx.stroke();
+            }
+            ctx.restore();
+        }
+        if (mapData.terraceStairs && mapData.terraceStairs.length) {
+            ctx.save();
+            ctx.fillStyle = '#e2e8f0';
+            for (let i = 0; i < mapData.terraceStairs.length; i++) {
+                const st = mapData.terraceStairs[i];
+                ctx.fillRect(st.cx - 5.5, st.wallY - 5.5, 11, 11);
+            }
+            ctx.restore();
+        }
+
+        // 4. Urban Parks (supports exact polygonal planar faces & rotated park designs!)
         if (state.layers.parks) {
             for (let i = 0; i < mapData.parks.length; i++) {
                 const pk = mapData.parks[i];
                 const isSel = pk.id === state.selectedId;
                 const isHov = pk.id === state.hoveredId;
-                ctx.fillStyle = isSel ? '#15803d' : isHov ? '#166534' : '#14532d';
-                ctx.fillRect(pk.x - pk.w * 0.5, pk.y - pk.d * 0.5, pk.w, pk.d);
+                ctx.save();
+                if (pk.curbPts && pk.curbPts.length >= 3) {
+                    tracePoly(pk.curbPts);
+                    ctx.fillStyle = isSel ? '#15803d' : isHov ? '#166534' : '#14532d';
+                    ctx.fill();
+                    if (isSel || isHov) {
+                        ctx.strokeStyle = isSel ? '#fde047' : '#a7f3d0';
+                        ctx.lineWidth = 2.5 / scale;
+                        ctx.stroke();
+                    }
+                    ctx.clip();
+                }
+                ctx.translate(pk.x, pk.y);
+                if (pk.rotOff) ctx.rotate(pk.rotOff);
+                if (!(pk.curbPts && pk.curbPts.length >= 3)) {
+                    ctx.fillStyle = isSel ? '#15803d' : isHov ? '#166534' : '#14532d';
+                    ctx.fillRect(-pk.w * 0.5, -pk.d * 0.5, pk.w, pk.d);
+                }
 
-                ctx.strokeStyle = 'rgba(209, 250, 229, 0.55)';
-                ctx.lineWidth = 2.2;
-                ctx.beginPath();
-                ctx.ellipse(pk.x, pk.y, pk.w * 0.36, pk.d * 0.36, 0, 0, Math.PI * 2);
-                ctx.stroke();
+                if (pk.parkStyle !== 'pocket_grove' && pk.parkStyle !== 'river_greenway') {
+                    ctx.strokeStyle = 'rgba(209, 250, 229, 0.55)';
+                    ctx.lineWidth = 2.2;
+                    ctx.beginPath();
+                    ctx.ellipse(0, 0, Math.max(4, pk.w * 0.36), Math.max(4, pk.d * 0.36), 0, 0, Math.PI * 2);
+                    ctx.stroke();
 
-                ctx.fillStyle = '#38bdf8';
-                ctx.beginPath();
-                ctx.arc(pk.x, pk.y, 4.5, 0, Math.PI * 2);
-                ctx.fill();
+                    ctx.fillStyle = '#38bdf8';
+                    ctx.beginPath();
+                    ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+                    ctx.fill();
+                }
 
-                if (isSel || isHov) {
+                if (!(pk.curbPts && pk.curbPts.length >= 3) && (isSel || isHov)) {
                     ctx.strokeStyle = isSel ? '#fde047' : '#a7f3d0';
                     ctx.lineWidth = 2.5 / scale;
-                    ctx.strokeRect(pk.x - pk.w * 0.5, pk.y - pk.d * 0.5, pk.w, pk.d);
+                    ctx.strokeRect(-pk.w * 0.5, -pk.d * 0.5, pk.w, pk.d);
                 }
+                ctx.restore();
             }
         }
 
-        // 5. Planned Empty Development Plots
+        // 5. Planned Empty Development Plots (rotated cleanly to match angled/organic blocks!)
         if (state.layers.plots) {
             for (let i = 0; i < mapData.plots.length; i++) {
                 const pl = mapData.plots[i];
                 const isSel = pl.id === state.selectedId;
                 const isHov = pl.id === state.hoveredId;
                 ctx.save();
+                ctx.translate(pl.x, pl.y);
+                if (pl.rotOff) ctx.rotate(pl.rotOff);
                 ctx.strokeStyle = isSel ? '#fde047' : (pl.plot?.accent || '#38bdf8');
                 ctx.lineWidth = (isSel || isHov ? 2.4 : 1.3) / scale;
                 ctx.setLineDash([6 / scale, 4 / scale]);
-                ctx.strokeRect(pl.x - pl.w * 0.5, pl.y - pl.d * 0.5, pl.w, pl.d);
+                ctx.strokeRect(-pl.w * 0.5, -pl.d * 0.5, pl.w, pl.d);
                 ctx.restore();
             }
         }
 
-        // 6. All Built Structures
+        // 6. All Built Structures (rotated cleanly by `b.rotOff`!)
         if (state.layers.buildings) {
             for (let i = 0; i < mapData.buildings.length; i++) {
                 const b = mapData.buildings[i];
@@ -278,14 +447,18 @@ export function createCityMapController(canvas, mapData, { onSelect, onHover } =
                 const isSel = b.id === state.selectedId;
                 const isHov = b.id === state.hoveredId;
 
+                ctx.save();
+                ctx.translate(b.x, b.y);
+                if (b.rotOff) ctx.rotate(b.rotOff);
                 ctx.fillStyle = isSel ? '#fde047' : isHov ? '#ffffff' : st.fill;
                 ctx.globalAlpha = isSel || isHov ? 0.95 : 0.84;
-                ctx.fillRect(b.x - b.w * 0.5, b.y - b.d * 0.5, b.w, b.d);
+                ctx.fillRect(-b.w * 0.5, -b.d * 0.5, b.w, b.d);
                 ctx.globalAlpha = 1.0;
 
                 ctx.strokeStyle = isSel ? '#ffffff' : st.stroke;
                 ctx.lineWidth = (isSel || isHov ? 2.2 : 0.9) / scale;
-                ctx.strokeRect(b.x - b.w * 0.5, b.y - b.d * 0.5, b.w, b.d);
+                ctx.strokeRect(-b.w * 0.5, -b.d * 0.5, b.w, b.d);
+                ctx.restore();
             }
         }
 

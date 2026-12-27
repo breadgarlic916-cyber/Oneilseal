@@ -24,6 +24,7 @@
 import { createInteriorBuilder } from './builder.js';
 import { createShopInteractable } from './mallShops/registry.js';
 import { openCityHallUI } from '../cityHall/cityHallUI.js';
+import { openMunicipalStyleUI } from '../cityHall/municipalStyleUI.js';
 import { addCivicColumn, buildCivicTerraceExterior } from './cityHallTerrace.js';
 
 export function buildCityHallInterior(bldg) {
@@ -311,8 +312,21 @@ export function buildCityHallInterior(bldg) {
         B.addBench(rx, y2, 7.5, 4.2, false, { color: '#475569' });
     }
 
-    // Municipal Planning & Engineering Suites (East Wing)
+    // Municipal Planning & Engineering Suites (East Wing — Floor 2)
     B.addTableAndChairs(wingCenterX, y2, 4.0, 4.8, 2.0, 6);
+    // Illuminated Urban Layout Hologram Pad atop the Municipal Planning Conference Table
+    B.addBox(wingCenterX, y2 + 0.79, 4.0, 3.2, 0.025, 1.35, '#0f172a', false);
+    B.addBox(wingCenterX, y2 + 0.815, 4.0, 2.95, 0.015, 1.15, '#0ea5e9', false);
+    // Grounded Wall-Mounted Municipal City-Style Studio Console on solid East-Wall pier (`uz = 5.25`)
+    const muniConUX = inX1 - 0.52;
+    const muniConUZ = 5.25;
+    B.addBox(muniConUX, y2, muniConUZ, 0.84, 0.96, 3.6, '#1e293b', true, true);
+    B.addBox(muniConUX - 0.02, y2 + 0.96, muniConUZ, 0.90, 0.06, 3.72, '#475569', false, true);
+    B.addBox(inX1 - 0.22, y2 + 1.02, muniConUZ - 1.10, 0.14, 0.34, 0.14, '#64748b', false, true);
+    B.addBox(inX1 - 0.22, y2 + 1.02, muniConUZ + 1.10, 0.14, 0.34, 0.14, '#64748b', false, true);
+    B.addBox(inX1 - 0.15, y2 + 1.28, muniConUZ, 0.14, 1.55, 3.3, '#0f172a', false, true);
+    B.addBox(inX1 - 0.24, y2 + 1.38, muniConUZ, 0.04, 1.30, 3.0, '#22d3ee', false);
+
     B.addOfficeDesk(wingCenterX, y2, 15.2, -1);
     B.addOfficeDesk(wingCenterX, y2, -6.2, 1);
 
@@ -469,6 +483,34 @@ export function buildCityHallInterior(bldg) {
             hitSize: [2.4, 2.0, 1.4],
             hitOffsetY: 1.1,
             onInteract: () => openCityHallUI(bldg.c, { initialView: 'map' })
+        }),
+        createShopInteractable({
+            B,
+            grp: compiled.grp,
+            ux: wingCenterX,
+            y0: y2,
+            uz: 4.0,
+            label: 'Municipal City-Style Planning Table',
+            prompt: '[E] / [Tab]+Click: Redesign City Layout Style (Municipal Planning)',
+            radius: 4.2,
+            maxClickDist: 8.5,
+            hitSize: [5.0, 1.2, 2.2],
+            hitOffsetY: 0.72,
+            onInteract: () => openMunicipalStyleUI(bldg.c)
+        }),
+        createShopInteractable({
+            B,
+            grp: compiled.grp,
+            ux: muniConUX,
+            y0: y2,
+            uz: muniConUZ,
+            label: 'Municipal Urban Style & Zoning Console',
+            prompt: '[E] / [Tab]+Click: Open City Layout Style Studio',
+            radius: 3.4,
+            maxClickDist: 7.5,
+            hitSize: [1.1, 2.2, 3.8],
+            hitOffsetY: 1.2,
+            onInteract: () => openMunicipalStyleUI(bldg.c)
         })
     ];
 

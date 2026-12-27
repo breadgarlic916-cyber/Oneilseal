@@ -112,15 +112,26 @@ function buildFloorDefinitions(bldg, ledger) {
 
     if (bldg.type === 'house') {
         const yBase = 0.26;
+        const yB = yBase - 2.95;
+        const basementDef = {
+            index: 1,
+            floorLevel: -2,
+            y0: yB,
+            floorH: 2.95,
+            cutY: yB + 1.45,
+            label: 'Basement • Rec Lounge, Laundry & Utility'
+        };
         return flCount >= 2
             ? [
                 siteDef,
-                { index: 1, floorLevel: 0, y0: yBase,      floorH: fH, cutY: yBase + 1.45,      label: 'Floor 1 • Living, Study & Garage' },
-                { index: 2, floorLevel: 1, y0: yBase + fH, floorH: fH, cutY: yBase + fH + 1.45, label: 'Floor 2 • Bedrooms & Bath' }
+                basementDef,
+                { index: 2, floorLevel: 0, y0: yBase,      floorH: fH, cutY: yBase + 1.45,      label: 'Floor 1 • Living, Study & Garage' },
+                { index: 3, floorLevel: 1, y0: yBase + fH, floorH: fH, cutY: yBase + fH + 1.45, label: 'Floor 2 • Bedrooms & Bath' }
               ]
             : [
                 siteDef,
-                { index: 1, floorLevel: 0, y0: yBase, floorH: fH, cutY: yBase + 1.45, label: 'Floor 1 • Residence & Attached Garage' }
+                basementDef,
+                { index: 2, floorLevel: 0, y0: yBase, floorH: fH, cutY: yBase + 1.45, label: 'Floor 1 • Residence & Attached Garage' }
               ];
     }
 
@@ -172,16 +183,23 @@ function getRoomAnnotations(bldg, floorIdx) {
         );
     } else if (bldg.type === 'house') {
         const hasGarage = Boolean(bldg.garage);
-        if (floorIdx === 0) {
+        if (floorIdx === -2) {
+            notes.push(
+                { ux: -1.65, uz: 2.75, label: 'REC LOUNGE' },
+                { ux: -1.85, uz: -hd + 1.55, label: 'LAUNDRY' },
+                { ux: hw - 1.55, uz: -hd + 1.55, label: 'UTILITY / HVAC' },
+                { ux: -hw + 1.45, uz: -0.55, label: 'STORAGE' }
+            );
+        } else if (floorIdx === 0) {
             notes.push(
                 { ux: -1.6, uz: 2.6, label: 'LIVING' },
                 { ux: -2.0, uz: -Math.max(2.1, hd * 0.40), label: 'KITCHEN & DINING' },
-                { ux: 2.65, uz: (-hd + 0.24 - 3.1) * 0.5, label: (bldg.floors || 1) >= 2 ? 'STUDY' : 'BATH' }
+                { ux: 2.65, uz: (-hd + 0.24 - 3.45) * 0.5, label: (bldg.floors || 1) >= 2 ? 'STUDY' : 'BATH' }
             );
             if ((bldg.floors || 1) === 1) {
                 const gDoorZ = hd - 1.55;
-                const brFrontZ = Math.min(hd - 2.55, gDoorZ - 0.72);
-                notes.push({ ux: 2.5, uz: (-0.2 + brFrontZ) * 0.5, label: 'BEDROOM' });
+                const brFrontZ = Math.min(hd - 2.30, gDoorZ - 0.72);
+                notes.push({ ux: 2.5, uz: (0.90 + brFrontZ) * 0.5, label: 'BEDROOM' });
             }
             if (hasGarage) {
                 const gW = bldg.garage.w || 3.7;

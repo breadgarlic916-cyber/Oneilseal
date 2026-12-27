@@ -18,6 +18,9 @@
  */
 
 import { hash2, riverS } from '../math.js';
+import { planStyledCityBlocks } from './cityStyles/layouts.js';
+import { planMasterTerraceCity } from './cityStyles/masterPlanner/index.js';
+import { DEFAULT_CITY_STYLE } from './cityStyles/registry.js';
 
 export const CITY_GRID = {
     X: 104,
@@ -66,6 +69,26 @@ export function streetLineY(j) {
  * Deterministically plan every block and district for a full Tier-3 city `c`.
  */
 export function planCityBlocks(c) {
+    if (c && c.layoutStyle === 'master_terraces') {
+        return planMasterTerraceCity(c);
+    }
+    if (c && c.layoutStyle && c.layoutStyle !== DEFAULT_CITY_STYLE) {
+        return planStyledCityBlocks(c);
+    }
+    if (c) {
+        c.planarGraph = null;
+        c.elevGrid = null;
+        c.masterElevModel = null;
+        c.roadPaths = null;
+        c.centralPark = null;
+        c.hasRoundabout = true;
+        c.roundabouts = null;
+        c.levelPads = null;
+        c.terraceWalls = null;
+        c.terraceRamps = null;
+        c.terraceStairs = null;
+        c.canalStyle = 'concrete';
+    }
     const X = CITY_GRID.X;
     const Y = CITY_GRID.Y;
     const ca = Math.cos(c.a);
@@ -349,6 +372,17 @@ export function planCityBlocks(c) {
         commercialPlots,
         totalBlocks: list.length
     };
+    // Ensure Supermarket delivery coordinates stay synced when returning to classic_grid
+    if (c.mkt) {
+        const mktBlk = list.find(b => b.zone === 'supermarket');
+        if (mktBlk) {
+            const sgn = mktBlk.j >= 0 ? 1 : -1;
+            const dockY = mktBlk.by + sgn * 31;
+            const [dS, dZ] = toWorld(mktBlk.bx, dockY);
+            c.mkt.dockS = dS;
+            c.mkt.dockZ = dZ;
+        }
+    }
     return blocks;
 }
 

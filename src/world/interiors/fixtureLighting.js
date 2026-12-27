@@ -83,10 +83,11 @@ export function updateFixtureLighting(dt, activeEntry, playerLocal, sharedLights
     const floorH = activeEntry.target?.floorH || 3.4;
     const maxCount = Math.min(sharedLights.length, profile.maxActiveLights || 4);
 
-    // Darkness factor (0 = bright open-window daylight, 1 = night OR closed privacy shutters)
+    // Darkness factor (0 = bright open-window daylight, 1 = night, closed privacy shutters, or windowless basement)
     const dayF = timeState.dayFactor != null ? timeState.dayFactor : 1;
     const shadeF = Math.min(1, (lightingState.indoorShade || 0) / 0.85);
-    const darkness = Math.max(0, Math.min(1, Math.max(1 - dayF, shadeF)));
+    const basementDark = playerLocal.y < -0.25 ? 0.92 : 0;
+    const darkness = Math.max(0, Math.min(1, Math.max(1 - dayF, shadeF, basementDark)));
 
     const dayI = profile.dayIntensity != null ? profile.dayIntensity : 0.08;
     const nightI = profile.nightIntensity != null ? profile.nightIntensity : (profile.intensity || 0.58);

@@ -64,10 +64,11 @@ export function buildHouseExterior(ext, bldg) {
 
     const rightOpsF1 = [];
     if (hasGarage) {
-        const rearSpan = Math.abs(-3.10 - (-hd + extT));
+        const rearRoomZ = -3.65;
+        const rearSpan = Math.abs(rearRoomZ - (-hd + extT));
         if (rearSpan > 1.8) {
             rightOpsF1.push({
-                uCenter: (-hd + extT - 3.10) * 0.5,
+                uCenter: (-hd + extT + rearRoomZ) * 0.5,
                 width: Math.min(1.65, rearSpan - 1.1),
                 yBottom: 0.90,
                 yTop: 2.35,

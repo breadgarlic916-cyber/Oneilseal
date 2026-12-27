@@ -33,14 +33,70 @@ export function perpRiverDist(ws, wz, rs) {
 }
 
 /**
- * Find exact intervals `[uStart, uEnd]` along a line parallel to bridge `br` at lateral offset `latOff`
+ * Evaluate world position `(ws, wz)` and local tangent `(head, cs, sn)` along bridge `br` at signed
+ * arc-length offset `u` from its center (`u = 0`). Works seamlessly for BOTH straight grid bridges
+ * and curved / polyline-following ring & avenue bridges!
+ */
+function sampleBridgeAt(br, u) {
+    const pts = br.curvePts;
+    if (!pts || pts.length < 2) {
+        return {
+            ws: br.ws + u * br.cs,
+            wz: br.wz + u * br.sn,
+            head: br.head,
+            cs: br.cs,
+            sn: br.sn
+        };
+    }
+    const n = pts.length;
+    if (u <= pts[0].u) {
+        const du = u - pts[0].u;
+        return {
+            ws: pts[0].ws + du * pts[0].cs,
+            wz: pts[0].wz + du * pts[0].sn,
+            head: pts[0].head,
+            cs: pts[0].cs,
+            sn: pts[0].sn
+        };
+    }
+    if (u >= pts[n - 1].u) {
+        const pLast = pts[n - 1];
+        const du = u - pLast.u;
+        return {
+            ws: pLast.ws + du * pLast.cs,
+            wz: pLast.wz + du * pLast.sn,
+            head: pLast.head,
+            cs: pLast.cs,
+            sn: pLast.sn
+        };
+    }
+    let lo = 0, hi = n - 1;
+    while (lo + 1 < hi) {
+        const mid = (lo + hi) >> 1;
+        if (pts[mid].u <= u) lo = mid; else hi = mid;
+    }
+    const a = pts[lo], b = pts[hi];
+    const span = b.u - a.u || 1;
+    const f = (u - a.u) / span;
+    const ws = a.ws + (b.ws - a.ws) * f;
+    const wz = a.wz + (b.wz - a.wz) * f;
+    const dx = b.ws - a.ws;
+    const dz = b.wz - a.wz;
+    const len = Math.hypot(dx, dz) || 1;
+    const cs = dx / len;
+    const sn = dz / len;
+    return { ws, wz, head: Math.atan2(sn, cs), cs, sn };
+}
+
+/**
+ * Find exact intervals `[uStart, uEnd]` along a curve parallel to bridge `br` at lateral offset `latOff`
  * where perpendicular distance to the river is `<= targetDist` (refined to < 1 cm via binary search).
  */
 function findBridgeQuayIntervals(br, latOff, rs, targetDist) {
-    const ptAt = (u) => [
-        br.ws + u * br.cs - latOff * br.sn,
-        br.wz + u * br.sn + latOff * br.cs
-    ];
+    const ptAt = (u) => {
+        const p = sampleBridgeAt(br, u);
+        return [p.ws - latOff * p.sn, p.wz + latOff * p.cs];
+    };
     const inDist = (u) => {
         const [ps, pz] = ptAt(u);
         return perpRiverDist(ps, pz, rs) <= targetDist;
@@ -192,16 +248,39 @@ function detectCityCanalBridges(c, vxs, hys, terraceR) {
     return bridges;
 }
 
-export function pointInAnyBridge(ws, wz, bridges, padLen = 3, padW = 2.5) {
-    for (let i = 0; i < bridges.length; i++) {
-        const br = bridges[i];
-        const dx = ws - br.ws;
-        const dz = wz - br.wz;
-        const lx = dx * br.cs + dz * br.sn;
-        const lz = -dx * br.sn + dz * br.cs;
-        if (Math.abs(lx) < br.spanLen * 0.5 + padLen && Math.abs(lz) < br.width * 0.5 + padW) {
+function pointInBridge(ws, wz, br, padLen, padW) {
+    const dxC = ws - br.ws;
+    const dzC = wz - br.wz;
+    const maxR = br.spanLen * 0.65 + padLen + br.width;
+    if (dxC * dxC + dzC * dzC > maxR * maxR) return false;
+
+    const segs = br.curveSegs;
+    if (!segs || !segs.length) {
+        const lx = dxC * br.cs + dzC * br.sn;
+        const lz = -dxC * br.sn + dzC * br.cs;
+        return Math.abs(lx) < br.spanLen * 0.5 + padLen && Math.abs(lz) < br.width * 0.5 + padW;
+    }
+
+    const halfW = br.width * 0.5 + padW;
+    const lastIdx = segs.length - 1;
+    for (let k = 0; k < segs.length; k++) {
+        const sg = segs[k];
+        const dx = ws - sg.ms;
+        const dz = wz - sg.mz;
+        const lx = dx * sg.cs + dz * sg.sn;
+        const lz = -dx * sg.sn + dz * sg.cs;
+        const pNeg = k === 0 ? padLen : 0.45;
+        const pPos = k === lastIdx ? padLen : 0.45;
+        if (lx >= -(sg.halfL + pNeg) && lx <= sg.halfL + pPos && Math.abs(lz) < halfW) {
             return true;
         }
+    }
+    return false;
+}
+
+export function pointInAnyBridge(ws, wz, bridges, padLen = 3, padW = 2.5) {
+    for (let i = 0; i < bridges.length; i++) {
+        if (pointInBridge(ws, wz, bridges[i], padLen, padW)) return true;
     }
     return false;
 }
@@ -209,49 +288,244 @@ export function pointInAnyBridge(ws, wz, bridges, padLen = 3, padW = 2.5) {
 function pointInOtherBridgeRoad(ws, wz, bridges, selfIdx, padLen = 1.5, padW = 2.0) {
     for (let i = 0; i < bridges.length; i++) {
         if (i === selfIdx) continue;
-        const br = bridges[i];
-        const dx = ws - br.ws;
-        const dz = wz - br.wz;
-        const lx = dx * br.cs + dz * br.sn;
-        const lz = -dx * br.sn + dz * br.cs;
-        if (Math.abs(lx) < br.spanLen * 0.5 + padLen && Math.abs(lz) < br.width * 0.5 + padW) {
-            return true;
-        }
+        if (pointInBridge(ws, wz, bridges[i], padLen, padW)) return true;
     }
     return false;
 }
 
 /**
+ * Scan arbitrary organic/curved/radial street polylines (`c.roadPaths`) to detect every complete
+ * crossing over the urban river canal, verifying dry-terrace landings on both banks and preserving
+ * the exact curved centerline spline (`curvePts`) so circular ring parkways & curved boulevards
+ * build smooth curved 3D bridges matching the road 1:1!
+ */
+export function detectPolylineCanalBridges(c, roadPaths, terraceR) {
+    const ca = Math.cos(c.a);
+    const sa = Math.sin(c.a);
+    const toW = (x, y) => [c.sc + x * ca - y * sa, c.zc + x * sa + y * ca];
+    const bridges = [];
+
+    for (let rIdx = 0; rIdx < roadPaths.length; rIdx++) {
+        const rp = roadPaths[rIdx];
+        let pts = rp.pts;
+        if (!pts || pts.length < 2) continue;
+        const width = rp.width || 14.0;
+        const isMainAve = Boolean(rp.isMain);
+
+        // If this polyline is a closed ring/loop and starts over the canal, rotate it to a dry vertex
+        // so no ring crossing is ever chopped in half at vertex 0!
+        const isClosedLoop = Boolean(rp.isLoop) ||
+            (pts.length >= 4 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 1.5);
+        if (isClosedLoop && pts.length >= 4) {
+            const [s0, z0] = toW(pts[0][0], pts[0][1]);
+            if (perpRiverDist(s0, z0, c.rs) < 28.0) {
+                const openPts = Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 1.5
+                    ? pts.slice(0, -1)
+                    : pts.slice();
+                let dryStart = -1;
+                let bestD = -1;
+                for (let i = 0; i < openPts.length; i++) {
+                    const [ws, wz] = toW(openPts[i][0], openPts[i][1]);
+                    const d = perpRiverDist(ws, wz, c.rs);
+                    if (d > bestD) { bestD = d; dryStart = i; }
+                }
+                if (dryStart >= 0 && bestD > 28.0) {
+                    pts = [...openPts.slice(dryStart), ...openPts.slice(0, dryStart), openPts[dryStart]];
+                }
+            }
+        }
+
+        // Densify polyline into ~2.5 m samples for exact canal entry/exit & curve tracking
+        const samples = [];
+        let acc = 0;
+        for (let i = 0; i < pts.length - 1; i++) {
+            const ax = pts[i][0], ay = pts[i][1];
+            const bx = pts[i + 1][0], by = pts[i + 1][1];
+            const segL = Math.hypot(bx - ax, by - ay);
+            if (segL < 0.1) continue;
+            const steps = Math.max(1, Math.ceil(segL / 2.5));
+            for (let k = 0; k < steps; k++) {
+                const f = k / steps;
+                const lx = ax + (bx - ax) * f;
+                const ly = ay + (by - ay) * f;
+                const [ws, wz] = toW(lx, ly);
+                samples.push({ lx, ly, ws, wz, u: acc + segL * f });
+            }
+            acc += segL;
+        }
+        const last = pts[pts.length - 1];
+        const [lws, lwz] = toW(last[0], last[1]);
+        samples.push({ lx: last[0], ly: last[1], ws: lws, wz: lwz, u: acc });
+
+        let inSpan = false;
+        let startIdx = 0;
+        const finishSpan = (endIdx) => {
+            const sA = samples[startIdx];
+            const sB = samples[Math.min(samples.length - 1, endIdx)];
+            const rawLen = sB.u - sA.u;
+            if (rawLen < 10 || rawLen > 135) return;
+
+            const midIdx = Math.floor((startIdx + endIdx) * 0.5);
+            const mid = samples[midIdx];
+            if (Math.hypot(mid.lx, mid.ly) > terraceR - 12) return;
+
+            // Only skip if an actual dry roundabout sits on this spot (NEVER skip Main Highway over river!)
+            if (!isMainAve && c.roundabouts && c.roundabouts.length) {
+                for (let rb = 0; rb < c.roundabouts.length; rb++) {
+                    const rObj = c.roundabouts[rb];
+                    if (Math.hypot(mid.lx - rObj.x, mid.ly - rObj.y) < (rObj.radius || 22) + 4) return;
+                }
+            }
+
+            // Compute local road crossing chord direction
+            const head = Math.atan2(sB.wz - sA.wz, sB.ws - sA.ws);
+            const rHead = riverHeadingAt(mid.wz, c.rs);
+            const sinCross = Math.abs(Math.sin(head - rHead));
+            if (!isMainAve && (sinCross < 0.36 || rawLen > 125)) return;
+
+            // Deduplicate against already-detected bridges within 26 m
+            for (let b = 0; b < bridges.length; b++) {
+                if (Math.hypot(mid.ws - bridges[b].ws, mid.wz - bridges[b].wz) < 26) return;
+            }
+
+            const cosCross = Math.sqrt(Math.max(0, 1 - sinCross * sinCross));
+            const skewExtra = (width * 0.5 + 3.2) * (cosCross / Math.max(0.36, sinCross));
+            const approachPad = 6.0 + skewExtra;
+            const uCenter = (sA.u + sB.u) * 0.5;
+            const uLo = sA.u - approachPad;
+            const uHi = sB.u + approachPad;
+
+            // Extract exact curved centerline samples covering [uLo .. uHi] along the road polyline
+            let loIdx = startIdx;
+            while (loIdx > 0 && samples[loIdx].u > uLo) loIdx--;
+            let hiIdx = Math.min(samples.length - 1, endIdx);
+            while (hiIdx < samples.length - 1 && samples[hiIdx].u < uHi) hiIdx++;
+
+            const rawCurve = [];
+            for (let k = loIdx; k <= hiIdx; k++) {
+                const sp = samples[k];
+                if (rawCurve.length === 0 || sp.u - rawCurve[rawCurve.length - 1].u >= 3.2 || k === hiIdx) {
+                    rawCurve.push({ ws: sp.ws, wz: sp.wz, u: sp.u - uCenter });
+                }
+            }
+            if (rawCurve.length < 2) return;
+
+            // Compute unit tangents at each curve point & chord OBBs (`curveSegs`) for exact quay clipping
+            const curvePts = [];
+            const curveSegs = [];
+            for (let k = 0; k < rawCurve.length; k++) {
+                const pPrev = rawCurve[Math.max(0, k - 1)];
+                const pNext = rawCurve[Math.min(rawCurve.length - 1, k + 1)];
+                const dx = pNext.ws - pPrev.ws;
+                const dz = pNext.wz - pPrev.wz;
+                const len = Math.hypot(dx, dz) || 1;
+                const cs = dx / len;
+                const sn = dz / len;
+                curvePts.push({ ws: rawCurve[k].ws, wz: rawCurve[k].wz, u: rawCurve[k].u, head: Math.atan2(sn, cs), cs, sn });
+                if (k > 0) {
+                    const a = rawCurve[k - 1], b = rawCurve[k];
+                    const sdx = b.ws - a.ws, sdz = b.wz - a.wz;
+                    const sLen = Math.hypot(sdx, sdz);
+                    if (sLen > 0.2) {
+                        curveSegs.push({
+                            ms: (a.ws + b.ws) * 0.5,
+                            mz: (a.wz + b.wz) * 0.5,
+                            halfL: sLen * 0.5,
+                            cs: sdx / sLen,
+                            sn: sdz / sLen
+                        });
+                    }
+                }
+            }
+
+            const spanLen = Math.max(rawLen + 8.0 + skewExtra * 2.0, uHi - uLo);
+
+            const cand = {
+                ws: mid.ws,
+                wz: mid.wz,
+                head,
+                spanLen,
+                width,
+                isVert: rIdx % 2 === 1,
+                isMainAve,
+                cs: Math.cos(head),
+                sn: Math.sin(head),
+                curvePts,
+                curveSegs
+            };
+
+            if (!isMainAve) {
+                const edgeLat = width * 0.5 + 2.2;
+                for (const side of [-1, 1]) {
+                    const latOff = side * edgeLat;
+                    const ivs = findBridgeQuayIntervals(cand, latOff, c.rs, QUAY_WALL_DIST + 0.5);
+                    if (!ivs.length) return;
+                    const uFirst = ivs[0][0] - 2.0;
+                    const uLast = ivs[ivs.length - 1][1] + 2.0;
+                    for (const uEnd of [uFirst, uLast]) {
+                        const p = sampleBridgeAt(cand, uEnd);
+                        const pS = p.ws - latOff * p.sn;
+                        const pZ = p.wz + latOff * p.cs;
+                        if (Math.hypot(pS - c.sc, pZ - c.zc) > terraceR - 1.2) return;
+                        if (perpRiverDist(pS, pZ, c.rs) <= QUAY_WALL_DIST) return;
+                    }
+                }
+            }
+
+            bridges.push(cand);
+        };
+
+        for (let i = 0; i < samples.length; i++) {
+            const overCanal = perpRiverDist(samples[i].ws, samples[i].wz, c.rs) < 22.4;
+            if (overCanal && !inSpan) {
+                inSpan = true;
+                startIdx = i;
+            } else if (!overCanal && inSpan) {
+                inSpan = false;
+                finishSpan(i);
+            }
+        }
+        if (inSpan) finishSpan(samples.length - 1);
+    }
+
+    return bridges;
+}
+
+/**
  * Detect and emit all valid bank-to-bank 3D City Street Bridges across any river canal inside `c`.
+ * Supports BOTH straight grid bridges and curved/polyline-following ring & avenue bridges!
  * Returns the `canalBridges` array for quay trimming in `./quays.js`.
  */
 export function buildCityCanalBridges(c, vxs, hys, terraceR, baseH, pushBox, lamps) {
-    const canalBridges = detectCityCanalBridges(c, vxs, hys, terraceR);
+    const canalBridges = c.roadPaths && c.roadPaths.length
+        ? detectPolylineCanalBridges(c, c.roadPaths, terraceR)
+        : detectCityCanalBridges(c, vxs, hys, terraceR);
     const placedPiers = [];
 
     for (let i = 0; i < canalBridges.length; i++) {
         const br = canalBridges[i];
         const deckW = br.width;
         const totalW = deckW + 4.4;
-        const segs = Math.max(6, Math.ceil(br.spanLen / 4.0));
+        const segs = Math.max(8, Math.ceil(br.spanLen / 3.4));
         const segL = br.spanLen / segs;
-        const deckTop = baseH + (br.isVert ? 0.112 : 0.118); // 6 mm stagger prevents intersection z-fighting
-        const rimAllow = br.isMainAve ? terraceR + 1.0 : terraceR - 2.0;
+        const baseDeckTop = baseH + (br.isVert ? 0.112 : 0.118); // 6 mm stagger prevents intersection z-fighting
+        const rimAllow = br.isMainAve ? terraceR + 1.0 : terraceR - 1.0;
 
         for (let k = 0; k < segs; k++) {
             const locX = -br.spanLen * 0.5 + (k + 0.5) * segL;
-            const ps = br.ws + locX * br.cs;
-            const pz = br.wz + locX * br.sn;
-            if (Math.hypot(ps - c.sc, pz - c.zc) > rimAllow) continue;
+            const p = sampleBridgeAt(br, locX);
+            if (Math.hypot(p.ws - c.sc, p.wz - c.zc) > rimAllow) continue;
 
-            const edgeL = perpRiverDist(ps + deckW * 0.5 * br.sn, pz - deckW * 0.5 * br.cs, c.rs);
-            const edgeR = perpRiverDist(ps - deckW * 0.5 * br.sn, pz + deckW * 0.5 * br.cs, c.rs);
-            const edgeC = perpRiverDist(ps, pz, c.rs);
+            const edgeL = perpRiverDist(p.ws + deckW * 0.5 * p.sn, p.wz - deckW * 0.5 * p.cs, c.rs);
+            const edgeR = perpRiverDist(p.ws - deckW * 0.5 * p.sn, p.wz + deckW * 0.5 * p.cs, c.rs);
+            const edgeC = perpRiverDist(p.ws, p.wz, c.rs);
             if (Math.min(edgeL, edgeC, edgeR) > 24.5) continue;
 
-            pushBox(ps, pz, segL + 0.30, 0.90, deckW, deckTop - 0.90, br.head, '#3a3e45', true);
-            if (edgeC < 21.8 && !pointInOtherBridgeRoad(ps, pz, canalBridges, i, 2.0, 2.0)) {
-                pushBox(ps, pz, segL * 0.52, 0.015, 0.32, deckTop + 0.004, br.head, '#d9d28a', false);
+            // 1 mm alternating stagger eliminates coplanar z-fighting on curved overlap wedges
+            const deckTop = baseDeckTop + ((k & 1) ? 0.001 : 0);
+            pushBox(p.ws, p.wz, segL + 0.42, 0.90, deckW, deckTop - 0.90, p.head, '#3a3e45', true);
+            if (edgeC < 21.8 && !pointInOtherBridgeRoad(p.ws, p.wz, canalBridges, i, 2.0, 2.0)) {
+                pushBox(p.ws, p.wz, segL * 0.52, 0.015, 0.32, deckTop + 0.004, p.head, '#d9d28a', false);
             }
         }
 
@@ -263,48 +537,52 @@ export function buildCityCanalBridges(c, vxs, hys, terraceR, baseH, pushBox, lam
             const swIntervals = findBridgeQuayIntervals(br, swOff, c.rs, QUAY_WALL_DIST + 0.5);
             for (let iv = 0; iv < swIntervals.length; iv++) {
                 const [uA, uB] = swIntervals[iv];
-                const nS = Math.max(4, Math.ceil((uB - uA) / 3.0));
+                const nS = Math.max(4, Math.ceil((uB - uA) / 2.8));
                 const sL = (uB - uA) / nS;
                 for (let k = 0; k < nS; k++) {
                     const u = uA + (k + 0.5) * sL;
-                    const swS = br.ws + u * br.cs - swOff * br.sn;
-                    const swZ = br.wz + u * br.sn + swOff * br.cs;
+                    const p = sampleBridgeAt(br, u);
+                    const swS = p.ws - swOff * p.sn;
+                    const swZ = p.wz + swOff * p.cs;
                     if (
                         Math.hypot(swS - c.sc, swZ - c.zc) > rimAllow ||
                         pointInOtherBridgeRoad(swS, swZ, canalBridges, i, 1.5, 1.8)
                     ) continue;
-                    pushBox(swS, swZ, sL + 0.14, 1.02, 2.2, baseH - 0.80, br.head, '#b8bec7', true);
+                    const swTopOff = (k & 1) ? 0.001 : 0;
+                    pushBox(swS, swZ, sL + 0.24, 1.02, 2.2, baseH - 0.80 + swTopOff, p.head, '#b8bec7', true);
                 }
             }
 
             const rIntervals = findBridgeQuayIntervals(br, rOff, c.rs, QUAY_RAIL_DIST);
             for (let iv = 0; iv < rIntervals.length; iv++) {
                 const [uA, uB] = rIntervals[iv];
-                const nR = Math.max(4, Math.ceil((uB - uA) / 2.6));
+                const nR = Math.max(4, Math.ceil((uB - uA) / 2.5));
                 const rL = (uB - uA) / nR;
 
                 for (let k = 0; k < nR; k++) {
                     const u = uA + (k + 0.5) * rL;
-                    const rS = br.ws + u * br.cs - rOff * br.sn;
-                    const rZ = br.wz + u * br.sn + rOff * br.cs;
+                    const p = sampleBridgeAt(br, u);
+                    const rS = p.ws - rOff * p.sn;
+                    const rZ = p.wz + rOff * p.cs;
                     if (
                         Math.hypot(rS - c.sc, rZ - c.zc) > rimAllow ||
                         pointInOtherBridgeRoad(rS, rZ, canalBridges, i, 1.6, 2.25)
                     ) continue;
-                    pushBox(rS, rZ, rL + 0.06, 0.92, 0.44, baseH + 0.22, br.head, '#cbd5e1', true);
-                    pushBox(rS, rZ, rL + 0.06, 0.14, 0.52, baseH + 1.14, br.head, '#475569', false);
+                    pushBox(rS, rZ, rL + 0.14, 0.92, 0.44, baseH + 0.22, p.head, '#cbd5e1', true);
+                    pushBox(rS, rZ, rL + 0.14, 0.14, 0.52, baseH + 1.14, p.head, '#475569', false);
                 }
 
                 // Architectural Corner Newel Posts tying bridge guardrails & canal quay railings together
                 for (const uEnd of [uA, uB]) {
-                    const pS = br.ws + uEnd * br.cs - rOff * br.sn;
-                    const pZ = br.wz + uEnd * br.sn + rOff * br.cs;
+                    const p = sampleBridgeAt(br, uEnd);
+                    const pS = p.ws - rOff * p.sn;
+                    const pZ = p.wz + rOff * p.cs;
                     if (
                         Math.hypot(pS - c.sc, pZ - c.zc) > rimAllow ||
                         pointInOtherBridgeRoad(pS, pZ, canalBridges, i, 1.5, 2.15)
                     ) continue;
-                    pushBox(pS, pZ, 0.68, 1.98, 0.68, baseH - 0.80, br.head, '#cbd5e1', true);
-                    pushBox(pS, pZ, 0.78, 0.16, 0.78, baseH + 1.18, br.head, '#475569', false);
+                    pushBox(pS, pZ, 0.68, 1.98, 0.68, baseH - 0.80, p.head, '#cbd5e1', true);
+                    pushBox(pS, pZ, 0.78, 0.16, 0.78, baseH + 1.18, p.head, '#475569', false);
                 }
             }
         }
@@ -313,12 +591,13 @@ export function buildCityCanalBridges(c, vxs, hys, terraceR, baseH, pushBox, lam
         const pierOffsets = br.spanLen > 62
             ? [-br.spanLen * 0.26, 0, br.spanLen * 0.26]
             : [-br.spanLen * 0.18, br.spanLen * 0.18];
-        for (let p = 0; p < pierOffsets.length; p++) {
-            const locX = pierOffsets[p];
+        for (let pIdx = 0; pIdx < pierOffsets.length; pIdx++) {
+            const locX = pierOffsets[pIdx];
+            const p = sampleBridgeAt(br, locX);
             for (const side of [-1, 1]) {
                 const lat = side * (deckW * 0.36);
-                const ps = br.ws + locX * br.cs - lat * br.sn;
-                const pz = br.wz + locX * br.sn + lat * br.cs;
+                const ps = p.ws - lat * p.sn;
+                const pz = p.wz + lat * p.cs;
                 if (
                     Math.hypot(ps - c.sc, pz - c.zc) > terraceR - 4.0 ||
                     perpRiverDist(ps, pz, c.rs) > 18.8
@@ -333,21 +612,22 @@ export function buildCityCanalBridges(c, vxs, hys, terraceR, baseH, pushBox, lam
                 if (tooClose) continue;
                 placedPiers.push([ps, pz]);
                 const pierH = (baseH - 0.76) - (-7.5);
-                pushBox(ps, pz, 2.4, pierH, 2.4, -7.5, br.head, '#8f98a6', true);
+                pushBox(ps, pz, 2.4, pierH, 2.4, -7.5, p.head, '#8f98a6', true);
             }
         }
 
         // Bridge lamps seated strictly over the open canal span & clear of intersecting roadways
         for (const locX of [-br.spanLen * 0.22, br.spanLen * 0.22]) {
+            const p = sampleBridgeAt(br, locX);
             const lat = deckW * 0.5 + 1.2;
-            const ls = br.ws + locX * br.cs - lat * br.sn;
-            const lz = br.wz + locX * br.sn + lat * br.cs;
+            const ls = p.ws - lat * p.sn;
+            const lz = p.wz + lat * p.cs;
             if (
                 Math.hypot(ls - c.sc, lz - c.zc) < terraceR - 4.0 &&
                 perpRiverDist(ls, lz, c.rs) < 20.0 &&
                 !pointInOtherBridgeRoad(ls, lz, canalBridges, i, 2.5, 2.8)
             ) {
-                lamps.push([ls, lz, baseH + 0.22]);
+                lamps.push([ls, lz, baseH + 0.22, 'bridge']);
             }
         }
     }

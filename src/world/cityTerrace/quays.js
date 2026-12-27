@@ -30,6 +30,11 @@ export function buildCityCanalQuays(c, terraceR, baseH, canalBridges, pushBox, b
     let outfallDistAccum = 60;
     let lampDistAccum = 18;
 
+    const canalStyle = c.canalStyle || 'concrete';
+    const wallUpperCol = canalStyle === 'esplanade' ? '#cfc7b8' : canalStyle === 'greenway' ? '#a6a095' : '#94a3b8';
+    const railBodyCol  = canalStyle === 'esplanade' ? '#e5decf' : canalStyle === 'greenway' ? '#d4cbbd' : '#cbd5e1';
+    const railCapCol   = canalStyle === 'esplanade' ? '#78716c' : canalStyle === 'greenway' ? '#5c4028' : '#475569';
+
     const inBridgeOpening = (ws, wz) => pointInAnyBridge(ws, wz, canalBridges, 2.0, 1.98);
 
     for (let z = zMin; z <= zMax; z += 6) {
@@ -95,11 +100,11 @@ export function buildCityCanalQuays(c, terraceR, baseH, canalBridges, pushBox, b
                 pointInAnyBridge(wS, wZ, canalBridges, 2.2, 2.2) ||
                 pointInAnyBridge(railS, railZ, canalBridges, 2.2, 2.2);
 
-            // Dark submerged lower quay wall (-7.5 m -> -0.4 m) & upper concrete seawall
+            // Dark submerged lower quay wall (-7.5 m -> -0.4 m) & upper concrete/sandstone seawall
             pushBox(wS, wZ, wLen, 7.1, 2.4, -7.5, rHead, '#475569', true);
             const upperTop = atBridge ? (baseH - 0.80) : (baseH + 0.04);
             const upperH = Math.max(0.25, upperTop - (-0.4));
-            pushBox(wS, wZ, wLen, upperH, 2.2, -0.4, rHead, '#94a3b8', true);
+            pushBox(wS, wZ, wLen, upperH, 2.2, -0.4, rHead, wallUpperCol, true);
 
             // Flush backing slab bridging hidden bank slope strictly INSIDE terraceR - 1.5
             const roomOut = (terraceR - 1.5) - wallDistC;
@@ -187,8 +192,8 @@ export function buildCityCanalQuays(c, terraceR, baseH, canalBridges, pushBox, b
                 const tm = (t0 + t1) * 0.5;
                 const rrS = railS + cs * tm;
                 const rrZ = railZ + sn * tm;
-                pushBox(rrS, rrZ, segLen + 0.10, 0.92, 0.36, baseH + 0.08, rHead, '#cbd5e1', true);
-                pushBox(rrS, rrZ, segLen + 0.10, 0.14, 0.44, baseH + 1.00, rHead, '#475569', false);
+                pushBox(rrS, rrZ, segLen + 0.10, 0.92, 0.36, baseH + 0.08, rHead, railBodyCol, true);
+                pushBox(rrS, rrZ, segLen + 0.10, 0.14, 0.44, baseH + 1.00, rHead, railCapCol, false);
             }
         }
     }
@@ -253,6 +258,9 @@ export function buildCityPerimeterWall(c, terraceR, baseH, pushBox) {
             pushBox(gpS, gpZ, 1.18, 0.16, 1.18, baseH + 3.11, gpHead, '#334155', false);
         }
     }
+
+    if (!c.canalOutfalls) c.canalOutfalls = [];
+    let perimOutfallAccum = 64; // Prime accumulator so even a shorter grazing riverfront gets >= 1 storm drain
 
     for (let k = 0; k < nSegs; k++) {
         const ang0 = k * dAng;
@@ -336,7 +344,55 @@ export function buildCityPerimeterWall(c, terraceR, baseH, pushBox) {
         pushBox(ps, pz, chordLen, 0.12, 0.52, baseH + 1.08, wallHead, '#475569', false);
 
         const nearTrailGate = trailGateAng !== null && Math.abs(angDiff(cAng, trailGateAng)) < trailGateHalfAng + 4.0 / terraceR;
-        if (k % 6 === 0 && minRivD > 24.5 && !nearTrailGate) {
+        let placedPerimOutfall = false;
+
+        // Riverfront Perimeter Stormwater Outfalls: when the river grazes or borders the outer city
+        // terrace seawall without cutting an interior canal, embed the same recessed grated storm
+        // drains directly into the river-facing outer seawall (and wire live rainstorm runoff!).
+        if (minRivD < 44.0 && chordLen >= 6.0 && !nearTrailGate) {
+            perimOutfallAccum += chordLen;
+            if (perimOutfallAccum >= 96.0) {
+                const outS = Math.cos(cAng);
+                const outZ = Math.sin(cAng);
+                const faceS = c.sc + outS * (terraceR + 0.72);
+                const faceZ = c.zc + outZ * (terraceR + 0.72);
+                let tooClose = false;
+                for (let oi = 0; oi < c.canalOutfalls.length; oi++) {
+                    if (Math.hypot(faceS - c.canalOutfalls[oi].s, faceZ - c.canalOutfalls[oi].z) < 42.0) {
+                        tooClose = true;
+                        break;
+                    }
+                }
+                if (!tooClose) {
+                    const fH = DATUM.STORM_TUNNEL_FLOOR_H;
+                    const rH = DATUM.STORM_TUNNEL_ROOF_H;
+                    const tH = rH - fH;
+                    const tS = Math.cos(wallHead);
+                    const tZ = Math.sin(wallHead);
+                    pushBox(faceS, faceZ, 4.4, tH, 0.45, fH, wallHead, '#0f172a', false);
+                    pushBox(faceS, faceZ, 5.2, 0.42, 0.72, rH, wallHead, '#cbd5e1', false);
+                    pushBox(faceS, faceZ, 5.2, 0.36, 0.72, fH - 0.36, wallHead, '#cbd5e1', false);
+                    for (let gx = -1.5; gx <= 1.51; gx += 0.75) {
+                        const gs = faceS + tS * gx + outS * 0.18;
+                        const gz = faceZ + tZ * gx + outZ * 0.18;
+                        pushBox(gs, gz, 0.10, tH, 0.12, fH, wallHead, '#64748b', false);
+                    }
+                    c.canalOutfalls.push({
+                        s: faceS,
+                        z: faceZ,
+                        head: wallHead,
+                        side: 1,
+                        outDx: outS,
+                        outDz: outZ,
+                        floorH: fH
+                    });
+                    perimOutfallAccum = 0;
+                    placedPerimOutfall = true;
+                }
+            }
+        }
+
+        if (k % 6 === 0 && minRivD > 24.5 && !nearTrailGate && !placedPerimOutfall) {
             const bs = c.sc + Math.cos(cAng) * (terraceR + 0.7);
             const bz = c.zc + Math.sin(cAng) * (terraceR + 0.7);
             const bBot = minRivD < 68 ? -0.4 : (baseH - 1.0);

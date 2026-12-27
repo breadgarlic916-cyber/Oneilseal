@@ -21,6 +21,54 @@ import { dom, showToast } from '../ui/hud.js';
 const LAND_RADIAL_SEGS = 128;
 const LAND_HEIGHT_SEGS = 512;
 
+/**
+ * Shared GPU uniforms for clipping the cylinder land strip strictly inside the solid foundation
+ * walls of a house the player is currently inside (zero visible void/hole from outside!).
+ */
+export const BASEMENT_CUT_UNIFORMS = {
+    uBasementActive: { value: 0.0 },
+    uBasementCenter: { value: new THREE.Vector3(0, 0, 0) }, // (originS, originZ, thv)
+    uBasementHalf:   { value: new THREE.Vector2(3.8, 6.2) }, // (hw - 0.36, hd - 0.36)
+    uBasementAxes:   { value: new THREE.Vector2(1.0, 0.0) }  // (cosRot, sinRot)
+};
+
+function attachBasementCutShader(mat) {
+    mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uBasementActive = BASEMENT_CUT_UNIFORMS.uBasementActive;
+        shader.uniforms.uBasementCenter = BASEMENT_CUT_UNIFORMS.uBasementCenter;
+        shader.uniforms.uBasementHalf   = BASEMENT_CUT_UNIFORMS.uBasementHalf;
+        shader.uniforms.uBasementAxes   = BASEMENT_CUT_UNIFORMS.uBasementAxes;
+
+        shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nvarying vec3 vLandObjPos;')
+            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLandObjPos = position;');
+
+        shader.fragmentShader = shader.fragmentShader
+            .replace(
+                '#include <common>',
+                `#include <common>
+                varying vec3 vLandObjPos;
+                uniform float uBasementActive;
+                uniform vec3 uBasementCenter;
+                uniform vec2 uBasementHalf;
+                uniform vec2 uBasementAxes;`
+            )
+            .replace(
+                '#include <clipping_planes_fragment>',
+                `#include <clipping_planes_fragment>
+                if (uBasementActive > 0.5) {
+                    float fragTh = atan(vLandObjPos.x, -vLandObjPos.y);
+                    float dTh = mod(fragTh - uBasementCenter.z + 3.14159265, 6.2831853) - 3.14159265;
+                    float ds = dTh * ${CONFIG.RADIUS.toFixed(1)} - uBasementCenter.x;
+                    float dz = vLandObjPos.z - uBasementCenter.y;
+                    float blx = ds * uBasementAxes.x + dz * uBasementAxes.y;
+                    float blz = -ds * uBasementAxes.y + dz * uBasementAxes.x;
+                    if (abs(blx) < uBasementHalf.x && abs(blz) < uBasementHalf.y) discard;
+                }`
+            );
+    };
+}
+
 // Authentic Gerard K. O'Neill Island Three exterior proportions:
 //  - 45° daytime mirror angle reflects axial sunlight at 90° straight into the opposite valleys
 //  - 60 km center-to-center spacing leaves ~7.6 km of clearance between open 45° mirror tips
@@ -446,6 +494,7 @@ export function buildONeillCylinder(name, valleySeed) {
             metalness: 0.05,
             side: THREE.DoubleSide
         });
+        attachBasementCutShader(landMat);
         group.add(new THREE.Mesh(landGeo, landMat));
         world.landMats.push(landMat);
 

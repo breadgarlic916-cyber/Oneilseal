@@ -9,7 +9,11 @@
  */
 
 import * as THREE from 'three';
+import { CONFIG } from '../config.js';
+import { wrapAngle } from '../math.js';
 import { player, uiState } from '../state.js';
+import { setBasementGroundHook } from './terrain.js';
+import { BASEMENT_CUT_UNIFORMS } from './cylinder.js';
 import { playerInTargetLocal } from './interiors/builder.js';
 import { updateZonesAndLighting } from './interiors/lumastat.js';
 import { updateFixtureLighting } from './interiors/fixtureLighting.js';
@@ -35,6 +39,29 @@ import {
 } from './interiors/runtime/interactions.js';
 
 initInteriorRuntimeHooks();
+
+// Register subterranean floor-height override for loaded house basements so players can walk
+// smoothly down basement stairs below the city surface datum without clipping through groundAt().
+setBasementGroundHook((theta, z) => {
+    const pool = getLoadedPool();
+    for (const entry of pool.values()) {
+        const t = entry.target;
+        if (!t || t.type !== 'house' || entry.cyl !== player.cylinder) continue;
+        const pS = wrapAngle(theta - t.thv) * CONFIG.RADIUS;
+        const ds = pS - t.originS;
+        const dz = z - t.originZ;
+        if (Math.abs(ds) > t.w + t.d || Math.abs(dz) > t.w + t.d) continue;
+        const rc = Math.cos(t.rot);
+        const rs = Math.sin(t.rot);
+        const lx = ds * rc + dz * rs;
+        const lz = -ds * rs + dz * rc;
+        // Strictly inside solid exterior foundation walls (`0.28 m` inset)
+        if (Math.abs(lx) < t.w * 0.5 - 0.28 && Math.abs(lz) < t.d * 0.5 - 0.28) {
+            return t.baseH - 2.69;
+        }
+    }
+    return null;
+});
 
 // Inert non-light Object3D stubs passed to `updateZonesAndLighting()` so LumaStat shutters,
 // indoor daylight shade, and panel dimming stay 100% active with ZERO PointLight scene mutations!
@@ -118,6 +145,18 @@ export function updateInteriors(dt) {
     }
 
     setActiveInterior(foundPlayerEntry);
+
+    // Activate cylinder terrain basement shader cutout ONLY while inside a loaded house,
+    // strictly inside its solid perimeter foundation walls (`0.36 m` inset -> zero visible hole outside!)
+    if (foundPlayerEntry && foundPlayerEntry.target && foundPlayerEntry.target.type === 'house') {
+        const t = foundPlayerEntry.target;
+        BASEMENT_CUT_UNIFORMS.uBasementActive.value = 1.0;
+        BASEMENT_CUT_UNIFORMS.uBasementCenter.value.set(t.originS, t.originZ, t.thv);
+        BASEMENT_CUT_UNIFORMS.uBasementHalf.value.set(Math.max(0.5, t.w * 0.5 - 0.36), Math.max(0.5, t.d * 0.5 - 0.36));
+        BASEMENT_CUT_UNIFORMS.uBasementAxes.value.set(Math.cos(t.rot), Math.sin(t.rot));
+    } else {
+        BASEMENT_CUT_UNIFORMS.uBasementActive.value = 0.0;
+    }
 
     updateZonesAndLighting(
         dt,
