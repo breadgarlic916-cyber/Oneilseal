@@ -28,6 +28,10 @@ import { openCityHallUI } from '../cityHall/cityHallUI.js';
 import { openMunicipalStyleUI } from '../cityHall/municipalStyleUI.js';
 import { openMasterArchitectUI } from '../cityHall/masterArchitect/masterArchitectUI.js';
 import { addCivicColumn, buildCivicTerraceExterior } from './cityHallTerrace.js';
+import {
+    buildCityHallSignageAndRoom2BGeometry,
+    attachCityHallRoomSignageAndRoom2B
+} from './cityHallRoomSignage.js';
 
 export function buildCityHallInterior(bldg) {
     const B = createInteriorBuilder(bldg, 1);
@@ -136,7 +140,7 @@ export function buildCityHallInterior(bldg) {
     ]);
     B.addDoor({
         ux: -13.6, y0: y1, uz: rearWallZ, width: 1.6, height: 2.50, wallThick: 0.22, alongX: true,
-        label: 'Cartography Hall (Rear Door)', color: '#475569'
+        label: 'Room 1A • Cartography Hall (Rear Door)', color: '#475569'
     });
     B.addWallX(wingX, inX1, rearWallZ, y1, innerH1, 0.22, '#cbd5e1', [
         { uCenter: 13.6, width: 1.6, yBottom: 0, yTop: 2.50, glass: false },
@@ -144,7 +148,7 @@ export function buildCityHallInterior(bldg) {
     ]);
     B.addDoor({
         ux: 13.6, y0: y1, uz: rearWallZ, width: 1.6, height: 2.50, wallThick: 0.22, alongX: true,
-        label: 'Municipal Planning (Rear Door)', color: '#475569'
+        label: 'Room 1B • Municipal Planning (Rear Door)', color: '#475569'
     });
 
     // ---------- WEST WING (Floor 1): URBAN PLANNING & CARTOGRAPHY HALL (Self-Serve) ----------
@@ -273,7 +277,7 @@ export function buildCityHallInterior(bldg) {
     ]);
     B.addDoor({
         ux: -wingX, y0: y2, uz: 4.0, width: 2.6, height: 2.8, wallThick: 0.20, alongX: false,
-        label: 'City Council Chamber', isSliding: true
+        label: 'Room 2A • City Council Chamber', isSliding: true
     });
 
     B.addWallZ(rearWallZ, inZ1, wingX, y2, innerH2, 0.20, '#cbd5e1', [
@@ -283,7 +287,7 @@ export function buildCityHallInterior(bldg) {
     ]);
     B.addDoor({
         ux: wingX, y0: y2, uz: 4.0, width: 2.2, height: 2.6, wallThick: 0.20, alongX: false,
-        label: 'Public Records & Archive', isSliding: true
+        label: 'Room 2B • Public Records & Standards', isSliding: true
     });
 
     // Rear Enclosing Walls for BOTH Floor 2 Rooms (`z = -11.5`)
@@ -292,7 +296,7 @@ export function buildCityHallInterior(bldg) {
     ]);
     B.addDoor({
         ux: -13.6, y0: y2, uz: rearWallZ, width: 1.6, height: 2.50, wallThick: 0.20, alongX: true,
-        label: 'Council Chamber (Rear Door)', color: '#5a3e28'
+        label: 'Room 2A • Council Chamber (Rear Door)', color: '#5a3e28'
     });
     B.addWallX(wingX, inX1, rearWallZ, y2, innerH2, 0.20, '#cbd5e1', [
         { uCenter: 13.6, width: 1.6, yBottom: 0, yTop: 2.50, glass: false },
@@ -300,7 +304,7 @@ export function buildCityHallInterior(bldg) {
     ]);
     B.addDoor({
         ux: 13.6, y0: y2, uz: rearWallZ, width: 1.6, height: 2.50, wallThick: 0.20, alongX: true,
-        label: 'Public Records (Rear Door)', color: '#475569'
+        label: 'Room 2B • Public Records (Rear Door)', color: '#475569'
     });
 
     // City Council Chamber Interior (West Wing)
@@ -415,6 +419,9 @@ export function buildCityHallInterior(bldg) {
     B.addBox(0, yRoof + skyH - 0.22, 0, rotH * 2 + 0.6, 0.26, 0.34, '#1e293b', false, true);
     B.addBox(0, yRoof + skyH - 0.22, 0, 0.34, 0.26, rotH * 2 + 0.6, '#1e293b', false, true);
 
+    // Room 1A / 1B / 2A / 2B Entrance Wayfinding Plaques & Room 2B Engineering Standards Wall Console
+    const { stdUX, stdUZ } = buildCityHallSignageAndRoom2BGeometry(B, { y1, y2, wingX, inX1 });
+
     const compiled = B.buildGroup();
     const [elX, elZ] = B.toLocal(elev.ux, elev.uz);
     const civicElevator = {
@@ -428,8 +435,8 @@ export function buildCityHallInterior(bldg) {
         floorH: fH,
         baseY: y1,
         floorLabels: [
-            'Floor 1 • Cartography & Municipal Planning',
-            'Floor 2 • Council Chamber & Public Records'
+            'Floor 1 • Rooms 1A–1B (Cartography & Municipal Planning)',
+            'Floor 2 • Rooms 2A–2B (Council Chamber & Public Records)'
         ]
     };
     if (bldg._blueprintMode) {
@@ -443,6 +450,10 @@ export function buildCityHallInterior(bldg) {
         };
     }
 
+    const roomSignage = attachCityHallRoomSignageAndRoom2B(B, compiled.grp, {
+        y1, y2, wingX, inX1, stdUX, stdUZ
+    });
+
     const interactables = [
         createShopInteractable({
             B,
@@ -450,7 +461,7 @@ export function buildCityHallInterior(bldg) {
             ux: mapUX,
             y0: y1,
             uz: mapUZ,
-            label: 'City Base Map & District Table',
+            label: 'Room 1A • City Base Map & District Table',
             prompt: '[E] / [Tab]+Click: Open Interactive 2D City Base Map & Blueprints',
             radius: 4.5,
             maxClickDist: 8.5,
@@ -464,7 +475,7 @@ export function buildCityHallInterior(bldg) {
             ux: wallKioskUX,
             y0: y1,
             uz: wallKioskUZ,
-            label: 'Master Architect Terminal',
+            label: 'Room 1A • Master Architect Terminal',
             prompt: '[E] / [Tab]+Click: Open Master Architect (Residential Block Plot Planner)',
             radius: 3.4,
             maxClickDist: 7.5,
@@ -478,7 +489,7 @@ export function buildCityHallInterior(bldg) {
             ux: wingCenterX,
             y0: y1,
             uz: 4.0,
-            label: 'Municipal City-Style Planning Table',
+            label: 'Room 1B • Municipal City-Style Planning Table',
             prompt: '[E] / [Tab]+Click: Redesign City Layout Style (Municipal Planning)',
             radius: 4.2,
             maxClickDist: 8.5,
@@ -492,7 +503,7 @@ export function buildCityHallInterior(bldg) {
             ux: muniConUX,
             y0: y1,
             uz: muniConUZ,
-            label: 'Municipal Urban Style & Zoning Console',
+            label: 'Room 1B • Municipal Urban Style & Zoning Console',
             prompt: '[E] / [Tab]+Click: Open City Layout Style Studio',
             radius: 3.4,
             maxClickDist: 7.5,
@@ -506,14 +517,15 @@ export function buildCityHallInterior(bldg) {
             ux: eastKioskUX,
             y0: y2,
             uz: eastKioskUZ,
-            label: 'Public Records & Civic Directory Terminal',
+            label: 'Room 2B • Public Records & Civic Directory Terminal',
             prompt: '[E] / [Tab]+Click: Open City Hall Planning & Zoning Interface',
             radius: 3.4,
             maxClickDist: 7.5,
             hitSize: [2.4, 2.0, 1.4],
             hitOffsetY: 1.1,
             onInteract: () => openCityHallUI(bldg.c, { initialView: 'map' })
-        })
+        }),
+        ...roomSignage.interactables
     ];
 
     return {
@@ -522,7 +534,7 @@ export function buildCityHallInterior(bldg) {
         elevators: [civicElevator],
         interactables,
         updaters: [],
-        onUnload: [],
+        onUnload: [...roomSignage.disposers],
         stairwell: null,
         mirror: 1,
         activeFloor: 0

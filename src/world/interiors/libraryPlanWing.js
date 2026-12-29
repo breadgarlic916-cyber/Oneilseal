@@ -11,12 +11,12 @@
 import * as THREE from 'three';
 import { openDevicePanel } from '../../ui/cursorMode.js';
 import { createShopInteractable } from './mallShops/registry.js';
-import { ISLAND_MACRO_IMPLEMENTATION_PLAN } from './plans/islandMacroPlan.js';
+import { OVERWALK_CITY_IMPLEMENTATION_PLAN } from './plans/overwalkCityPlan.js';
 
 /**
  * Active Implementation Plan currently staged in Hall 1A (set to `null` when idle).
  */
-export const ACTIVE_IMPLEMENTATION_PLAN = ISLAND_MACRO_IMPLEMENTATION_PLAN;
+export const ACTIVE_IMPLEMENTATION_PLAN = OVERWALK_CITY_IMPLEMENTATION_PLAN;
 
 function createAutoFitPlaqueMesh(B, { ux, y, uz, w, h, nx, nz, title, subtitle = '', accent = '#38bdf8', bg = '#0f172a' }) {
     if (typeof document === 'undefined') return null;

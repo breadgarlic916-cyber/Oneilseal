@@ -21,6 +21,7 @@ import { hash2, riverS } from '../math.js';
 import { planStyledCityBlocks } from './cityStyles/layouts.js';
 import { planMasterTerraceCity } from './cityStyles/masterPlanner/index.js';
 import { DEFAULT_CITY_STYLE } from './cityStyles/registry.js';
+import { getCitySemiAxes, cityLocalInsideRim } from './macro/islandMacroGeometry.js';
 
 export const CITY_GRID = {
     X: 104,
@@ -94,10 +95,11 @@ export function planCityBlocks(c) {
     const ca = Math.cos(c.a);
     const sa = Math.sin(c.a);
     const terraceR = c.terraceR || c.maxTerraceR || c.r * 1.20;
+    const { rx, ry } = getCitySemiAxes(c);
     const radii = c.tierRadii || [terraceR - 310, terraceR - 155, terraceR];
 
-    const n = Math.ceil((terraceR * 1.05) / X) + 1;
-    const m = Math.ceil((terraceR * 1.05) / Y) + 1;
+    const n = Math.ceil((rx * 1.05) / X) + 1;
+    const m = Math.ceil((ry * 1.05) / Y) + 1;
 
     const toWorld = (bx, by) => [
         c.sc + bx * ca - by * sa,
@@ -112,32 +114,39 @@ export function planCityBlocks(c) {
             const bx = (i + 0.5) * X;
             const by = blockCenterY(j);
             const distC = Math.hypot(bx, by);
+            const ovalNorm = Math.hypot(bx / rx, by / ry);
             const h0 = hash2(i, j, c.seed);
             const isMarket = Boolean(c.mkt && i === c.mkt.mi && j === c.mkt.mj);
 
-            if (!isMarket && distC > terraceR - 46) continue;
+            if (!isMarket && !cityLocalInsideRim(c, bx, by, 40)) continue;
 
             let tier = 3;
-            if (isMarket || distC <= radii[0] - 46) tier = 1;
-            else if (distC <= radii[1] - 46) tier = 2;
+            if (isMarket || ovalNorm <= 0.58) tier = 1;
+            else if (ovalNorm <= 0.78) tier = 2;
 
             const [ws, wz] = toWorld(bx, by);
             const rivDist = Math.abs(ws - riverS(wz, c.rs));
 
             let district = 'residential';
             let zone = 'residential';
+            let parkStyle = null;
             if (isMarket) {
                 district = 'commercial';
                 zone = 'supermarket';
-            } else if (distC < 228) {
+            } else if (distC < 260) {
                 district = 'downtown';
                 zone = 'downtown';
-            } else if (distC < 475) {
+            } else if (!cityLocalInsideRim(c, bx, by, 68)) {
+                // Rim-hugging oval blocks become lush perimeter pocket groves cleanly framing the oval ring road
+                district = 'residential';
+                zone = 'park';
+                parkStyle = 'pocket_grove';
+            } else if (ovalNorm < 0.58) {
                 district = 'midrise';
                 zone = h0 < 0.14 ? 'park' : 'midrise';
             } else {
                 district = 'residential';
-                zone = h0 < 0.14 ? 'park' : 'residential';
+                zone = h0 < 0.16 ? 'park' : 'residential';
             }
 
             const key = i + ',' + j;
@@ -155,6 +164,7 @@ export function planCityBlocks(c) {
                 tier,
                 district,
                 zone,
+                parkStyle,
                 plot: null,
                 reservedSlot: 0,
                 landmark: isMarket ? 'supermarket' : null
@@ -224,7 +234,7 @@ export function planCityBlocks(c) {
         ];
         for (let p = 0; p < probes.length; p++) {
             const [px, py] = probes[p];
-            if (Math.hypot(px, py) > terraceR - 18) return null;
+            if (!cityLocalInsideRim(c, px, py, 20)) return null;
             const [ws, wz] = toWorld(px, py);
             if (Math.abs(ws - riverS(wz, c.rs)) < 44) return null;
         }
@@ -234,7 +244,7 @@ export function planCityBlocks(c) {
     // 1. COMMERCIAL BOULEVARD DISTRICT (Orbital Vault, 2-Block Solstice Galleria Mall + 6 Commercial Lots)
     const commercialPlots = [];
     const commCands = list
-        .filter(b => isDryFree(b) && (b.j === 0 || b.j === -1) && Math.abs(b.bx) > 130 && b.distC < terraceR - 75)
+        .filter(b => isDryFree(b) && (b.j === 0 || b.j === -1) && Math.abs(b.bx) > 130 && cityLocalInsideRim(c, b.bx, b.by, 75))
         .sort((a, b) => {
             const saScore = Math.abs(a.distC - 340) + (a.rivDist < 95 ? 80 : 0);
             const sbScore = Math.abs(b.distC - 340) + (b.rivDist < 95 ? 80 : 0);
@@ -298,7 +308,7 @@ export function planCityBlocks(c) {
     const civicAnchorX = 0;
     const civicAnchorY = civicSign * 310;
     const civicCands = list
-        .filter(b => isDryFree(b) && (civicSign > 0 ? b.j >= 1 : b.j <= -2) && b.distC >= 175 && b.distC <= terraceR - 80)
+        .filter(b => isDryFree(b) && (civicSign > 0 ? b.j >= 1 : b.j <= -2) && b.distC >= 175 && cityLocalInsideRim(c, b.bx, b.by, 80))
         .sort((a, b) => {
             const da = Math.hypot(a.bx - civicAnchorX, (a.by - civicAnchorY) * 1.15);
             const db = Math.hypot(b.bx - civicAnchorX, (b.by - civicAnchorY) * 1.15);

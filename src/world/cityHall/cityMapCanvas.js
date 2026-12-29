@@ -157,9 +157,11 @@ export function createCityMapController(canvas, mapData, { onSelect, onHover, bl
         ctx.translate(cx, cy);
         ctx.scale(scale, -scale);
 
-        // Outer terrace rim & base ground
+        // Outer terrace rim & base ground (supports both Elongated Oval and Circular cities!)
+        const rx = mapData.rx || R;
+        const ry = mapData.ry || R;
         ctx.beginPath();
-        ctx.arc(0, 0, R, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
         ctx.fillStyle = '#0f1c2e';
         ctx.fill();
         ctx.save();
@@ -500,13 +502,13 @@ export function createCityMapController(canvas, mapData, { onSelect, onHover, bl
             }
         }
 
-        ctx.restore(); // end circular terrace clip
+        ctx.restore(); // end terrace clip
 
-        // Crisp +8.0 m Terrace Rim Ring
+        // Crisp +12.0 m Terrace Rim Ring (Elongated Oval or Circular)
         ctx.strokeStyle = '#38bdf8';
         ctx.lineWidth = 2.2 / scale;
         ctx.beginPath();
-        ctx.arc(0, 0, R, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
         ctx.stroke();
 
         ctx.restore(); // back to screen pixel space

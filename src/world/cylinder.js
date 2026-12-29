@@ -212,7 +212,9 @@ export function repaintCityOnValleyMap(V, c) {
     const W = cv.width;
     const H = cv.height;
     const ctx = cv.getContext('2d');
-    const drawR = c.terraceR || c.r * 1.20;
+    const rx = c.rx || c.terraceR || c.r * 1.20;
+    const ry = c.ry || c.terraceR || c.r * 1.20;
+    const drawR = Math.max(rx, ry);
 
     ctx.save();
     ctx.setTransform(W / VALLEY_W, 0, 0, -H / CONFIG.LENGTH, W / 2, H / 2);
@@ -220,17 +222,25 @@ export function repaintCityOnValleyMap(V, c) {
     ctx.rotate(c.a);
     ctx.fillStyle = '#8b8f97';
     ctx.beginPath();
-    ctx.ellipse(0, 0, drawR, drawR, 0, 0, 7);
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
     ctx.fill();
+    ctx.save();
+    ctx.clip();
     ctx.strokeStyle = '#a8adb5';
     ctx.lineWidth = 5;
-    const lines = Math.ceil(drawR / 104);
-    for (let i = -lines; i <= lines; i++) {
+    const linesX = Math.ceil(rx / 104);
+    const linesY = Math.ceil(ry / 128);
+    for (let i = -linesX; i <= linesX; i++) {
         ctx.beginPath();
-        ctx.moveTo(i * 104, -drawR); ctx.lineTo(i * 104, drawR);
-        ctx.moveTo(-drawR, i * 128); ctx.lineTo(drawR, i * 128);
+        ctx.moveTo(i * 104, -ry); ctx.lineTo(i * 104, ry);
         ctx.stroke();
     }
+    for (let j = -linesY; j <= linesY; j++) {
+        ctx.beginPath();
+        ctx.moveTo(-rx, j * 128); ctx.lineTo(rx, j * 128);
+        ctx.stroke();
+    }
+    ctx.restore();
     ctx.restore();
 
     // Keep natural riverbed cobble visible along any urban canal cutting through the city
@@ -298,10 +308,118 @@ export function createValleyTexture(V) {
         }
         ctx.stroke();
     });
+    // Paint 28% Food-Secure Balanced Agricultural Belts (Staple Grains, Orchards, Hydroponics & Fallow!)
+    if (V.agriZones && V.agriZones.length) {
+        V.agriZones.forEach(az => {
+            ctx.save();
+            ctx.translate(az.s, az.z);
+            if (az.kind === 'hydroponic') {
+                // Crisp concrete service yard + 2x4 dark-green crop greenhouse bays with light glass borders
+                ctx.fillStyle = '#64748b';
+                ctx.fillRect(-az.wS * 0.44, -az.dZ * 0.48, az.wS * 0.88, az.dZ * 0.96);
+                for (let r = 0; r < 4; r++) {
+                    for (let c = 0; c < 2; c++) {
+                        const gx = (c - 0.5) * 56 - 21;
+                        const gz = (r - 1.5) * 44 + 12 - 15;
+                        ctx.fillStyle = '#2d6a4f';
+                        ctx.fillRect(gx, gz, 42, 30);
+                        ctx.strokeStyle = '#bae6fd';
+                        ctx.lineWidth = 3;
+                        ctx.strokeRect(gx, gz, 42, 30);
+                    }
+                }
+            } else if (az.kind === 'orchard') {
+                ctx.fillStyle = '#5a8834';
+                ctx.fillRect(-az.wS * 0.5, -az.dZ * 0.5, az.wS, az.dZ);
+                ctx.fillStyle = '#3d6b28';
+                for (let gx = -az.wS * 0.46; gx < az.wS * 0.46; gx += 36) {
+                    ctx.fillRect(gx, -az.dZ * 0.46, 12, az.dZ * 0.92);
+                }
+            } else if (az.kind === 'fallow') {
+                ctx.fillStyle = '#8b6f3d';
+                ctx.fillRect(-az.wS * 0.5, -az.dZ * 0.5, az.wS, az.dZ);
+                ctx.fillStyle = '#765c30';
+                for (let gx = -az.wS * 0.46; gx < az.wS * 0.46; gx += 44) {
+                    ctx.fillRect(gx, -az.dZ * 0.46, 18, az.dZ * 0.92);
+                }
+            } else {
+                // Golden Staple Grain Belt with crisp plowed rows & farm track dividers
+                ctx.fillStyle = az.cropHue > 0.5 ? '#b39535' : '#9ea438';
+                ctx.fillRect(-az.wS * 0.5, -az.dZ * 0.5, az.wS, az.dZ);
+                ctx.fillStyle = az.cropHue > 0.5 ? '#9c7f28' : '#858d2c';
+                for (let gx = -az.wS * 0.46; gx < az.wS * 0.46; gx += 32) {
+                    ctx.fillRect(gx, -az.dZ * 0.46, 12, az.dZ * 0.92);
+                }
+                ctx.fillStyle = '#6f5c3e';
+                ctx.fillRect(-az.wS * 0.5, -6, az.wS, 12);
+            }
+            ctx.restore();
+        });
+    }
+
+    // Paint Natural Lake beaches & beds AFTER agricultural belts as defense-in-depth so beaches stay crisp
     ctx.fillStyle = '#d8c98f';
     V.lakes.forEach(L => { ctx.beginPath(); ctx.ellipse(L.s, L.z, L.r * 1.25, L.r * 1.25, 0, 0, 7); ctx.fill(); });
     ctx.fillStyle = '#5c5b4f';
     V.lakes.forEach(L => { ctx.beginPath(); ctx.ellipse(L.s, L.z, L.r * 0.95, L.r * 0.95, 0, 0, 7); ctx.fill(); });
+
+    // Paint Forested Interlocking Valley Spurs (rich deep woodland crowns hiding neighboring cities!)
+    if (V.spurs && V.spurs.length) {
+        V.spurs.forEach(sp => {
+            const sMid = (sp.toeS + sp.rootS) * 0.5;
+            const halfS = Math.abs(sp.rootS - sp.toeS) * 0.5;
+            ctx.save();
+            ctx.globalAlpha = 0.78;
+            ctx.fillStyle = '#1d4d2a';
+            ctx.beginPath();
+            ctx.ellipse(sMid, sp.z, halfS, sp.halfZ * 0.85, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#153b20';
+            ctx.beginPath();
+            ctx.ellipse(sMid + sp.side * (halfS * 0.16), sp.z, halfS * 0.62, sp.halfZ * 0.54, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        });
+    }
+
+    // Paint the Continuous 32 km Linear Greenway Park & Trail + 3 Golden River-Crossing Bridges!
+    if (V.greenway && V.greenway.coarse && V.greenway.coarse.length > 1) {
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = '#2d8242';
+        ctx.lineWidth = 42;
+        ctx.beginPath();
+        V.greenway.coarse.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]));
+        ctx.stroke();
+        ctx.strokeStyle = '#dfd9c7';
+        ctx.lineWidth = 9;
+        ctx.beginPath();
+        V.greenway.coarse.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]));
+        ctx.stroke();
+        if (V.greenway.bridges) {
+            ctx.fillStyle = '#facc15';
+            V.greenway.bridges.forEach(br => {
+                ctx.beginPath();
+                ctx.arc(br.s, br.z, 26, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+        // Paint South & North 32 km Trailhead Landmark Plaza medallions
+        const firstG = V.greenway.coarse[0];
+        const lastG = V.greenway.coarse[V.greenway.coarse.length - 1];
+        for (const tp of [firstG, lastG]) {
+            ctx.fillStyle = '#dfd9c7';
+            ctx.beginPath();
+            ctx.arc(tp[0], tp[1], 32, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#3898eb';
+            ctx.beginPath();
+            ctx.arc(tp[0], tp[1], 9, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        ctx.restore();
+    }
 
     V.farms.forEach(fm => {
         ctx.save(); ctx.translate(fm.s, fm.z); ctx.rotate(fm.head);
@@ -338,17 +456,22 @@ export function createValleyTexture(V) {
     ctx.stroke();
 
     V.cs.forEach(c => {
-        const drawR = c.terraceR || c.r * 1.05;
-        const lines = Math.ceil(drawR / 104);
+        const rx = c.rx || c.terraceR || c.r * 1.05;
+        const ry = c.ry || c.terraceR || c.r * 1.05;
+        const linesX = Math.ceil(rx / 104);
+        const linesY = Math.ceil(ry / 128);
         ctx.save(); ctx.translate(c.sc, c.zc); ctx.rotate(c.a);
-        ctx.fillStyle = '#8b8f97'; ctx.beginPath(); ctx.ellipse(0, 0, drawR, drawR, 0, 0, 7); ctx.fill();
+        ctx.fillStyle = '#8b8f97';
+        ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.save(); ctx.clip();
         ctx.strokeStyle = '#a8adb5'; ctx.lineWidth = 5;
-        for (let i = -lines; i <= lines; i++) {
-            ctx.beginPath();
-            ctx.moveTo(i * 104, -drawR); ctx.lineTo(i * 104, drawR);
-            ctx.moveTo(-drawR, i * 128); ctx.lineTo(drawR, i * 128);
-            ctx.stroke();
+        for (let i = -linesX; i <= linesX; i++) {
+            ctx.beginPath(); ctx.moveTo(i * 104, -ry); ctx.lineTo(i * 104, ry); ctx.stroke();
         }
+        for (let j = -linesY; j <= linesY; j++) {
+            ctx.beginPath(); ctx.moveTo(-rx, j * 128); ctx.lineTo(rx, j * 128); ctx.stroke();
+        }
+        ctx.restore();
         ctx.restore();
     });
 
@@ -395,13 +518,25 @@ export function createLightsTexture(V) {
 
     ctx.fillStyle = '#ffcf8a';
     V.cs.forEach(c => {
-        for (let i = 0; i < 90; i++) {
+        const rx = c.rx || c.r;
+        const ry = c.ry || c.r;
+        const ca = Math.cos(c.a), sa = Math.sin(c.a);
+        for (let i = 0; i < 160; i++) {
             const a = rnd() * 6.283;
-            const d = Math.sqrt(rnd()) * c.r;
+            const d = Math.sqrt(rnd());
+            const lx = Math.cos(a) * d * rx * 0.92;
+            const ly = Math.sin(a) * d * ry * 0.92;
             ctx.globalAlpha = 0.35 + rnd() * 0.65;
-            ctx.fillRect(c.sc + Math.cos(a) * d, c.zc + Math.sin(a) * d, 40, 70);
+            ctx.fillRect(c.sc + lx * ca - ly * sa, c.zc + lx * sa + ly * ca, 42, 72);
         }
     });
+    if (V.agriZones) {
+        ctx.globalAlpha = 0.70;
+        ctx.fillStyle = '#67e8f9';
+        V.agriZones.forEach(az => {
+            if (az.kind === 'hydroponic') ctx.fillRect(az.s - az.wS * 0.4, az.z - az.dZ * 0.4, az.wS * 0.8, az.dZ * 0.8);
+        });
+    }
     ctx.globalAlpha = 0.85;
     ctx.fillStyle = '#38bdf8';
     V.dcs.forEach(dc => ctx.fillRect(dc.s - 50, dc.z - 50, 100, 100));
@@ -473,6 +608,8 @@ export function buildONeillCylinder(name, valleySeed) {
     group.userData.farms = valleys.flatMap(V => V.farms);
     group.userData.stops = valleys.flatMap(V => V.stops);
     group.userData.pumps = valleys.flatMap(V => (V.hydro ? V.hydro.pumps : []));
+    group.userData.greenwayChunks = valleys.flatMap(V => (V.greenway ? V.greenway.chunks : []));
+    group.userData.agriZones = valleys.flatMap(V => (V.agriZones ? V.agriZones : []));
 
     for (let i = 0; i < 3; i++) {
         const landStart = i * (2 * segArc) - segArc / 2;

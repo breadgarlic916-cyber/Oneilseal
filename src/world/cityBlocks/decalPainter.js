@@ -15,6 +15,7 @@ import { getCityBlockHandler } from './registry.js';
 import { paintParkChargerPad } from './parkChargers.js';
 import { getCityElevationAt, DEFAULT_CITY_STYLE } from '../cityStyles/registry.js';
 import { computeCleanRoadMarkings } from '../cityStyles/roadMarkings.js';
+import { getCitySemiAxes } from '../macro/islandMacroGeometry.js';
 
 /**
  * Paint and attach the 2x2 curved ground decal tiles for city `c`, returning their materials.
@@ -25,7 +26,8 @@ export function buildCityDecalTiles(c, grp, { blockPaintList, cityChargerPads = 
     const Y = CITY_GRID.Y;
     const bw = CITY_GRID.BW;
     const bh = CITY_GRID.BH;
-    const e = terraceR;
+    const { rx, ry } = getCitySemiAxes(c);
+    const e = rx;
 
     const decalMats = [];
     const tileN = 1536;
@@ -66,19 +68,19 @@ export function buildCityDecalTiles(c, grp, { blockPaintList, cityChargerPads = 
         ctx.save();
         rot();
         ctx.beginPath();
-        ctx.arc(0, 0, terraceR, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
         ctx.clip();
 
         const isPlanar = Boolean(c.planarGraph && c.planarGraph.edges && c.planarGraph.edges.length);
         const isStyled = isPlanar || Boolean(c.roadPaths && c.roadPaths.length);
         ctx.fillStyle = isStyled ? '#548d4d' : '#5c9352';
         ctx.beginPath();
-        ctx.arc(0, 0, terraceR, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = c.canalStyle === 'esplanade' ? '#c8bfb0' : '#9ea5af';
         ctx.lineWidth = 7;
         ctx.beginPath();
-        ctx.arc(0, 0, terraceR - 3.5, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, rx - 3.5, ry - 3.5, 0, 0, Math.PI * 2);
         ctx.stroke();
 
         // Helper: trace a closed polygon `pts`
@@ -623,17 +625,26 @@ export function buildCityDecalTiles(c, grp, { blockPaintList, cityChargerPads = 
             ctx.restore();
         }
 
-        // Orthogonal Street Grid Lines & Crosswalks (Classic Orbital Grid only!)
+        // Orthogonal Street Grid Lines & Crosswalks (Classic Orbital Grid — clean green lawn margin to oval rim,
+        // NO outer perimeter ring road decal colliding with canal bridges!)
         if (!isStyled) {
+            const gridRx = Math.max(60, rx - 14.0);
+            const gridRy = Math.max(60, ry - 14.0);
+
+            ctx.save();
+            ctx.beginPath();
+            ctx.ellipse(0, 0, gridRx, gridRy, 0, 0, Math.PI * 2);
+            ctx.clip();
+
             ctx.lineCap = 'butt';
             ctx.strokeStyle = TRK;
-            vxs.forEach(x => { if (Math.abs(x) < terraceR) { ctx.lineWidth = 14; ctx.beginPath(); ctx.moveTo(x, -e); ctx.lineTo(x, e); ctx.stroke(); } });
-            hys.forEach(([y, w]) => { if (Math.abs(y) < terraceR) { ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(-e, y); ctx.lineTo(e, y); ctx.stroke(); } });
+            vxs.forEach(x => { if (Math.abs(x) < gridRx) { ctx.lineWidth = 14; ctx.beginPath(); ctx.moveTo(x, -gridRy); ctx.lineTo(x, gridRy); ctx.stroke(); } });
+            hys.forEach(([y, w]) => { if (Math.abs(y) < gridRy) { ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(-gridRx, y); ctx.lineTo(gridRx, y); ctx.stroke(); } });
             ctx.setLineDash([5, 7]);
             ctx.strokeStyle = '#d9d28a';
             ctx.lineWidth = 0.5;
-            vxs.forEach(x => { if (Math.abs(x) < terraceR) { ctx.beginPath(); ctx.moveTo(x, -e); ctx.lineTo(x, e); ctx.stroke(); } });
-            hys.forEach(([y]) => { if (Math.abs(y) < terraceR) { ctx.beginPath(); ctx.moveTo(-e, y); ctx.lineTo(e, y); ctx.stroke(); } });
+            vxs.forEach(x => { if (Math.abs(x) < gridRx) { ctx.beginPath(); ctx.moveTo(x, -gridRy); ctx.lineTo(x, gridRy); ctx.stroke(); } });
+            hys.forEach(([y]) => { if (Math.abs(y) < gridRy) { ctx.beginPath(); ctx.moveTo(-gridRx, y); ctx.lineTo(gridRx, y); ctx.stroke(); } });
             ctx.setLineDash([]);
 
             for (let ii = -n; ii <= n + 1; ii++) {
@@ -659,6 +670,31 @@ export function buildCityDecalTiles(c, grp, { blockPaintList, cityChargerPads = 
                     if (sw && se && !seamSouth) for (let q = 0; q < 7; q++) ctx.fillRect(x - 6.2 + q * 1.9, y - w / 2 - 4, 1, 3);
                 }
             }
+            ctx.restore();
+
+            // Extend the Main Highway Avenue (`y = 0`) cleanly to both ±rx Highway Gates!
+            const gateSpan = (rx - gridRx) + 8.0;
+            ctx.fillStyle = WALK;
+            ctx.fillRect(-rx, -11.5, gateSpan, 23.0);
+            ctx.fillRect(rx - gateSpan, -11.5, gateSpan, 23.0);
+            ctx.fillStyle = TRK;
+            ctx.fillRect(-rx, -8.6, gateSpan, 17.2);
+            ctx.fillRect(rx - gateSpan, -8.6, gateSpan, 17.2);
+            ctx.setLineDash([5, 7]);
+            ctx.strokeStyle = '#d9d28a';
+            ctx.lineWidth = 0.55;
+            ctx.beginPath();
+            ctx.moveTo(-rx, 0); ctx.lineTo(-gridRx + 6, 0);
+            ctx.moveTo(gridRx - 6, 0); ctx.lineTo(rx, 0);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // Re-stamp crisp outer retaining wall coping border on top
+            ctx.strokeStyle = c.canalStyle === 'esplanade' ? '#c8bfb0' : '#9ea5af';
+            ctx.lineWidth = 6.5;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, rx - 3.25, ry - 3.25, 0, 0, Math.PI * 2);
+            ctx.stroke();
         }
 
         // Paint 2-block Commercial/Civic Super-Plots AFTER the street grid so the vacated center

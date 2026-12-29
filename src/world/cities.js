@@ -42,6 +42,11 @@ import {
     getBlockPlotOverride,
     planResidentialBlockPlots
 } from './cityHall/masterArchitect/plotPlanner.js';
+import {
+    getCitySemiAxes,
+    cityLocalInsideRim,
+    cityWorldSignedRimDist
+} from './macro/islandMacroGeometry.js';
 
 export { buildSpawn, refreshCityYardSigns };
 
@@ -71,8 +76,9 @@ export function buildCity(c, parent) {
     const Y = CITY_GRID.Y;
     const bw = CITY_GRID.BW;
     const bh = CITY_GRID.BH;
-    const n = Math.ceil((terraceR * 1.05) / X) + 1;
-    const m = Math.ceil((terraceR * 1.05) / Y) + 1;
+    const { rx, ry } = getCitySemiAxes(c);
+    const n = Math.ceil((rx * 1.05) / X) + 1;
+    const m = Math.ceil((ry * 1.05) / Y) + 1;
 
     const bld = [];
     const towerBld = [];
@@ -119,8 +125,10 @@ export function buildCity(c, parent) {
     };
 
     const has = new Set();
+    const isClassicOval = !c.planarGraph && !(c.roadPaths && c.roadPaths.length);
+    const treeRimPad = isClassicOval ? 27.5 : 4;
     const addTree = (x, y, h, type, okPad) => {
-        if (Math.hypot(x, y) < terraceR - 4 && rv(x, y) > 26 && !nearHw(x, y, okPad)) {
+        if (cityLocalInsideRim(c, x, y, treeRimPad) && rv(x, y) > 26 && !nearHw(x, y, okPad)) {
             trees.push([x, y, h, type, elevAtLocal(x, y)]);
         }
     };
@@ -194,7 +202,7 @@ export function buildCity(c, parent) {
                     const dy = sy * pyOff;
                     const lx = bx + dx * pCb - dy * pSb;
                     const ly = by + dx * pSb + dy * pCb;
-                    if (!nearHw(lx, ly, 3) && rv(lx, ly) > 26 && Math.hypot(lx, ly) < terraceR - 4) {
+                    if (!nearHw(lx, ly, 3) && rv(lx, ly) > 26 && cityLocalInsideRim(c, lx, ly, 4)) {
                         lamps.push([c.sc + lx * ca - ly * sa, c.zc + lx * sa + ly * ca, elevAtLocal(lx, ly)]);
                     }
                 }
@@ -419,7 +427,7 @@ export function buildCity(c, parent) {
 
                 if (type === 'house' && lot.yardSign && (isHouseForSale(bMeta) || ownsBuilding(getBuildingKey(bMeta)))) {
                     const [sx, sy] = lot.yardSign;
-                    if (Math.hypot(sx, sy) < terraceR - 6 && rv(sx, sy) > 26) {
+                    if (cityLocalInsideRim(c, sx, sy, 6) && rv(sx, sy) > 26) {
                         yardSignSpecs.push({
                             bldg: bMeta,
                             ws: c.sc + sx * ca - sy * sa,
@@ -475,7 +483,7 @@ export function buildCity(c, parent) {
                 if (
                     q === cut ||
                     rv(testX, testY) < 42 + bPad * 0.45 ||
-                    Math.hypot(testX, testY) + bPad > terraceR - 8 ||
+                    !cityLocalInsideRim(c, testX, testY, bPad + (isClassicOval ? 22 : 8)) ||
                     nearHw(testX, testY, bPad + 4) ||
                     (zoneIdx === 2 && bRnd() < 0.08)
                 ) continue;
@@ -559,7 +567,7 @@ export function buildCity(c, parent) {
                     const [cGX, cGY] = toCity(gxLoc, curbYLoc);
                     if (
                         rv(cGX, cGY) > 26 &&
-                        Math.hypot(cGX, cGY) < terraceR - 5 &&
+                        cityLocalInsideRim(c, cGX, cGY, 5) &&
                         !nearHw(cGX, cGY, 2)
                     ) {
                         blockDriveways.push({
@@ -607,7 +615,7 @@ export function buildCity(c, parent) {
                 if (type === 'house' && (isHouseForSale(bMeta) || ownsBuilding(getBuildingKey(bMeta)))) {
                     const gSide = garageMeta ? garageMeta.side : 1;
                     const [sx, sy] = toCity(dxLoc - gSide * 3.05, lyLocal + f * (dd / 2 + 3.65));
-                    if (Math.hypot(sx, sy) < terraceR - 6 && rv(sx, sy) > 26) {
+                    if (cityLocalInsideRim(c, sx, sy, 6) && rv(sx, sy) > 26) {
                         yardSignSpecs.push({
                             bldg: bMeta,
                             ws: c.sc + sx * ca - sy * sa,
@@ -709,7 +717,7 @@ export function buildCity(c, parent) {
             const ang = (k2 * Math.PI) / 2 + Math.PI / 4;
             const lx = rb.x + Math.cos(ang) * lampR;
             const ly = rb.y + Math.sin(ang) * lampR;
-            if (rv(lx, ly) > 26 && Math.hypot(lx, ly) < terraceR - 4) {
+            if (rv(lx, ly) > 26 && cityLocalInsideRim(c, lx, ly, 4)) {
                 lamps.push([c.sc + lx * ca - ly * sa, c.zc + lx * sa + ly * ca, elevAtLocal(lx, ly)]);
             }
             if (rb.isMain) {
@@ -720,22 +728,23 @@ export function buildCity(c, parent) {
         }
     }
 
-    // Surrounding woodland
+    // Surrounding woodland & forested Interlocking Valley Spur fringes
     const V = c.V;
     const wRnd = mulberry(c.seed * 7 + 913);
-    for (let t = 0, wc = 0; t < 1500 && wc < 700; t++) {
+    for (let t = 0, wc = 0; t < 1800 && wc < 820; t++) {
         const ang = wRnd() * 6.283;
-        const rr2 = terraceR + 130 + 620 * Math.sqrt(wRnd());
-        const x = Math.cos(ang) * rr2;
-        const y = Math.sin(ang) * rr2;
+        const padOut = 140 + 780 * Math.sqrt(wRnd());
+        const x = Math.cos(ang) * (rx + padOut);
+        const y = Math.sin(ang) * (ry + padOut);
         const s = c.sc + x * ca - y * sa;
         const z = c.zc + x * sa + y * ca;
         const fd = forestD(c.rs, s, z);
-        if (Math.abs(s) > 2060 || (fd < 0.58 && wRnd() > 0.04)) continue;
         const gH = terrainH(V, s, z);
-        if (gH < -0.3 || wildBlocked(V, s, z)) continue;
-        const pine = (fd > 0.66 || gH > 5) && wRnd() < 0.55;
-        trees.push([x, y, pine ? 8 + wRnd() * 8 : 6 + wRnd() * 7, pine ? 1 : 0, gH]);
+        // Encourage lush forested crowns on Interlocking Valley Spurs (gH > 16 m)!
+        if (Math.abs(s) > 2060 || (gH < 16 && fd < 0.56 && wRnd() > 0.04)) continue;
+        if (gH < -0.3 || cityWorldSignedRimDist(c, s, z) < 135 || wildBlocked(V, s, z)) continue;
+        const pine = (fd > 0.64 || gH > 14) && wRnd() < 0.62;
+        trees.push([x, y, pine ? 9 + wRnd() * 9 : 6 + wRnd() * 7, pine ? 1 : 0, gH]);
         wc++;
     }
 
@@ -777,18 +786,39 @@ export function buildCity(c, parent) {
         });
     }
 
-    // Compile & attach city-wide architectural exterior shells (~7 instanced draw calls for the whole city!)
+    // Compile & attach city-wide architectural exterior shells (~520 m spatial LOD sectors!)
     const extCompiled = ext.compile();
     grp.add(extCompiled.grp);
 
-    // Spawn 3D Front-Yard Real Estate Signs (shared geometries & cached readable textures)
+    // Spawn 3D Front-Yard Real Estate Signs grouped into ~520 m spatial sectors so distant signs
+    // (> 3 blocks away) are culled cleanly (cuts ~4,000 draw calls per frame in large cities!)
     const yardSigns = [];
+    const signSectorMap = new Map();
+    const SIGN_SEC = 520;
     for (let i = 0; i < yardSignSpecs.length; i++) {
         const sp = yardSignSpecs[i];
         const spBaseH = sp.baseH != null ? sp.baseH : baseH;
         const signGrp = createYardSignGroup(sp.bldg);
         positionOnCylinder(signGrp, c.thv + sp.ws / R, sp.wz, spBaseH + 0.10, sp.head);
-        grp.add(signGrp);
+
+        const sKey = Math.floor((sp.bldg.lx || 0) / SIGN_SEC) + ',' + Math.floor((sp.bldg.ly || 0) / SIGN_SEC);
+        let sSec = signSectorMap.get(sKey);
+        if (!sSec) {
+            const sx = Math.floor((sp.bldg.lx || 0) / SIGN_SEC);
+            const sy = Math.floor((sp.bldg.ly || 0) / SIGN_SEC);
+            const cxL = (sx + 0.5) * SIGN_SEC;
+            const cyL = (sy + 0.5) * SIGN_SEC;
+            const sg = new THREE.Group();
+            grp.add(sg);
+            sSec = {
+                s: c.sc + cxL * ca - cyL * sa,
+                z: c.zc + cxL * sa + cyL * ca,
+                grp: sg
+            };
+            signSectorMap.set(sKey, sSec);
+        }
+        sSec.grp.add(signGrp);
+
         yardSigns.push({
             cyl: c.cyl,
             thv: c.thv,
@@ -801,6 +831,7 @@ export function buildCity(c, parent) {
             hitMesh: signGrp.userData.hitMesh
         });
     }
+    const signSectors = Array.from(signSectorMap.values());
 
     // Spawn 3D City Park Hoverbike Recharge Stations (1 per park, clear of walkways & trees)
     const parkChargers = [];
@@ -882,6 +913,8 @@ export function buildCity(c, parent) {
     c.mE = mE;
     c.extMeshes = extCompiled.meshes;
     c.extDisposables = extCompiled.disposables;
+    c.lodSectors = extCompiled.sectors;
+    c.signSectors = signSectors;
     c.buildings = buildings;
     c.yardSigns = yardSigns;
     c.parkChargers = parkChargers;
@@ -936,6 +969,8 @@ export function disposeCity(c) {
     c.mE = null;
     c.extMeshes = null;
     c.extDisposables = null;
+    c.lodSectors = null;
+    c.signSectors = null;
     c.buildings = null;
     c.yardSigns = null;
     c.parkChargers = null;

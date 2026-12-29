@@ -197,6 +197,46 @@ function forEachNearbyCollider(theta, z, pad, yFilter, onHit) {
         }
     }
 
+    // 7. Streamed 32 km Greenway Trail Chunks (Cedar Arch Bridges, Rest Pavilions & Trailhead Plazas)
+    for (const ch of built.greenwayChunks) {
+        if (ch.cyl !== player.cylinder || (!ch.boxCols && !ch.cylCols)) continue;
+        const s = wrapAngle(theta - ch.thv) * CONFIG.RADIUS;
+        const bb = ch.bb;
+        if (s < bb[0] - pad || s > bb[2] + pad || z < bb[1] - pad || z > bb[3] + pad) continue;
+        if (ch.boxCols) {
+            const arr = ch.boxCols;
+            for (let i = 0; i < arr.length; i += 8) {
+                if (!yFilter(arr[i + 4], arr[i + 5])) continue;
+                if (hitBox(s, z, pad, arr, i)) {
+                    if (onHit(arr[i + 4], arr[i + 5])) return true;
+                }
+            }
+        }
+        if (ch.cylCols) {
+            const arr = ch.cylCols;
+            for (let i = 0; i < arr.length; i += 5) {
+                if (!yFilter(arr[i + 3], arr[i + 4])) continue;
+                if (hitCyl(s, z, pad, arr, i)) {
+                    if (onHit(arr[i + 3], arr[i + 4])) return true;
+                }
+            }
+        }
+    }
+
+    // 8. Streamed 28% Food-Secure Macro Agricultural Zones (Greenhouses, Grain Silos, Sorting Barns)
+    for (const az of built.agriZones) {
+        if (az.cyl !== player.cylinder || !az.boxCols) continue;
+        const s = wrapAngle(theta - az.thv) * CONFIG.RADIUS;
+        if (Math.abs(s - az.s) > az.wS * 0.6 + pad || Math.abs(z - az.z) > az.dZ * 0.6 + pad) continue;
+        const arr = az.boxCols;
+        for (let i = 0; i < arr.length; i += 8) {
+            if (!yFilter(arr[i + 4], arr[i + 5])) continue;
+            if (hitBox(s, z, pad, arr, i)) {
+                if (onHit(arr[i + 4], arr[i + 5])) return true;
+            }
+        }
+    }
+
     return false;
 }
 

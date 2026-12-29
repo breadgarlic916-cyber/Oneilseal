@@ -243,6 +243,15 @@ function forEachStreamedCharger(fn) {
             fn(sg.hoverbikeChargers[i], i);
         }
     }
+    if (built.greenwayChunks) {
+        for (let gi = 0; gi < built.greenwayChunks.length; gi++) {
+            const ch = built.greenwayChunks[gi];
+            if (!ch.hoverbikeChargers || !ch.hoverbikeChargers.length) continue;
+            for (let i = 0; i < ch.hoverbikeChargers.length; i++) {
+                fn(ch.hoverbikeChargers[i], i);
+            }
+        }
+    }
 }
 
 /**

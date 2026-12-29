@@ -17,6 +17,7 @@ import {
     computeRiverBankProfile
 } from '../terrain.js';
 import { perpRiverDist } from './bridges.js';
+import { getCitySemiAxes, cityWorldSignedRimDist } from '../macro/islandMacroGeometry.js';
 
 /**
  * Append a continuous, smoothly sloped & curved 3D concrete beam following drainage channel points
@@ -95,15 +96,20 @@ export function buildEmbankmentOutfalls(c, grp, terraceR, baseH, pushBox, boxCol
     // Cities with an urban river canal drain directly into the canal; skip outer-embankment flumes
     let hasUrbanCanal = Boolean(c.canalOutfalls && c.canalOutfalls.length > 0);
     if (!hasUrbanCanal) {
-        for (let zTest = c.zc - terraceR; zTest <= c.zc + terraceR; zTest += 16) {
+        const { rx } = getCitySemiAxes(c);
+        for (let zTest = c.zc - rx; zTest <= c.zc + rx; zTest += 16) {
             const rsTest = riverS(zTest, c.rs);
-            if (Math.hypot(rsTest - c.sc, zTest - c.zc) < terraceR + 22) {
+            if (cityWorldSignedRimDist(c, rsTest, zTest) < 22) {
                 hasUrbanCanal = true;
                 break;
             }
         }
     }
     if (hasUrbanCanal) return;
+
+    const { rx, ry } = getCitySemiAxes(c);
+    const ca = Math.cos(c.a);
+    const sa = Math.sin(c.a);
 
     const trailEnd = c.V.path ? c.V.path[c.V.path.length - 1] : null;
     const fH = DATUM.STORM_TUNNEL_FLOOR_H; // +3.6 m
@@ -122,8 +128,12 @@ export function buildEmbankmentOutfalls(c, grp, terraceR, baseH, pushBox, boxCol
         const tX = Math.cos(head);
         const tZ = Math.sin(head);
 
-        let faceR = terraceR + DATUM.CITY_SHELF_PAD + DATUM.CITY_SLOPE_LEN * 0.62;
-        for (let rTest = terraceR + 36; rTest <= terraceR + 128; rTest += 4) {
+        const lxD = dx * ca + dz * sa;
+        const lyD = -dx * sa + dz * ca;
+        const rimAlongRay = 1 / (Math.hypot(lxD / rx, lyD / ry) || (1 / terraceR));
+
+        let faceR = rimAlongRay + DATUM.CITY_SHELF_PAD + DATUM.CITY_SLOPE_LEN * 0.62;
+        for (let rTest = rimAlongRay + 36; rTest <= rimAlongRay + 128; rTest += 4) {
             const ts = c.sc + dx * rTest;
             const tz = c.zc + dz * rTest;
             if (renderedTerrainH(c.V, ts, tz) <= fH - 0.25) {
@@ -136,13 +146,13 @@ export function buildEmbankmentOutfalls(c, grp, terraceR, baseH, pushBox, boxCol
         const faceZ = c.zc + dz * faceR;
         if (trailEnd && Math.hypot(faceS - trailEnd[0], faceZ - trailEnd[1]) < 34) continue;
 
-        const barrelLen = Math.max(10.0, faceR - terraceR + 2.0);
+        const barrelLen = Math.max(10.0, faceR - rimAlongRay + 2.0);
         const barrelS = faceS - dx * (barrelLen * 0.5 - 0.3);
         const barrelZ = faceZ - dz * (barrelLen * 0.5 - 0.3);
         pushBox(barrelS, barrelZ, 6.4, tunnelH + 1.0, barrelLen, fH - 0.45, head, '#94a3b8', true);
 
-        const beamSpan = Math.max(2.0, faceR - terraceR);
-        const beamMidR = terraceR + beamSpan * 0.5;
+        const beamSpan = Math.max(2.0, faceR - rimAlongRay);
+        const beamMidR = rimAlongRay + beamSpan * 0.5;
         for (const side of [-1, 1]) {
             const bS = c.sc + dx * beamMidR + tX * (side * 2.35);
             const bZ = c.zc + dz * beamMidR + tZ * (side * 2.35);

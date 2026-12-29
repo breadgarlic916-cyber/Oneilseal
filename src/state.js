@@ -209,7 +209,9 @@ export const built = {
     segs: [],
     dcs: [],
     farms: [],
-    pumps: []
+    pumps: [],
+    greenwayChunks: [],
+    agriZones: []
 };
 
 export function activeCylGroup() {

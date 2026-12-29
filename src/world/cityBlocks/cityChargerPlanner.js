@@ -17,6 +17,7 @@
 import { segDist } from '../../math.js';
 import { pointInPolygon } from '../cityStyles/planarGraph.js';
 import { pickParkChargerSpot } from './parkChargers.js';
+import { cityLocalInsideRim } from '../macro/islandMacroGeometry.js';
 
 const MIN_CHARGER_SPACING = 185.0; // Avoid clustering multiple stations right next to each other
 const TARGET_MAX_CHARGERS = 10;    // Generous, well-spaced city-wide coverage (~1.56 km diameter)
@@ -51,7 +52,7 @@ function isCandidateSafe(cand, c, { buildings, terraceR, rv, nearHw, elevAtLocal
     // 1. Terrace boundary, river canal & roundabout clearance
     for (let p = 0; p < probes.length; p++) {
         const [px, py] = probes[p];
-        if (Math.hypot(px, py) > terraceR - 14) return false;
+        if (!cityLocalInsideRim(c, px, py, 14)) return false;
         if (rv(px, py) < 32) return false;
         if (nearHw(px, py, 6.5)) return false;
         if (curbPoly && !pointInPolygon(px, py, curbPoly)) return false;

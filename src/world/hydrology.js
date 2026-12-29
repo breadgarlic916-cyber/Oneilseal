@@ -23,6 +23,7 @@ import {
 } from './terrain.js';
 import { riverHeadingAt } from './hydrologyPlan.js';
 import { getCityAssets, placeAt, positionOnCylinder, mkInst, mkLamps } from './assets.js';
+import { cityWorldSignedRimDist } from './macro/islandMacroGeometry.js';
 
 let riverWaterTex = null;
 let riverWaterMat = null;
@@ -298,10 +299,9 @@ function buildSingleReachMeshes(V, reach, riverGroup) {
         if (V.cs) {
             for (let ci = 0; ci < V.cs.length; ci++) {
                 const c = V.cs[ci];
-                const terraceR = c.terraceR || c.r * 1.20;
-                const dc = Math.hypot(sC - c.sc, z - c.zc);
-                if (dc < terraceR + 34) {
-                    const ut = 1 - sstep(terraceR - 4, terraceR + 34, dc);
+                const rimD = cityWorldSignedRimDist(c, sC, z);
+                if (rimD < 34) {
+                    const ut = 1 - sstep(-4, 34, rimD);
                     if (ut > urbanT) urbanT = ut;
                 }
             }
@@ -351,8 +351,7 @@ function buildSingleReachMeshes(V, reach, riverGroup) {
             if (V.cs) {
                 for (let ci = 0; ci < V.cs.length; ci++) {
                     const c = V.cs[ci];
-                    const terraceR = c.terraceR || c.r * 1.20;
-                    if (Math.hypot(ps - c.sc, pz - c.zc) < terraceR - 0.8) {
+                    if (cityWorldSignedRimDist(c, ps, pz) < -0.8) {
                         insideCityDeck = true;
                         break;
                     }
@@ -398,10 +397,9 @@ function buildSingleReachMeshes(V, reach, riverGroup) {
             if (V.cs) {
                 for (let ci = 0; ci < V.cs.length; ci++) {
                     const c = V.cs[ci];
-                    const terraceR = c.terraceR || c.r * 1.20;
                     if (
-                        Math.hypot(pInS - c.sc, pInZ - c.zc) < terraceR + 2 ||
-                        Math.hypot(pOutS - c.sc, pOutZ - c.zc) < terraceR + 2
+                        cityWorldSignedRimDist(c, pInS, pInZ) < 2 ||
+                        cityWorldSignedRimDist(c, pOutS, pOutZ) < 2
                     ) {
                         hideSkirt = true;
                         break;

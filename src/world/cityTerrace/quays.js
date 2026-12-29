@@ -15,6 +15,11 @@ import {
     perpRiverDist,
     pointInAnyBridge
 } from './bridges.js';
+import {
+    getCitySemiAxes,
+    cityWorldSignedRimDist,
+    ovalRimPoint
+} from '../macro/islandMacroGeometry.js';
 
 /**
  * Build full-height concrete canal quay seawalls, flush backing slabs, recessed +3.6 m
@@ -39,7 +44,7 @@ export function buildCityCanalQuays(c, terraceR, baseH, canalBridges, pushBox, b
 
     for (let z = zMin; z <= zMax; z += 6) {
         const rs0 = riverS(z, c.rs);
-        if (Math.hypot(rs0 - c.sc, z - c.zc) > terraceR + 36) continue;
+        if (cityWorldSignedRimDist(c, rs0, z) > 48) continue;
 
         const rHead = riverHeadingAt(z, c.rs);
         const cs = Math.cos(rHead);
@@ -58,19 +63,19 @@ export function buildCityCanalQuays(c, terraceR, baseH, canalBridges, pushBox, b
         for (const side of [-1, 1]) {
             const wallS = rs0 + nx * (side * QUAY_WALL_DIST);
             const wallZ = z + nz * (side * QUAY_WALL_DIST);
-            const wallDistC = Math.hypot(wallS - c.sc, wallZ - c.zc);
-            if (wallDistC > terraceR + 1.2) continue;
+            const wallRimDist = cityWorldSignedRimDist(c, wallS, wallZ);
+            if (wallRimDist > 1.2) continue;
 
-            // Trim boundary quay wall boxes cleanly so they reach EXACTLY to terraceR
+            // Trim boundary quay wall boxes cleanly so they reach EXACTLY to the oval/circular rim
             let wS = wallS;
             let wZ = wallZ;
             let wLen = stepLen + 1.0;
-            const dA = Math.hypot((wallS - cs * stepLen * 0.5) - c.sc, (wallZ - sn * stepLen * 0.5) - c.zc);
-            const dB = Math.hypot((wallS + cs * stepLen * 0.5) - c.sc, (wallZ + sn * stepLen * 0.5) - c.zc);
-            if (dA > terraceR + 0.4 || dB > terraceR + 0.4) {
+            const dA = cityWorldSignedRimDist(c, wallS - cs * stepLen * 0.5, wallZ - sn * stepLen * 0.5);
+            const dB = cityWorldSignedRimDist(c, wallS + cs * stepLen * 0.5, wallZ + sn * stepLen * 0.5);
+            if (dA > 0.4 || dB > 0.4) {
                 let t0 = -stepLen * 0.5;
                 let t1 = stepLen * 0.5;
-                const inRim = (t) => Math.hypot((wallS + cs * t) - c.sc, (wallZ + sn * t) - c.zc) <= terraceR + 0.35;
+                const inRim = (t) => cityWorldSignedRimDist(c, wallS + cs * t, wallZ + sn * t) <= 0.35;
                 if (!inRim(t0) && inRim(t1)) {
                     let lo = t0, hi = t1;
                     for (let it = 0; it < 6; it++) {
@@ -106,28 +111,48 @@ export function buildCityCanalQuays(c, terraceR, baseH, canalBridges, pushBox, b
             const upperH = Math.max(0.25, upperTop - (-0.4));
             pushBox(wS, wZ, wLen, upperH, 2.2, -0.4, rHead, wallUpperCol, true);
 
-            // Flush backing slab bridging hidden bank slope strictly INSIDE terraceR - 1.5
-            const roomOut = (terraceR - 1.5) - wallDistC;
+            // Flush backing slab bridging hidden bank slope strictly INSIDE oval rim - 1.5 (all 4 corners checked!)
+            const roomOut = -wallRimDist - 1.5;
             if (roomOut > 1.8) {
-                const slabW = Math.min(40.0, roomOut);
-                const deckOff = 21.8 + slabW * 0.5;
-                const deckS = rs0 + nx * (side * deckOff);
-                const deckZ = z + nz * (side * deckOff);
-                pushBox(deckS, deckZ, wLen + 0.4, 0.88, slabW, baseH - 0.92, rHead, '#7c8591', false);
-                boxCols.push(deckS, deckZ, (wLen + 0.4) * 0.5, slabW * 0.5, baseH - 0.92, baseH, cs, sn);
+                let slabW = Math.min(40.0, roomOut);
+                const halfWL = (wLen + 0.4) * 0.5;
+                while (slabW >= 1.8) {
+                    const deckOff = 21.8 + slabW * 0.5;
+                    const deckS = rs0 + nx * (side * deckOff);
+                    const deckZ = z + nz * (side * deckOff);
+                    const hwS = slabW * 0.5;
+                    let allInside = true;
+                    for (const sx of [-1, 0, 1]) {
+                        for (const sz of [-1, 1]) {
+                            const ps = deckS + cs * (sx * halfWL) + nx * (side * sz * hwS);
+                            const pz = deckZ + sn * (sx * halfWL) + nz * (side * sz * hwS);
+                            if (cityWorldSignedRimDist(c, ps, pz) > -0.8) {
+                                allInside = false;
+                                break;
+                            }
+                        }
+                        if (!allInside) break;
+                    }
+                    if (allInside) {
+                        pushBox(deckS, deckZ, wLen + 0.4, 0.88, slabW, baseH - 0.92, rHead, '#7c8591', false);
+                        boxCols.push(deckS, deckZ, halfWL, hwS, baseH - 0.92, baseH, cs, sn);
+                        break;
+                    }
+                    slabW -= 2.5;
+                }
             }
 
             if (!atBridge) {
                 if (doLamp) {
                     const lpS = rs0 + nx * (side * 22.8);
                     const lpZ = z + nz * (side * 22.8);
-                    if (Math.hypot(lpS - c.sc, lpZ - c.zc) < terraceR - 4.0) {
+                    if (cityWorldSignedRimDist(c, lpS, lpZ) < -4.0) {
                         lamps.push([lpS, lpZ, baseH + 0.08]);
                     }
                 }
 
                 // Recessed +3.6 m Stormwater Outfall Portal built directly into the quay seawall
-                if (doOutfall && wallDistC < terraceR - 14.0) {
+                if (doOutfall && wallRimDist < -14.0) {
                     const fH = DATUM.STORM_TUNNEL_FLOOR_H; // +3.6 m
                     const rH = DATUM.STORM_TUNNEL_ROOF_H;  // +6.8 m
                     const tH = rH - fH;
@@ -163,7 +188,7 @@ export function buildCityCanalQuays(c, terraceR, baseH, canalBridges, pushBox, b
                 const isBlocked = (t) => {
                     const ps = railS + cs * t;
                     const pz = railZ + sn * t;
-                    if (Math.hypot(ps - c.sc, pz - c.zc) > terraceR - 0.2) return true;
+                    if (cityWorldSignedRimDist(c, ps, pz) > -0.2) return true;
                     return inBridgeOpening(ps, pz);
                 };
 
@@ -200,76 +225,75 @@ export function buildCityCanalQuays(c, terraceR, baseH, canalBridges, pushBox, b
 }
 
 /**
- * Build the circular full-height perimeter retaining wall & overlook parapet around `terraceR`,
- * opening cleanly for the Main Highway Avenue, Spawn Trail pedestrian promenade, and River Canal.
+ * Build the smooth Elongated Oval (or Circular) full-height perimeter retaining wall & overlook
+ * parapet around city `c`, opening cleanly for the Main Highway Avenue (`ang = 0, PI`),
+ * Spawn Trail pedestrian promenade, and River Canal.
  */
 export function buildCityPerimeterWall(c, terraceR, baseH, pushBox) {
     if (baseH <= DATUM.VALLEY_H + 0.5) return;
 
-    const trailEnd = c.V && c.V.path ? c.V.path[c.V.path.length - 1] : null;
-    const nSegs = Math.max(140, Math.round((2 * Math.PI * terraceR) / 9));
+    const { rx, ry } = getCitySemiAxes(c);
+    const approxPerim = Math.PI * (3 * (rx + ry) - Math.sqrt((3 * rx + ry) * (rx + 3 * ry)));
+    const nSegs = Math.max(180, Math.round(approxPerim / 9.5));
     const dAng = (2 * Math.PI) / nSegs;
-    const hwGateAng = 16.0 / terraceR;
+    const hwGateAng = 16.5 / Math.max(200, ry);
     const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+    const ca = Math.cos(c.a);
+    const sa = Math.sin(c.a);
 
+    const trailEnd = c.V && c.V.path ? c.V.path[c.V.path.length - 1] : null;
     let trailGateAng = null;
-    const trailGateHalfAng = 6.2 / terraceR;
+    const trailGateHalfAng = 6.5 / Math.max(200, Math.min(rx, ry));
     if (c.V && c.V.path && c.V.path.length >= 2 && trailEnd) {
-        if (Math.hypot(trailEnd[0] - c.sc, trailEnd[1] - c.zc) < terraceR + 24) {
+        if (cityWorldSignedRimDist(c, trailEnd[0], trailEnd[1]) < 30) {
             const P = c.V.path;
+            let hitPt = trailEnd;
             for (let pi = P.length - 1; pi > 0; pi--) {
-                const a = P[pi];
-                const b = P[pi - 1];
-                const da = Math.hypot(a[0] - c.sc, a[1] - c.zc);
-                const db = Math.hypot(b[0] - c.sc, b[1] - c.zc);
-                if (da <= terraceR && db >= terraceR) {
-                    const frac = (terraceR - da) / Math.max(0.001, db - da);
-                    const csP = a[0] + (b[0] - a[0]) * frac;
-                    const czP = a[1] + (b[1] - a[1]) * frac;
-                    trailGateAng = Math.atan2(czP - c.zc, csP - c.sc);
+                const a = P[pi], b = P[pi - 1];
+                const da = cityWorldSignedRimDist(c, a[0], a[1]);
+                const db = cityWorldSignedRimDist(c, b[0], b[1]);
+                if (da <= 0 && db >= 0) {
+                    const frac = (-da) / Math.max(0.001, db - da);
+                    hitPt = [a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac];
                     break;
                 }
             }
-            if (trailGateAng === null) {
-                trailGateAng = Math.atan2(trailEnd[1] - c.zc, trailEnd[0] - c.sc);
-            }
+            const dx = hitPt[0] - c.sc, dz = hitPt[1] - c.zc;
+            const lx = dx * ca + dz * sa;
+            const ly = -dx * sa + dz * ca;
+            trailGateAng = Math.atan2(ly / ry, lx / rx);
         }
     }
 
     const rvAtAng = (ang) => {
-        const ps = c.sc + Math.cos(ang) * terraceR;
-        const pz = c.zc + Math.sin(ang) * terraceR;
-        return perpRiverDist(ps, pz, c.rs);
+        const pt = ovalRimPoint(c, ang);
+        return perpRiverDist(pt.s, pt.z, c.rs);
     };
 
     // Frame the Spawn Trail terrace entrance with twin architectural Gateway Pillars & cyan lantern caps
     if (trailGateAng !== null) {
         for (const gSide of [-1, 1]) {
-            const pAng = trailGateAng + gSide * (trailGateHalfAng + 0.45 / terraceR);
-            const dH1 = Math.abs(angDiff(pAng, c.a));
-            const dH2 = Math.abs(angDiff(pAng, c.a + Math.PI));
-            if (dH1 < hwGateAng || dH2 < hwGateAng || rvAtAng(pAng) < QUAY_WALL_DIST + 2.0) continue;
-            const gpS = c.sc + Math.cos(pAng) * terraceR;
-            const gpZ = c.zc + Math.sin(pAng) * terraceR;
-            const gpHead = pAng + Math.PI * 0.5;
-            pushBox(gpS, gpZ, 1.55, 2.75, 1.55, baseH - 0.30, gpHead, '#cbd5e1', true);
-            pushBox(gpS, gpZ, 1.80, 0.22, 1.80, baseH + 2.45, gpHead, '#475569', false);
-            pushBox(gpS, gpZ, 0.92, 0.44, 0.92, baseH + 2.67, gpHead, '#38bdf8', false);
-            pushBox(gpS, gpZ, 1.18, 0.16, 1.18, baseH + 3.11, gpHead, '#334155', false);
+            const pAng = trailGateAng + gSide * (trailGateHalfAng + 0.45 / Math.min(rx, ry));
+            if (Math.abs(angDiff(pAng, 0)) < hwGateAng || Math.abs(angDiff(pAng, Math.PI)) < hwGateAng) continue;
+            if (rvAtAng(pAng) < QUAY_WALL_DIST + 2.0) continue;
+            const gp = ovalRimPoint(c, pAng);
+            pushBox(gp.s, gp.z, 1.55, 2.75, 1.55, baseH - 0.30, gp.wallHead, '#cbd5e1', true);
+            pushBox(gp.s, gp.z, 1.80, 0.22, 1.80, baseH + 2.45, gp.wallHead, '#475569', false);
+            pushBox(gp.s, gp.z, 0.92, 0.44, 0.92, baseH + 2.67, gp.wallHead, '#38bdf8', false);
+            pushBox(gp.s, gp.z, 1.18, 0.16, 1.18, baseH + 3.11, gp.wallHead, '#334155', false);
         }
     }
 
     if (!c.canalOutfalls) c.canalOutfalls = [];
-    let perimOutfallAccum = 64; // Prime accumulator so even a shorter grazing riverfront gets >= 1 storm drain
+    let perimOutfallAccum = 64;
 
     for (let k = 0; k < nSegs; k++) {
         const ang0 = k * dAng;
         const ang1 = (k + 1) * dAng;
         const midAng = (ang0 + ang1) * 0.5;
 
-        const dA1 = Math.abs(angDiff(midAng, c.a));
-        const dA2 = Math.abs(angDiff(midAng, c.a + Math.PI));
-        if (dA1 < hwGateAng || dA2 < hwGateAng) continue;
+        // Open clean Highway Gates at local `ang = 0` (+rx) and `ang = PI` (-rx)
+        if (Math.abs(angDiff(midAng, 0)) < hwGateAng || Math.abs(angDiff(midAng, Math.PI)) < hwGateAng) continue;
 
         const d0 = rvAtAng(ang0);
         const dm = rvAtAng(midAng);
@@ -312,50 +336,71 @@ export function buildCityPerimeterWall(c, terraceR, baseH, pushBox) {
         }
 
         if (portalCornerAng !== null) {
-            const cpS = c.sc + Math.cos(portalCornerAng) * terraceR;
-            const cpZ = c.zc + Math.sin(portalCornerAng) * terraceR;
-            const cpHead = portalCornerAng + Math.PI * 0.5;
-            pushBox(cpS, cpZ, 2.8, 7.1, 2.8, -7.5, cpHead, '#475569', true);
-            pushBox(cpS, cpZ, 2.6, (baseH + 1.12) - (-0.4), 2.6, -0.4, cpHead, '#94a3b8', true);
-            pushBox(cpS, cpZ, 2.8, 0.18, 2.8, baseH + 1.12, cpHead, '#475569', false);
+            const cp = ovalRimPoint(c, portalCornerAng);
+            pushBox(cp.s, cp.z, 2.8, 7.1, 2.8, -7.5, cp.wallHead, '#475569', true);
+            pushBox(cp.s, cp.z, 2.6, (baseH + 1.12) - (-0.4), 2.6, -0.4, cp.wallHead, '#94a3b8', true);
+            pushBox(cp.s, cp.z, 2.8, 0.18, 2.8, baseH + 1.12, cp.wallHead, '#475569', false);
         }
 
-        const segAng = aEnd - aStart;
-        if (segAng * terraceR < 0.6) continue;
+        const pA = ovalRimPoint(c, aStart);
+        const pB = ovalRimPoint(c, aEnd);
+        const chordLen = Math.hypot(pB.s - pA.s, pB.z - pA.z) + 0.35;
+        if (chordLen < 0.95) continue;
 
         const cAng = (aStart + aEnd) * 0.5;
-        const chordLen = 2 * terraceR * Math.sin(segAng * 0.5) + 0.35;
-        const ps = c.sc + Math.cos(cAng) * terraceR;
-        const pz = c.zc + Math.sin(cAng) * terraceR;
-        const wallHead = cAng + Math.PI * 0.5;
+        const pC = ovalRimPoint(c, cAng);
+        const ps = pC.s;
+        const pz = pC.z;
+        const wallHead = pC.wallHead;
 
         const minRivD = Math.min(rvAtAng(aStart), rvAtAng(cAng), rvAtAng(aEnd));
         const gTer = c.V ? renderedTerrainH(c.V, ps, pz) : DATUM.VALLEY_H;
-        if (minRivD < 68) {
+        if (minRivD < 118) {
             pushBox(ps, pz, chordLen, 7.1, 1.55, -7.5, wallHead, '#475569', true);
             pushBox(ps, pz, chordLen, (baseH + 0.12) - (-0.4), 1.35, -0.4, wallHead, '#8a93a0', true);
         } else {
-            const skirtBot = Math.min(baseH - 1.4, gTer - 2.2);
-            const skirtH = Math.max(1.4, (baseH + 0.12) - skirtBot);
-            pushBox(ps, pz, chordLen, skirtH, 1.15, skirtBot, wallHead, '#8a93a0', false);
+            // True full-height engineered concrete city terrace retaining wall grounded cleanly into valley datum!
+            const skirtBot = Math.min(DATUM.VALLEY_H - 1.8, gTer - 2.5);
+            const skirtH = Math.max(3.5, (baseH + 0.12) - skirtBot);
+            pushBox(ps, pz, chordLen, skirtH, 1.35, skirtBot, wallHead, '#8a93a0', true);
+        }
+        // Continuous solid inward terrace deck backing slab around the oval perimeter,
+        // STRICTLY clipped so ZERO corners ever protrude past QUAY_WALL_DIST into the open river canal!
+        const boxClearsCanal = (bs, bz, bLen, bWid, bHead, minRivDist) => {
+            const bCs = Math.cos(bHead), bSn = Math.sin(bHead);
+            const hl = bLen * 0.5, hw = bWid * 0.5;
+            for (const sx of [-1, 0, 1]) {
+                for (const sz of [-1, 0, 1]) {
+                    const qx = bs + bCs * (sx * hl) - bSn * (sz * hw);
+                    const qz = bz + bSn * (sx * hl) + bCs * (sz * hw);
+                    if (perpRiverDist(qx, qz, c.rs) < minRivDist) return false;
+                }
+            }
+            return true;
+        };
+        const inSFull = ps - pC.outS * 2.8;
+        const inZFull = pz - pC.outZ * 2.8;
+        if (boxClearsCanal(inSFull, inZFull, chordLen + 0.4, 5.2, wallHead, QUAY_WALL_DIST + 0.9)) {
+            pushBox(inSFull, inZFull, chordLen + 0.4, 0.92, 5.2, baseH - 0.90, wallHead, '#7c8591', true);
+        } else {
+            const inSTrim = ps - pC.outS * 1.25;
+            const inZTrim = pz - pC.outZ * 1.25;
+            if (boxClearsCanal(inSTrim, inZTrim, chordLen + 0.2, 2.0, wallHead, QUAY_WALL_DIST + 0.9)) {
+                pushBox(inSTrim, inZTrim, chordLen + 0.2, 0.92, 2.0, baseH - 0.90, wallHead, '#7c8591', true);
+            }
         }
 
         pushBox(ps, pz, chordLen, 0.96, 0.45, baseH + 0.12, wallHead, '#cbd5e1', true);
         pushBox(ps, pz, chordLen, 0.12, 0.52, baseH + 1.08, wallHead, '#475569', false);
 
-        const nearTrailGate = trailGateAng !== null && Math.abs(angDiff(cAng, trailGateAng)) < trailGateHalfAng + 4.0 / terraceR;
+        const nearTrailGate = trailGateAng !== null && Math.abs(angDiff(cAng, trailGateAng)) < trailGateHalfAng + 4.0 / Math.min(rx, ry);
         let placedPerimOutfall = false;
 
-        // Riverfront Perimeter Stormwater Outfalls: when the river grazes or borders the outer city
-        // terrace seawall without cutting an interior canal, embed the same recessed grated storm
-        // drains directly into the river-facing outer seawall (and wire live rainstorm runoff!).
         if (minRivD < 44.0 && chordLen >= 6.0 && !nearTrailGate) {
             perimOutfallAccum += chordLen;
             if (perimOutfallAccum >= 96.0) {
-                const outS = Math.cos(cAng);
-                const outZ = Math.sin(cAng);
-                const faceS = c.sc + outS * (terraceR + 0.72);
-                const faceZ = c.zc + outZ * (terraceR + 0.72);
+                const faceS = ps + pC.outS * 0.72;
+                const faceZ = pz + pC.outZ * 0.72;
                 let tooClose = false;
                 for (let oi = 0; oi < c.canalOutfalls.length; oi++) {
                     if (Math.hypot(faceS - c.canalOutfalls[oi].s, faceZ - c.canalOutfalls[oi].z) < 42.0) {
@@ -373,8 +418,8 @@ export function buildCityPerimeterWall(c, terraceR, baseH, pushBox) {
                     pushBox(faceS, faceZ, 5.2, 0.42, 0.72, rH, wallHead, '#cbd5e1', false);
                     pushBox(faceS, faceZ, 5.2, 0.36, 0.72, fH - 0.36, wallHead, '#cbd5e1', false);
                     for (let gx = -1.5; gx <= 1.51; gx += 0.75) {
-                        const gs = faceS + tS * gx + outS * 0.18;
-                        const gz = faceZ + tZ * gx + outZ * 0.18;
+                        const gs = faceS + tS * gx + pC.outS * 0.18;
+                        const gz = faceZ + tZ * gx + pC.outZ * 0.18;
                         pushBox(gs, gz, 0.10, tH, 0.12, fH, wallHead, '#64748b', false);
                     }
                     c.canalOutfalls.push({
@@ -382,8 +427,8 @@ export function buildCityPerimeterWall(c, terraceR, baseH, pushBox) {
                         z: faceZ,
                         head: wallHead,
                         side: 1,
-                        outDx: outS,
-                        outDz: outZ,
+                        outDx: pC.outS,
+                        outDz: pC.outZ,
                         floorH: fH
                     });
                     perimOutfallAccum = 0;
@@ -393,10 +438,10 @@ export function buildCityPerimeterWall(c, terraceR, baseH, pushBox) {
         }
 
         if (k % 6 === 0 && minRivD > 24.5 && !nearTrailGate && !placedPerimOutfall) {
-            const bs = c.sc + Math.cos(cAng) * (terraceR + 0.7);
-            const bz = c.zc + Math.sin(cAng) * (terraceR + 0.7);
-            const bBot = minRivD < 68 ? -0.4 : (baseH - 1.0);
-            pushBox(bs, bz, 1.8, (baseH + 1.0) - bBot, 1.2, bBot, wallHead, '#64748b', false);
+            const bs = ps + pC.outS * 0.72;
+            const bz = pz + pC.outZ * 0.72;
+            const bBot = minRivD < 118 ? -0.4 : Math.min(DATUM.VALLEY_H - 1.2, gTer - 2.0);
+            pushBox(bs, bz, 1.8, (baseH + 1.0) - bBot, 1.25, bBot, wallHead, '#64748b', false);
         }
     }
 }

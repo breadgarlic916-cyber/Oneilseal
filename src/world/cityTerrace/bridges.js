@@ -12,6 +12,10 @@
 
 import { riverS } from '../../math.js';
 import { riverHeadingAt } from '../hydrologyPlan.js';
+import {
+    cityLocalInsideRim,
+    cityWorldSignedRimDist
+} from '../macro/islandMacroGeometry.js';
 
 export const QUAY_WALL_DIST = 21.2;
 export const QUAY_RAIL_DIST = 20.5;
@@ -165,7 +169,7 @@ function detectCityCanalBridges(c, vxs, hys, terraceR) {
             const midU = (startU + endU) * 0.5;
             const mx = isVert ? fixedCoord : midU;
             const my = isVert ? midU : fixedCoord;
-            if (Math.hypot(mx, my) > terraceR - 14 || Math.hypot(mx, my) < 28) return;
+            if (!cityLocalInsideRim(c, mx, my, 14) || Math.hypot(mx, my) < 28) return;
 
             const [ws, wz] = toW(mx, my);
             const head = isVert ? c.a + Math.PI * 0.5 : c.a;
@@ -195,8 +199,8 @@ function detectCityCanalBridges(c, vxs, hys, terraceR) {
                 const endX = isVert ? fixedCoord : endU + 6.0;
                 const endY = isVert ? endU + 6.0 : fixedCoord;
                 if (
-                    Math.hypot(startX, startY) > terraceR - 4.0 ||
-                    Math.hypot(endX, endY) > terraceR - 4.0
+                    !cityLocalInsideRim(c, startX, startY, 4.0) ||
+                    !cityLocalInsideRim(c, endX, endY, 4.0)
                 ) {
                     return;
                 }
@@ -211,7 +215,7 @@ function detectCityCanalBridges(c, vxs, hys, terraceR) {
                     for (const uEnd of [uFirst, uLast]) {
                         const pS = cand.ws + uEnd * cand.cs - latOff * cand.sn;
                         const pZ = cand.wz + uEnd * cand.sn + latOff * cand.cs;
-                        if (Math.hypot(pS - c.sc, pZ - c.zc) > terraceR - 3.5) {
+                        if (cityWorldSignedRimDist(c, pS, pZ) > -3.5) {
                             return;
                         }
                         if (perpRiverDist(pS, pZ, c.rs) <= QUAY_WALL_DIST) {
@@ -509,12 +513,12 @@ export function buildCityCanalBridges(c, vxs, hys, terraceR, baseH, pushBox, lam
         const segs = Math.max(8, Math.ceil(br.spanLen / 3.4));
         const segL = br.spanLen / segs;
         const baseDeckTop = baseH + (br.isVert ? 0.112 : 0.118); // 6 mm stagger prevents intersection z-fighting
-        const rimAllow = br.isMainAve ? terraceR + 1.0 : terraceR - 1.0;
+        const rimMargin = br.isMainAve ? 1.0 : -1.0;
 
         for (let k = 0; k < segs; k++) {
             const locX = -br.spanLen * 0.5 + (k + 0.5) * segL;
             const p = sampleBridgeAt(br, locX);
-            if (Math.hypot(p.ws - c.sc, p.wz - c.zc) > rimAllow) continue;
+            if (cityWorldSignedRimDist(c, p.ws, p.wz) > rimMargin) continue;
 
             const edgeL = perpRiverDist(p.ws + deckW * 0.5 * p.sn, p.wz - deckW * 0.5 * p.cs, c.rs);
             const edgeR = perpRiverDist(p.ws - deckW * 0.5 * p.sn, p.wz + deckW * 0.5 * p.cs, c.rs);
@@ -545,7 +549,7 @@ export function buildCityCanalBridges(c, vxs, hys, terraceR, baseH, pushBox, lam
                     const swS = p.ws - swOff * p.sn;
                     const swZ = p.wz + swOff * p.cs;
                     if (
-                        Math.hypot(swS - c.sc, swZ - c.zc) > rimAllow ||
+                        cityWorldSignedRimDist(c, swS, swZ) > rimMargin ||
                         pointInOtherBridgeRoad(swS, swZ, canalBridges, i, 1.5, 1.8)
                     ) continue;
                     const swTopOff = (k & 1) ? 0.001 : 0;
@@ -565,7 +569,7 @@ export function buildCityCanalBridges(c, vxs, hys, terraceR, baseH, pushBox, lam
                     const rS = p.ws - rOff * p.sn;
                     const rZ = p.wz + rOff * p.cs;
                     if (
-                        Math.hypot(rS - c.sc, rZ - c.zc) > rimAllow ||
+                        cityWorldSignedRimDist(c, rS, rZ) > rimMargin ||
                         pointInOtherBridgeRoad(rS, rZ, canalBridges, i, 1.6, 2.25)
                     ) continue;
                     pushBox(rS, rZ, rL + 0.14, 0.92, 0.44, baseH + 0.22, p.head, '#cbd5e1', true);
@@ -578,7 +582,7 @@ export function buildCityCanalBridges(c, vxs, hys, terraceR, baseH, pushBox, lam
                     const pS = p.ws - rOff * p.sn;
                     const pZ = p.wz + rOff * p.cs;
                     if (
-                        Math.hypot(pS - c.sc, pZ - c.zc) > rimAllow ||
+                        cityWorldSignedRimDist(c, pS, pZ) > rimMargin ||
                         pointInOtherBridgeRoad(pS, pZ, canalBridges, i, 1.5, 2.15)
                     ) continue;
                     pushBox(pS, pZ, 0.68, 1.98, 0.68, baseH - 0.80, p.head, '#cbd5e1', true);
@@ -599,7 +603,7 @@ export function buildCityCanalBridges(c, vxs, hys, terraceR, baseH, pushBox, lam
                 const ps = p.ws - lat * p.sn;
                 const pz = p.wz + lat * p.cs;
                 if (
-                    Math.hypot(ps - c.sc, pz - c.zc) > terraceR - 4.0 ||
+                    cityWorldSignedRimDist(c, ps, pz) > -4.0 ||
                     perpRiverDist(ps, pz, c.rs) > 18.8
                 ) continue;
                 let tooClose = false;
@@ -623,7 +627,7 @@ export function buildCityCanalBridges(c, vxs, hys, terraceR, baseH, pushBox, lam
             const ls = p.ws - lat * p.sn;
             const lz = p.wz + lat * p.cs;
             if (
-                Math.hypot(ls - c.sc, lz - c.zc) < terraceR - 4.0 &&
+                cityWorldSignedRimDist(c, ls, lz) < -4.0 &&
                 perpRiverDist(ls, lz, c.rs) < 20.0 &&
                 !pointInOtherBridgeRoad(ls, lz, canalBridges, i, 2.5, 2.8)
             ) {

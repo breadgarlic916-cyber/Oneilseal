@@ -5,10 +5,12 @@
 
 import { CONFIG } from '../config.js';
 import { player, bike, truck, built, activeCylGroup } from '../state.js';
-import { groundAt, posDist3, segDist3 } from '../math.js';
+import { groundAt, posDist3, segDist3, wrapAngle } from '../math.js';
 import { buildCity, disposeCity } from './cities.js';
 import { buildSeg, disposeSeg, buildDC, disposeDC, buildFarm, disposeFarm } from './facilities.js';
 import { buildPumpStation, disposePumpStation } from './hydrology.js';
+import { buildGreenwayChunk, disposeGreenwayChunk } from './macro/greenwayTrail.js';
+import { buildMacroAgriZone, disposeMacroAgriZone } from './macro/macroFarmsBuilder.js';
 import { isBlocked3D, getSupportHeight, getCeilingHeight } from './collision.js';
 
 export { isBlocked3D, getSupportHeight, getCeilingHeight };
@@ -96,6 +98,74 @@ export function updateWorldStreaming() {
                 buildPumpStation(pm, g);
                 built.pumps.push(pm);
                 break;
+            }
+        }
+    }
+
+    // 32 km Continuous Linear Greenway Park & Trail Chunks (+ Arch Bridges & Dual-Side Screening)
+    for (let i = built.greenwayChunks.length - 1; i >= 0; i--) {
+        const ch = built.greenwayChunks[i];
+        if (ch.cyl !== player.cylinder || posDist3(ch.thv, ch.midS, ch.midZ, px, py) > 4600) {
+            disposeGreenwayChunk(ch);
+            built.greenwayChunks.splice(i, 1);
+        }
+    }
+    if (g.userData.greenwayChunks) {
+        for (const ch of g.userData.greenwayChunks) {
+            if (!ch.built && posDist3(ch.thv, ch.midS, ch.midZ, px, py) < 3500) {
+                buildGreenwayChunk(ch, g);
+                built.greenwayChunks.push(ch);
+                break;
+            }
+        }
+    }
+
+    // 28% Food-Secure Macro Agricultural Zones (Hydroponic Greenhouses, Orchards, Grain Silos)
+    for (let i = built.agriZones.length - 1; i >= 0; i--) {
+        const az = built.agriZones[i];
+        if (az.cyl !== player.cylinder || posDist3(az.thv, az.s, az.z, px, py) > 4400) {
+            disposeMacroAgriZone(az);
+            built.agriZones.splice(i, 1);
+        }
+    }
+    if (g.userData.agriZones) {
+        for (const az of g.userData.agriZones) {
+            if (!az.built && posDist3(az.thv, az.s, az.z, px, py) < 3200) {
+                buildMacroAgriZone(az, g);
+                built.agriZones.push(az);
+                break;
+            }
+        }
+    }
+
+    // Update ~5-block (~560 m) City Building LOD & Yard Sign sector culling for high FPS!
+    for (let ci = 0; ci < built.cities.length; ci++) {
+        const c = built.cities[ci];
+        const sameCyl = c.cyl === player.cylinder;
+        const pS = sameCyl ? wrapAngle(player.theta - c.thv) * CONFIG.RADIUS : 1e9;
+        const pZ = player.z;
+
+        if (c.lodSectors && c.lodSectors.length) {
+            for (let si = 0; si < c.lodSectors.length; si++) {
+                const sec = c.lodSectors[si];
+                const d = sameCyl ? Math.hypot(pS - sec.s, pZ - sec.z) : 1e9;
+                // Hysteresis around ~5 blocks (540 m enter detail / 610 m drop to lightweight silhouette)
+                const wantDetail = d < (sec.detailOn ? 610 : 540);
+                if (wantDetail !== sec.detailOn) {
+                    sec.detailOn = wantDetail;
+                    sec.detailGrp.visible = wantDetail;
+                    sec.lodGrp.visible = !wantDetail;
+                } else if (sec.detailGrp.visible !== sec.detailOn) {
+                    sec.detailGrp.visible = sec.detailOn;
+                    sec.lodGrp.visible = !sec.detailOn;
+                }
+            }
+        }
+        if (c.signSectors && c.signSectors.length) {
+            for (let si = 0; si < c.signSectors.length; si++) {
+                const sSec = c.signSectors[si];
+                const d = sameCyl ? Math.hypot(pS - sSec.s, pZ - sSec.z) : 1e9;
+                sSec.grp.visible = d < 420;
             }
         }
     }

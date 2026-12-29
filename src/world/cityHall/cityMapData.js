@@ -234,6 +234,8 @@ export function buildCityCartographyData(c) {
         terraceRamps: c.terraceRamps || null,
         terraceStairs: c.terraceStairs || null,
         terraceR,
+        rx: c.rx || terraceR,
+        ry: c.ry || terraceR,
         tier: c.tier || 3,
         blocks,
         buildings,

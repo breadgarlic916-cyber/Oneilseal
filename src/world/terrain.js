@@ -14,6 +14,10 @@ import { CONFIG, VALLEY_W } from '../config.js';
 import { activeCylGroup } from '../state.js';
 import { wrapAngle, riverS, sstep, segDist, vnoise, corridorDist } from '../math.js';
 import { getCityElevationAt } from './cityStyles/registry.js';
+import {
+    cityWorldSignedRimDist,
+    evalInterlockingSpursH
+} from './macro/islandMacroGeometry.js';
 
 export const DATUM = {
     // Locked-in vertical datum stack (+12.0 m elevated city terrace -> spacious basement + storm-tunnel stack!)
@@ -31,8 +35,8 @@ export const DATUM = {
     RIVER_BANK_HW: 74.0,
 
     // City embankment & smooth road ramp geometry (scaled cleanly for +9.0 m valley-to-city climb)
-    CITY_SHELF_PAD: 28.0,   // Keeps outer terrace vertices dead-flat at +12.0 m around terraceR
-    CITY_SLOPE_LEN: 120.0,  // Smooth S-curve embankment descending from +12.0 m to valley floor
+    CITY_SHELF_PAD: 4.0,    // Level +12.0 m highway gate apron transitioning cleanly off the oval rim
+    CITY_SLOPE_LEN: 44.0,   // Crisp engineered outer embankment descending from retaining wall to valley floor
     BRIDGE_DECK_H: 5.5,     // Arched 3D highway river bridge deck (+6.5..8.5 m clearance above river)
     RAMP_LENGTH: 185.0,     // 9.0 m climb over 185 m = 4.86% smooth semi-truck grade
 
@@ -145,28 +149,28 @@ export function terrainH(V, s, z) {
     const valleyH = DATUM.VALLEY_H;
     const cityH = DATUM.CITY_H;
 
-    // 1. Base rolling wilderness hills (0 -> +60 m above valley floor)
+    // 1. Base rolling wilderness hills (0 -> +42 m) + Staggered Interlocking Valley Spurs (+48..56 m)
     const n = vnoise(s / 450, z / 600, V.rs) * 0.7 + vnoise(s / 160, z / 210, V.rs + 5) * 0.3;
-    let hillH = Math.max(0, n - 0.45) * 60;
-    let hillMask = 1 - sstep(1800, 2094, as);
+    let hillH = Math.max(0, n - 0.48) * 42 + evalInterlockingSpursH(V, s, z);
+    let hillMask = 1 - sstep(1840, 2094, as);
 
-    // Track proximity to cities for hill flattening & +8.0 m flat engineered city terrace plateaus
-    // Flat shelf extends +28 m past terraceR so every terrain triangle touching the city rim is 100% level!
+    // Track proximity to Elongated Oval cities for hill flattening & +12.0 m flat engineered city plateaus
+    // Slope begins just inside the retaining wall (`-16 m`) and meets the valley floor crisply at `+28 m`,
+    // leaving the full engineered concrete oval retaining wall proud and visible around the entire oval!
     let cityPlateau = 0;
     let urbanCanalBlend = 0;
     for (let i = 0; i < V.cs.length; i++) {
         const c = V.cs[i];
-        const dc = Math.hypot(s - c.sc, z - c.zc);
-        const terraceR = c.terraceR || c.r * 1.20;
-        const slopeStartR = terraceR + DATUM.CITY_SHELF_PAD;
-        const slopeOutR = slopeStartR + DATUM.CITY_SLOPE_LEN;
-        hillMask = Math.min(hillMask, sstep(slopeOutR + 40, c.r * 2.9 + 110, dc));
-        if (dc < terraceR + 30) {
-            const ucb = 1 - sstep(terraceR - 10, terraceR + 30, dc);
+        const rimDist = cityWorldSignedRimDist(c, s, z);
+        const slopeStart = -16.0;
+        const slopeOut = slopeStart + DATUM.CITY_SLOPE_LEN; // +28.0 m outside rim
+        hillMask = Math.min(hillMask, sstep(slopeOut + 35, slopeOut + 300, rimDist));
+        if (rimDist < 30) {
+            const ucb = 1 - sstep(-10, 30, rimDist);
             if (ucb > urbanCanalBlend) urbanCanalBlend = ucb;
         }
-        if (cityH > valleyH && dc < slopeOutR) {
-            const p = 1 - sstep(slopeStartR, slopeOutR, dc);
+        if (cityH > valleyH && rimDist < slopeOut) {
+            const p = 1 - sstep(slopeStart, slopeOut, rimDist);
             if (p > cityPlateau) cityPlateau = p;
         }
     }
@@ -204,8 +208,6 @@ export function terrainH(V, s, z) {
     const hwDist = corridorDist(V, s, z);
     hillMask = Math.min(hillMask, sstep(115, 240, hwDist));
 
-    // Flatten hills around Spawn Plaza & meandering trail
-    if (V.v === 0) hillMask = Math.min(hillMask, sstep(250, 500, Math.hypot(s, z)));
     let trailDist = 1e9;
     if (V.pathC) {
         for (let i = 0; i < V.pathC.length - 1; i++) {
@@ -215,9 +217,33 @@ export function terrainH(V, s, z) {
         hillMask = Math.min(hillMask, sstep(55, 140, trailDist));
     }
 
+    // Flatten hills along the 32 km Continuous Greenway Trail so strolling & biking stay smooth
+    if (V.greenway && V.greenway.coarse) {
+        const gc = V.greenway.coarse;
+        for (let i = 0; i < gc.length - 1; i++) {
+            const az = gc[i][1], bz = gc[i + 1][1];
+            if (z < az - 130 || z > bz + 130) continue;
+            const dGw = segDist(s, z, gc[i][0], az, gc[i + 1][0], bz);
+            if (dGw < trailDist) trailDist = dGw;
+        }
+        hillMask = Math.min(hillMask, sstep(42, 115, trailDist));
+    }
+
+    // Flatten hills inside flat Staple Grain, Fallow & Hydroponic Macro Farm zones (Orchards follow gentle slopes!)
+    if (V.agriZones) {
+        for (let i = 0; i < V.agriZones.length; i++) {
+            const az = V.agriZones[i];
+            if (az.kind === 'orchard') continue;
+            const dx = Math.max(0, Math.abs(s - az.s) - az.wS * 0.5);
+            const dz = Math.max(0, Math.abs(z - az.z) - az.dZ * 0.5);
+            const df = Math.hypot(dx, dz);
+            if (df < 110) hillMask = Math.min(hillMask, sstep(12, 110, df));
+        }
+    }
+
     // Flatten hills along the river valley floodplain
     const rvDist = Math.abs(s - riverS(z, V.rs));
-    hillMask = Math.min(hillMask, sstep(78, 210, rvDist));
+    hillMask = Math.min(hillMask, sstep(84, 215, rvDist));
 
     // Smoothly level hills into the +3.0 m valley datum approaching both cylinder end-cap bulkheads
     const absZ = Math.abs(z);
@@ -349,14 +375,13 @@ export function groundAt(theta, z) {
     const s = d * CONFIG.RADIUS;
     let h = renderedTerrainH(V, s, z);
 
-    // Inside an elevated city terrace (outside the open +-21.2 m river canal),
-    // the engineered terrace slab & decal provide a flat +8.0 m surface right up to the quay walls.
+    // Inside an elevated Elongated Oval city terrace (outside the open +-21.2 m river canal),
+    // the engineered terrace slab & decal provide a flat +12.0 m surface right up to the quay walls.
     let insideCity = false;
     if (DATUM.CITY_H > DATUM.VALLEY_H && V.cs) {
         for (let i = 0; i < V.cs.length; i++) {
             const c = V.cs[i];
-            const terraceR = c.terraceR || c.r * 1.20;
-            if (Math.hypot(s - c.sc, z - c.zc) <= terraceR) {
+            if (cityWorldSignedRimDist(c, s, z) <= 0) {
                 insideCity = true;
                 if (Math.abs(s - riverS(z, c.rs)) > 21.1) {
                     const cb = getCityElevationAt(c, s, z);

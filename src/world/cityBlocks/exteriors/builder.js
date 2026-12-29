@@ -161,34 +161,59 @@ export function updateExteriorBackingNightGlow(lightBoost) {
 }
 
 /**
- * Create a city-wide architectural exterior builder that accumulates all buildings in city `c`
- * and compiles them into ~7 instanced meshes using exact per-building rigid cylinder frames
- * (1:1 identical to `positionOnCylinder` for walk-in interiors — zero tall-tower convergence!).
+ * Create a city-wide architectural exterior builder that partitions buildings into ~520 m (~5-block)
+ * spatial LOD sectors:
+ *  - Near (<= ~5 blocks): Full architectural exterior shells (windows, frames, balconies, porches, trim)
+ *  - Far  (>  ~5 blocks): Ultra-lightweight 1-box-per-building opaque silhouette massing (10x+ FPS!)
+ * Preserves exact per-building `extRanges` keys (`secKey:bucket`) so `runtime/pool.js` hides walk-in
+ * building shells seamlessly with zero changes.
  */
 export function createCityExteriorBuilder(c) {
     const R = CONFIG.RADIUS;
     const ca = Math.cos(c.a);
     const sa = Math.sin(c.a);
     const baseH = c.baseH || 0;
+    const SECTOR_SIZE = 520; // ~5 city blocks per LOD sector
 
-    const buckets = {
-        solid: [],     // [bldgMat, lx, yc, lz, sx, sy, sz, col, rx, ry, rz]
-        metal: [],     // [bldgMat, lx, yc, lz, sx, sy, sz, col, rx, ry, rz]
-        cyl: [],       // [bldgMat, lx, yc, lz, r, h, col]
-        glass: [],     // [bldgMat, lx, yc, lz, sx, sy, sz] — building windows (glow warmly at night!)
-        railGlass: [], // [bldgMat, lx, yc, lz, sx, sy, sz] — balcony/terrace glass balustrades (always clear)
-        curtain: [],   // [bldgMat, lx, yc, lz, w, h, rotY, paneCols, paneRows]
-        emissive: []   // [bldgMat, lx, yc, lz, sx, sy, sz, col]
-    };
+    const bucketNames = ['solid', 'metal', 'cyl', 'glass', 'railGlass', 'curtain', 'emissive'];
+    const sectorMap = new Map();
 
-    const bucketNames = Object.keys(buckets);
+    function getOrCreateSector(lx, ly) {
+        const sx = Math.floor(lx / SECTOR_SIZE);
+        const sy = Math.floor(ly / SECTOR_SIZE);
+        const key = sx + ',' + sy;
+        let sec = sectorMap.get(key);
+        if (!sec) {
+            const cxL = (sx + 0.5) * SECTOR_SIZE;
+            const cyL = (sy + 0.5) * SECTOR_SIZE;
+            sec = {
+                key,
+                s: c.sc + cxL * ca - cyL * sa,
+                z: c.zc + cxL * sa + cyL * ca,
+                buckets: {
+                    solid: [],
+                    metal: [],
+                    cyl: [],
+                    glass: [],
+                    railGlass: [],
+                    curtain: [],
+                    emissive: []
+                },
+                lodBoxes: [] // [bldgMat, lx, yc, lz, sx, sy, sz, col]
+            };
+            sectorMap.set(key, sec);
+        }
+        return sec;
+    }
 
     /**
      * Create a canonical building-scoped writer aligned 1:1 with `createInteriorBuilder(bldg, mirror)`.
-     * Calling `scope.finish()` returns `extRanges` (`[[bucket, start, end], ...]`) for `pool.js`.
+     * Calling `scope.finish()` returns `extRanges` (`[[secKey:bucket, start, end], ...]`) for `pool.js`.
      */
     function startBuilding(bldg, mirror = 1) {
         const f = bldg.facing || 1;
+        const sec = getOrCreateSector(bldg.lx || 0, bldg.ly || 0);
+        const buckets = sec.buckets;
         const starts = {};
         for (let i = 0; i < bucketNames.length; i++) {
             const k = bucketNames[i];
@@ -205,6 +230,17 @@ export function createCityExteriorBuilder(c) {
         const bldgPos = new THREE.Vector3(Math.sin(bldgTh) * rrBase, -Math.cos(bldgTh) * rrBase, originZ);
         const bldgQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -effRot, bldgTh, 'ZYX'));
         const bldgMat = new THREE.Matrix4().compose(bldgPos, bldgQuat, UNIT_SCALE);
+
+        // Register compact distant silhouette massing box for >5-block LOD rendering!
+        const bw = Math.max(2, bldg.w || 10);
+        const bh = Math.max(3, bldg.h || 6);
+        const bd = Math.max(2, bldg.d || 10);
+        const bodyCol = bldg.col || bldg.wallCol || (bldg.type === 'tower' ? '#7b93ad' : '#cbd5e1');
+        sec.lodBoxes.push([bldgMat, 0, bh * 0.5, 0, bw, bh, bd, bodyCol]);
+        if (bldg.type !== 'house') {
+            const capCol = bldg.roofCol || (bldg.type === 'tower' ? '#334155' : '#64748b');
+            sec.lodBoxes.push([bldgMat, 0, bh + 0.35, 0, bw + 0.3, 0.7, bd + 0.3, capCol]);
+        }
 
         const toLocal = (ux, uz) => [mirror * ux, f * uz];
 
@@ -371,7 +407,7 @@ export function createCityExteriorBuilder(c) {
                 const k = bucketNames[i];
                 const st = starts[k];
                 const en = buckets[k].length;
-                if (en > st) ranges.push([k, st, en]);
+                if (en > st) ranges.push([sec.key + ':' + k, st, en]);
             }
             return ranges;
         }
@@ -393,7 +429,7 @@ export function createCityExteriorBuilder(c) {
     }
 
     /**
-     * Bake all accumulated city exterior shells into a compact set of InstancedMeshes (~6 draw calls).
+     * Bake all accumulated city exterior shells into ~520 m spatial LOD sectors (Near detail vs Far massing).
      */
     function compile() {
         const A = getExteriorArchAssets();
@@ -401,6 +437,7 @@ export function createCityExteriorBuilder(c) {
         grp.name = 'CityArchitecturalExteriors';
         const meshes = {};
         const disposables = [];
+        const sectors = [];
 
         const setRigidMatrix = (im, idx, bldgMat, lx, yc, lz, sx, sy, sz, rx = 0, ry = 0, rz = 0) => {
             TMP_POS.set(lx, yc, lz);
@@ -412,7 +449,7 @@ export function createCityExteriorBuilder(c) {
             im.setMatrixAt(idx, TMP_MAT_FINAL);
         };
 
-        const bakeColoredBoxes = (key, list, mat) => {
+        const bakeColoredBoxes = (targetGrp, meshKey, list, mat) => {
             if (!list.length) return;
             const im = new THREE.InstancedMesh(A.boxGeo, mat, list.length);
             im.frustumCulled = false;
@@ -423,71 +460,92 @@ export function createCityExteriorBuilder(c) {
             }
             im.instanceMatrix.needsUpdate = true;
             if (im.instanceColor) im.instanceColor.needsUpdate = true;
-            grp.add(im);
-            meshes[key] = im;
+            targetGrp.add(im);
+            if (meshKey) meshes[meshKey] = im;
         };
 
-        bakeColoredBoxes('solid', buckets.solid, A.solidMat);
-        bakeColoredBoxes('metal', buckets.metal, A.metalMat);
-        bakeColoredBoxes('emissive', buckets.emissive, A.extEmissiveMat);
+        sectorMap.forEach((sec) => {
+            const { key, buckets, lodBoxes } = sec;
+            const detailGrp = new THREE.Group();
+            const lodGrp = new THREE.Group();
+            lodGrp.visible = false;
 
-        if (buckets.cyl.length) {
-            const im = new THREE.InstancedMesh(A.cylGeo, A.solidMat, buckets.cyl.length);
-            im.frustumCulled = false;
-            for (let i = 0; i < buckets.cyl.length; i++) {
-                const it = buckets.cyl[i];
-                setRigidMatrix(im, i, it[0], it[1], it[2], it[3], it[4] * 2, it[5], it[4] * 2, 0, 0, 0);
-                im.setColorAt(i, TMP_COL.set(it[6]));
+            bakeColoredBoxes(detailGrp, key + ':solid', buckets.solid, A.solidMat);
+            bakeColoredBoxes(detailGrp, key + ':metal', buckets.metal, A.metalMat);
+            bakeColoredBoxes(detailGrp, key + ':emissive', buckets.emissive, A.extEmissiveMat);
+
+            if (buckets.cyl.length) {
+                const im = new THREE.InstancedMesh(A.cylGeo, A.solidMat, buckets.cyl.length);
+                im.frustumCulled = false;
+                for (let i = 0; i < buckets.cyl.length; i++) {
+                    const it = buckets.cyl[i];
+                    setRigidMatrix(im, i, it[0], it[1], it[2], it[3], it[4] * 2, it[5], it[4] * 2, 0, 0, 0);
+                    im.setColorAt(i, TMP_COL.set(it[6]));
+                }
+                im.instanceMatrix.needsUpdate = true;
+                if (im.instanceColor) im.instanceColor.needsUpdate = true;
+                detailGrp.add(im);
+                meshes[key + ':cyl'] = im;
             }
-            im.instanceMatrix.needsUpdate = true;
-            if (im.instanceColor) im.instanceColor.needsUpdate = true;
-            grp.add(im);
-            meshes.cyl = im;
-        }
 
-        if (buckets.glass.length) {
-            const im = new THREE.InstancedMesh(A.boxGeo, A.extGlassMat, buckets.glass.length);
-            im.frustumCulled = false;
-            for (let i = 0; i < buckets.glass.length; i++) {
-                const it = buckets.glass[i];
-                setRigidMatrix(im, i, it[0], it[1], it[2], it[3], it[4], it[5], it[6], 0, 0, 0);
+            if (buckets.glass.length) {
+                const im = new THREE.InstancedMesh(A.boxGeo, A.extGlassMat, buckets.glass.length);
+                im.frustumCulled = false;
+                for (let i = 0; i < buckets.glass.length; i++) {
+                    const it = buckets.glass[i];
+                    setRigidMatrix(im, i, it[0], it[1], it[2], it[3], it[4], it[5], it[6], 0, 0, 0);
+                }
+                im.instanceMatrix.needsUpdate = true;
+                detailGrp.add(im);
+                meshes[key + ':glass'] = im;
             }
-            im.instanceMatrix.needsUpdate = true;
-            grp.add(im);
-            meshes.glass = im;
-        }
 
-        if (buckets.railGlass.length) {
-            const im = new THREE.InstancedMesh(A.boxGeo, A.extRailGlassMat, buckets.railGlass.length);
-            im.frustumCulled = false;
-            for (let i = 0; i < buckets.railGlass.length; i++) {
-                const it = buckets.railGlass[i];
-                setRigidMatrix(im, i, it[0], it[1], it[2], it[3], it[4], it[5], it[6], 0, 0, 0);
+            if (buckets.railGlass.length) {
+                const im = new THREE.InstancedMesh(A.boxGeo, A.extRailGlassMat, buckets.railGlass.length);
+                im.frustumCulled = false;
+                for (let i = 0; i < buckets.railGlass.length; i++) {
+                    const it = buckets.railGlass[i];
+                    setRigidMatrix(im, i, it[0], it[1], it[2], it[3], it[4], it[5], it[6], 0, 0, 0);
+                }
+                im.instanceMatrix.needsUpdate = true;
+                detailGrp.add(im);
+                meshes[key + ':railGlass'] = im;
             }
-            im.instanceMatrix.needsUpdate = true;
-            grp.add(im);
-            meshes.railGlass = im;
-        }
 
-        if (buckets.curtain.length) {
-            const cGeo = new THREE.PlaneGeometry(1, 1);
-            const gridArr = new Float32Array(buckets.curtain.length * 2);
-            const imCurtain = new THREE.InstancedMesh(cGeo, A.curtainGlassMat, buckets.curtain.length);
-            imCurtain.frustumCulled = false;
-            for (let i = 0; i < buckets.curtain.length; i++) {
-                const cp = buckets.curtain[i];
-                setRigidMatrix(imCurtain, i, cp[0], cp[1], cp[2], cp[3], cp[4], cp[5], 1, 0, cp[6], 0);
-                gridArr[i * 2 + 0] = cp[7];
-                gridArr[i * 2 + 1] = cp[8];
+            if (buckets.curtain.length) {
+                const cGeo = new THREE.PlaneGeometry(1, 1);
+                const gridArr = new Float32Array(buckets.curtain.length * 2);
+                const imCurtain = new THREE.InstancedMesh(cGeo, A.curtainGlassMat, buckets.curtain.length);
+                imCurtain.frustumCulled = false;
+                for (let i = 0; i < buckets.curtain.length; i++) {
+                    const cp = buckets.curtain[i];
+                    setRigidMatrix(imCurtain, i, cp[0], cp[1], cp[2], cp[3], cp[4], cp[5], 1, 0, cp[6], 0);
+                    gridArr[i * 2 + 0] = cp[7];
+                    gridArr[i * 2 + 1] = cp[8];
+                }
+                cGeo.setAttribute('aPaneGrid', new THREE.InstancedBufferAttribute(gridArr, 2));
+                imCurtain.instanceMatrix.needsUpdate = true;
+                detailGrp.add(imCurtain);
+                meshes[key + ':curtain'] = imCurtain;
+                disposables.push(cGeo);
             }
-            cGeo.setAttribute('aPaneGrid', new THREE.InstancedBufferAttribute(gridArr, 2));
-            imCurtain.instanceMatrix.needsUpdate = true;
-            grp.add(imCurtain);
-            meshes.curtain = imCurtain;
-            disposables.push(cGeo);
-        }
 
-        return { grp, meshes, disposables };
+            // Ultra-lightweight 1-2 box silhouette mesh for buildings > ~5 blocks away
+            bakeColoredBoxes(lodGrp, null, lodBoxes, A.solidMat);
+
+            grp.add(detailGrp);
+            grp.add(lodGrp);
+            sectors.push({
+                key,
+                s: sec.s,
+                z: sec.z,
+                detailGrp,
+                lodGrp,
+                detailOn: true
+            });
+        });
+
+        return { grp, meshes, disposables, sectors };
     }
 
     return { startBuilding, compile };

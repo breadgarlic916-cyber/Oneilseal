@@ -18,6 +18,7 @@ import { pointInPolygon } from '../../cityStyles/planarGraph.js';
 import { obbOverlaps, obbFitsCurbPolygon } from '../../cityStyles/parcelSubdivision.js';
 import { computePlotEnvelope } from './roomCatalog.js';
 import { solveHouseDesign } from './recursiveHousePlanner.js';
+import { cityLocalInsideRim } from '../../macro/islandMacroGeometry.js';
 
 export const RESIDENTIAL_HOUSE_W = 8.4;
 export const RESIDENTIAL_GARAGE_W = 3.70;
@@ -494,7 +495,7 @@ function planClassicGridResidentialBlock(c, blk, { targetPlotCount = null, rv, n
                 const bPad = Math.max(RESIDENTIAL_TOTAL_W, rd) * 0.5;
                 if (
                     rv(testX, testY) < 42 + bPad * 0.45 ||
-                    Math.hypot(testX, testY) + bPad > terraceR - 8 ||
+                    !cityLocalInsideRim(c, testX, testY, bPad + 22) ||
                     nearHw(testX, testY, bPad + 4)
                 ) continue;
 
@@ -519,7 +520,7 @@ function planClassicGridResidentialBlock(c, blk, { targetPlotCount = null, rv, n
                 let driveway = null;
                 if (
                     rv(cGX, cGY) > 26 &&
-                    Math.hypot(cGX, cGY) < terraceR - 5 &&
+                    cityLocalInsideRim(c, cGX, cGY, 21) &&
                     !nearHw(cGX, cGY, 2)
                 ) {
                     driveway = {

@@ -13,6 +13,7 @@
 
 import { MKT_NAMES } from '../config.js';
 import { riverS } from '../math.js';
+import { cityLocalInsideRim } from './macro/islandMacroGeometry.js';
 
 /**
  * Choose the optimal Commercial Boulevard block for city `c`'s Fresh Market Supermarket
@@ -28,8 +29,7 @@ export function planCitySupermarket(c, idx, v, rs) {
     for (const [mi, mj] of cands) {
         const bx = (mi + 0.5) * 104;
         const by = (mj + 0.5) * 128 + (mj >= 0 ? 1.6 : -1.6);
-        const distC = Math.hypot(bx, by);
-        if (distC > c.terraceR - 72) continue;
+        if (!cityLocalInsideRim(c, bx, by, 72)) continue;
         const ws = c.sc + bx * ca - by * sa;
         const wz = c.zc + bx * sa + by * ca;
         const rd = Math.abs(ws - riverS(wz, rs));
@@ -146,7 +146,7 @@ export function buildSupermarketBlock3D(c, blk, ctx) {
     ];
     for (let i = 0; i < lampSpots.length; i++) {
         const [px, py] = lampSpots[i];
-        if (!nearHw(px, py, 3) && rv(px, py) > 26 && Math.hypot(px, py) < terraceR - 4) {
+        if (!nearHw(px, py, 3) && rv(px, py) > 26 && cityLocalInsideRim(c, px, py, 4)) {
             lamps.push([c.sc + px * ca - py * sa, c.zc + px * sa + py * ca, baseH]);
         }
     }

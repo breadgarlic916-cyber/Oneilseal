@@ -21,6 +21,7 @@ import { holodeck, listHolodeckCourses, getHolodeckCourse } from './holodeckStat
 import { silenceWeatherAudio } from '../weather.js';
 import './courses/urbanMasterPlanStages.js';
 import './courses/macroInfra/macroInfraCourse.js';
+import './courses/overwalkBlocks/overwalkBlocksCourse.js';
 
 let hudEl = null;
 let flashEl = null;
