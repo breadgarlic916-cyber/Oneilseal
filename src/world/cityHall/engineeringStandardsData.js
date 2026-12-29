@@ -1,14 +1,49 @@
 /**
  * File: src/world/cityHall/engineeringStandardsData.js
- * City Hall Room 2B — Engineering Standards & Build Verification Registry
+ * City Hall Room 1B — Code Compliance Registry
  *
- * Categorized design-QA reference archive cataloguing recurring failure modes,
- * engineering standards, fixes applied across the project, and mandatory pre-ship
- * verification checks. Organized by the type of world/system change requested so
- * future planning and implementation passes can reference specific categories or rule IDs.
+ * Categorized design-QA & scope-compliance reference archive cataloguing recurring failure
+ * modes, explicit project constraints ("what we do not do"), engineering standards, fixes
+ * applied across the project, and mandatory pre-ship verification checks.
  */
 
 export const STANDARDS_CATEGORIES = [
+    {
+        id: 'scope_discipline',
+        code: 'SCOPE',
+        title: 'Scope, Rooms & Interaction Rules',
+        subtitle: 'Strict room ownership, zero unrequested room swaps & zero duplicate interactables',
+        accent: '#f43f5e',
+        entries: [
+            {
+                id: 'SCOPE-01',
+                title: 'No Duplicate Interactive Objects Across Rooms',
+                severity: 'Critical',
+                source: 'City Hall Code Compliance',
+                pitfall: 'Placing an interactive terminal, kiosk, or shelf in another room (or redundant duplicates) that opens the exact same interface/feature already owned by another room without being explicitly asked.',
+                standard: 'Give every room one distinct purpose and a single canonical interactive object per feature unless the user explicitly asks for a secondary access point.',
+                verify: 'Audit interactables across every modified interior to confirm zero redundant cross-room or same-feature duplicates.'
+            },
+            {
+                id: 'SCOPE-02',
+                title: 'Never Relocate or Swap Established Room Locations Unprompted',
+                severity: 'Critical',
+                source: 'Library & City Hall Policy',
+                pitfall: 'Moving, swapping, or reassigning which room occupies which wing or floor (e.g., Library halls 1A–1D / 2A or City Hall rooms 1A–2B) without explicit user instruction.',
+                standard: 'Preserve every existing room’s established wing, floor, and plaque location verbatim. Only move or swap rooms when the user explicitly requests that exact relocation.',
+                verify: 'Cross-check all wing/floor assignments and entrance plaques against the existing layout before modifying any civic interior.'
+            },
+            {
+                id: 'SCOPE-03',
+                title: 'No Unsolicited [E] Teleport/Vantage Cycling or Reordering',
+                severity: 'High',
+                source: 'Concept Lab Sim 3 Policy',
+                pitfall: 'Adding or silently reordering [E] viewpoint teleport loops in 1:1 walkable prototypes, disorienting the user or hiding structures unexpectedly.',
+                standard: 'Let 1:1 Concept Lab prototypes be walked naturally as-is without [E] teleport cycling. Reserve [E] strictly for explicit user-requested switches or diegetic atmosphere toggles (such as Day/Night lighting).',
+                verify: 'Confirm walkable 1:1 stages do not hijack [E] for unsolicited teleport jumps or change established interaction order.'
+            }
+        ]
+    },
     {
         id: 'macro_land',
         code: 'LAND',
@@ -144,21 +179,21 @@ export const STANDARDS_CATEGORIES = [
         entries: [
             {
                 id: 'INT-01',
-                title: 'Coplanar Z-Fighting on Floors, Beams, Strips & Trim',
+                title: 'Coplanar Z-Fighting & Depth-Buffer Grid Bleed-Through',
                 severity: 'Critical',
                 source: 'Houses, Library & Concept Lab',
-                pitfall: 'Floor overlays, basement ceiling beams, portico accent strips, teleport pads, or pod rings sharing the exact same surface coordinate and flickering in first-person.',
-                standard: 'Enforce >= 10–25 mm physical step offsets on layered medallions, plaques, crosswalk markings, and wall trim; cut real openings instead of overlapping coplanar cover plates.',
-                verify: 'Audit exact world coordinates of adjacent surfaces and inspect oblique angles in first-person/WebGL.'
+                pitfall: 'Floor overlays, basement ceiling beams, portico accent strips, teleport pads, or pod rings sharing the exact same surface coordinate and flickering in first-person — OR thin road slabs (0.08 m) placed directly over a y = 0 Holodeck GridHelper letting dotted grid lines bleed through asphalt under the main cylinder camera’s 480 km far plane.',
+                standard: 'Enforce >= 10–25 mm physical step offsets on layered medallions, plaques, crosswalk markings, and wall trim; cut real openings instead of overlapping coplanar cover plates. In Holodeck stages, recess the GridHelper floor cleanly below road slabs (y <= -0.35 m) AND tighten world.camera.far to ~500 m while active (restoring exact cylinder near/far on exit).',
+                verify: 'Audit exact world coordinates of adjacent surfaces, confirm zero GridHelper bleed-through across thin roads, and inspect oblique angles in first-person/WebGL.'
             },
             {
                 id: 'INT-02',
-                title: 'Overlapping Transparent Glass & Unsealed Stair/Wall Traps',
+                title: 'Overlapping Transparent Glass, Redundant/Visual-Only Stair Rails & Unsealed Traps',
                 severity: 'High',
                 source: 'Overwalk Concept Lab & Houses',
-                pitfall: 'Adjacent glass guardrail panels overlapping at corners (doubling opacity), guardrails placed between identical elevations, or unclosed gaps beside/under stairs where the player can get stuck.',
-                standard: 'Butt glass segments cleanly edge-to-edge without overlap, place guardrails strictly on true drop-offs, seal under-stair side walls completely, and verify every stair landing/doorway against the 0.45 m player radius and >= 2.1 m headroom.',
-                verify: 'Trace exact corner coordinates and walk-test every stair flight, basement entry, and landing.'
+                pitfall: 'Adjacent glass guardrail panels overlapping at corners (doubling opacity), guardrails placed between identical elevations or redundantly along an existing full-height room wall, jarring shifts from solid divider walls to floating glass rails around a stairwell, sloped stair guardrails left visual-only with no collision, or unclosed gaps beside/under stairs.',
+                standard: 'Butt glass segments cleanly edge-to-edge without overlap, offset stair and stairwell balustrades >= 25–30 mm outside stair side faces and floor cutout slab edges, clamp sloped interior stair guardrails cleanly below the upper slab underside (maxTopY) so they NEVER overlap the upper-floor stairwell balustrade, place guardrails strictly on true open drop-offs (never against existing solid room walls), use one unified guard style around each stairwell, generate solid stepped AABB barriers (~0.45 m slices) along every sloped stair guardrail, seal under-stair side walls completely, and verify every stair landing/doorway against the 0.45 m player radius and >= 2.1 m headroom.',
+                verify: 'Trace exact corner coordinates, inspect sloped-stair-to-upper-slab glass transitions in 3D for zero z-fighting, walk-test every stair flight and landing, and assert sideways push tests against every sloped stair guardrail are 100% blocked.'
             },
             {
                 id: 'INT-03',
@@ -168,6 +203,96 @@ export const STANDARDS_CATEGORIES = [
                 pitfall: 'Canvas sign meshes rotated 180 deg backwards, long strings overflowing sign margins, or lumostats/furniture placed on windows, walls seams, or inside doorway clearances.',
                 standard: 'Always compute sign orientation via B.toLocal(nx, nz) normal vectors, size/wrap text comfortably inside padded canvas frames, and use vetted handcrafted room layouts with strict doorway/window exclusions.',
                 verify: 'Verify facing normals, text fit within canvas margins, and zero fixtures blocking doors or windows.'
+            },
+            {
+                id: 'INT-04',
+                title: 'Interior Partitions & Balcony Guardrails Terminating Into Glass Windows',
+                severity: 'High',
+                source: 'Overwalk Tier L Courtyard Apartments Audit',
+                pitfall: 'Running an interior room/amenity partition wall OR an exterior balcony guardrail straight into a cutout glass window pane instead of a solid wall pier/frame, visibly slicing through glass or floating against glazing.',
+                standard: 'Every interior partition wall meeting an exterior or courtyard wall must terminate squarely into a solid masonry pier (>= 0.30 m clear of glazing/frames), and every balcony/alcove guardrail returning to a facade must land on a solid wall pier or window mullion with a dedicated vertical structural anchor post — never into open glass.',
+                verify: 'Cross-check every partition wall and balcony rail termination coordinate against all cutout window spans [start, end] across every floor and inspect window junctions in 3D.'
+            },
+            {
+                id: 'INT-05',
+                title: 'Automated Full-Scene Coplanar-Overlap Sweep (All Geometry Types) Before Sign-Off',
+                severity: 'Critical',
+                source: 'Overwalk Tier L Courtyard Apartments Audit',
+                pitfall: 'Spot-checking only a few views OR auditing only BoxGeometry while ignoring custom BufferGeometry ribbons (such as addGuardrailPath glass sheets and bronze handrails), leaving z-fighting where handrails meet anchor posts, retaining corners, floor trim bands, or furniture.',
+                standard: 'Before declaring any block, building, or interior module finished, run an automated pairwise coplanar-face + volume-overlap audit covering ALL meshes (BoxGeometry AND custom BufferGeometry swept ribbons/guardrails/handrails). Wherever a guardrail or handrail terminates into an anchor post or newel, butt the rail strictly flush to the post front face with zero penetration and size the post strictly wider (>= 20–30 mm) and taller (>= 30–40 mm) than the rail cap so zero top or side faces are coplanar.',
+                verify: 'Execute the full-geometry coplanar audit script confirming 0 building Box-to-Box AND 0 Ribbon-to-Box overlaps, then visually inspect close-ups of every corner, stair rail, and post termination.'
+            },
+            {
+                id: 'INT-06',
+                title: 'Continuous Wall-to-Wall Floor Finish Coverage & Doorway Threshold Strips',
+                severity: 'High',
+                source: 'Overwalk Tier L Courtyard Apartments Audit',
+                pitfall: 'Leaving bare structural concrete strips exposed where segmented room/corridor carpet or tile panels stop short of stairwells, wall faces, or inside 0.14–0.24 m doorway cutouts where adjacent room finishes terminate at ±halfT.',
+                standard: 'Cover 100% of every walkable interior room, hallway, between-stair landing bridge, and doorway cutout with flush wall-to-wall floor finish panels (+15 mm above the structural deck) plus matching 0.14 m / 0.24 m threshold strips filling every interior doorway and exterior/balcony portal — with zero bare-slab gaps and zero overlap into solid walls or stair footprints.',
+                verify: 'Run an automated 2D floor-finish coverage check across every walkable interior point and doorway center confirming 0 bare-slab gaps, alongside the 0-overlap coplanar audit.'
+            }
+        ]
+    },
+    {
+        id: 'house_architecture',
+        code: 'HOUSE',
+        title: 'House & Residential Architecture Standards',
+        subtitle: 'Multi-room floor plans, full-height stairs, real room sizes & cutout windows',
+        accent: '#fb923c',
+        entries: [
+            {
+                id: 'HOUSE-01',
+                title: 'Real Multi-Room Floor Plans (No Empty Box Shells)',
+                severity: 'Critical',
+                source: 'Overwalk Concept Lab & Residential Design',
+                pitfall: 'Building walk-in houses as a single undifferentiated open room with scattered furniture instead of real partitioned living spaces.',
+                standard: 'Subdivide every ground floor into distinct rooms (entry foyer, mudroom/garage entry, living room, kitchen & dining, enclosed study/office, and powder/half-bath) and every upper floor into enclosed bedrooms, full bathroom, and gallery hallway using real 0.14 m partition walls and >= 1.20 m doorways.',
+                verify: 'Walk every room on Floor 1 and Floor 2 confirming enclosed partition walls, readable room identity, and smooth doorways.'
+            },
+            {
+                id: 'HOUSE-02',
+                title: 'True Multi-Story Vertical Access (Every Floor Walkable)',
+                severity: 'Critical',
+                source: 'Overwalk Concept Lab & Residential Design',
+                pitfall: 'Building a two-story exterior shell with an opaque upper volume and no interior Floor 1 -> Floor 2 staircase or walkable upper floor.',
+                standard: 'Every multi-story walk-in house must provide full walkable stairs between every level (Under-Block Garage / Basement -> Floor 1 -> Floor 2 -> Floor 3) with real floor-slab cutouts, solid under-stair enclosures (zero crawlspace traps), protective stair guardrails on exposed edges, <= 0.20 m risers, >= 1.50 m stair width, and >= 2.15 m headroom.',
+                verify: 'Run automated first-person walk-tests from garage/street up to Floor 1 and up to Floor 2 entering every upstairs room.'
+            },
+            {
+                id: 'HOUSE-03',
+                title: 'Standard Full-House Room Dimensions & Block Sizing',
+                severity: 'High',
+                source: 'Default 2-Story House & Overwalk Tier L Standard',
+                pitfall: 'Expanding a city block footprint without expanding the actual house footprint and interior room dimensions, leaving cramped or toy-scale rooms.',
+                standard: 'Target full detached residential proportions (~18 × 14 m footprint on Tier L, 3.3–3.5 m ceiling height): Living >= 5.5 × 4.8 m, Kitchen/Dining >= 5.5 × 4.6 m, Primary Bedroom >= 5.2 × 4.5 m, Secondary Bedrooms >= 4.2 × 4.0 m, Full Bathroom >= 3.2 × 2.8 m, Study >= 3.6 × 3.4 m, Hallways >= 1.50 m wide.',
+                verify: 'Verify net interior room dimensions and judge human-scale proportions in first-person across both floors.'
+            },
+            {
+                id: 'HOUSE-04',
+                title: 'Real Cutout Exterior Windows & Distinct Room Flooring',
+                severity: 'High',
+                source: 'Overwalk Concept Lab & Residential Design',
+                pitfall: 'Pasting opaque glass decals onto solid exterior walls (blocking natural interior daylight/views) or using one uniform white/cream surface across walls and floors.',
+                standard: 'Cut real window openings through exterior walls on every floor with framed translucent glazing so rooms look directly onto the Commons and yards. Differentiate living/bedroom hardwood from tiled bathrooms/kitchens/mudrooms (+15 mm step offset) and keep >= 1.10 m clear aisles around all doorways and stair landings.',
+                verify: 'Inspect interior WebGL views confirming see-through exterior windows, balanced warm exposure, zero z-fighting, and unobstructed furniture clearances.'
+            },
+            {
+                id: 'HOUSE-05',
+                title: 'Fully Sealed Room Partitions & Flush Corner Geometry',
+                severity: 'Critical',
+                source: 'Overwalk Concept Lab (Tier L Floor 1 & 2 Audit)',
+                pitfall: 'Ending a shared partition wall short of an adjoining perpendicular wall (leaving an open vertical gap into a bedroom) OR terminating both meeting walls at their centerlines so a visible half-thickness notch appears at the outer corner instead of a seamless flush corner.',
+                standard: 'Verify every enclosed room forms a closed 4-sided polygon of exterior and interior partition walls meeting flush at all 4 corners (one wall extending to the outer face +halfT, the perpendicular wall butting cleanly against the inner face -halfT with zero notch and zero overlap), with intentional doorway openings as the ONLY breaks.',
+                verify: 'Trace start/end coordinates of every adjacent partition wall on both floors and inspect interior room corners in 3D.'
+            },
+            {
+                id: 'HOUSE-06',
+                title: 'Flush Private Garage Bay Rear Walls (No Dead Alley Behind Stairs)',
+                severity: 'High',
+                source: 'Overwalk Concept Lab (Tier L Garage Audit)',
+                pitfall: 'Leaving a residential under-block private garage bay open all the way back to the outer Overwalk retaining wall, creating an unused dark dead-end alley behind the switchback staircase.',
+                standard: 'Close off the back of every private residential garage bay with a continuous solid rear wall flush with the back of the house and switchback stair shaft, seating workbenches/storage cleanly against that rear wall while keeping the outer Overwalk retaining wall sealed behind it.',
+                verify: 'Inspect the rear of each open private garage bay in 3D confirming the back wall meets the rear of the staircase flush with zero wasted dead space.'
             }
         ]
     },
@@ -195,6 +320,33 @@ export const STANDARDS_CATEGORIES = [
                 pitfall: 'Fast hoverbike speeds stepping completely across thin walls or building facades in a single frame tick.',
                 standard: 'Sub-step horizontal displacement against world and building colliders whenever frame step distance exceeds safe collider thickness.',
                 verify: 'Test full-speed hoverbike impacts against exterior walls and retaining walls with zero pass-through.'
+            },
+            {
+                id: 'PERF-03',
+                title: 'Vertical Tier & Interior Zone Visibility Culling + Light Gating',
+                severity: 'Critical',
+                source: 'Overwalk Tier L Block & Multi-Room Houses',
+                pitfall: 'Rendering the entire under-block garage, sunken streets, and all multi-room house interiors + 20+ PBR PointLights simultaneously (causing lag), OR aggressively hiding an enterable house interior/ceiling before the player crosses a stair or doorway (causing invisible walls/hollow shells).',
+                standard: 'Batch static opaque geometry per zone and cull ONLY strictly occluded tiers/interiors: hide the under-block garage on Level 2 (except right above the open stairwell), hide sunken streets & the opposite house’s interior while enclosed inside a house, and hide the Commons while deep in the garage. NEVER hide a house’s interior/ceiling while the player is outside viewing its cutout windows or anywhere inside its private garage bay/stairwell.',
+                verify: 'Verify 0 invisible walls across every doorway, stair step, and window sightline while confirming reduced active draw calls and PointLights inside houses and inside the garage.'
+            },
+            {
+                id: 'PERF-04',
+                title: 'Predictive Step-Up Headroom & Ceiling Anti-Wedge Physics',
+                severity: 'High',
+                source: 'First-Person Movement Engine (Cylinder & Holodeck)',
+                pitfall: 'Allowing horizontal movement onto a higher stair tread/curb at the current Y height and then snapping player Y upward without checking overhead ceiling clearance, wedging the player’s head into an overhang or upper floor slab with all movement directions locked.',
+                standard: 'Evaluate candidate step-up elevation BEFORE committing horizontal displacement (rejecting any step-up whose elevated height leaves < 1.76 m headroom), enforce ceiling collision on jumps, and provide escape-safe unsticking that always permits retreating to lower elevation or greater headroom if pinched.',
+                verify: 'Test walking up stairs into a synthetic low overhang (clean stop before wedging + smooth walk-back) alongside normal full-clearance stair climbing.'
+            },
+            {
+                id: 'PERF-05',
+                title: 'Fixed-Slot Dynamic Light Pooling, Glass/Ribbon Batching & Spatial Collider Hashing',
+                severity: 'Critical',
+                source: 'Overwalk Tier L Courtyard Apartments Performance Audit',
+                pitfall: 'Placing 12–17+ live PointLights inside visibility zones (causing heavy PBR fragment cost AND synchronous WebGL GLSL shader recompilation freezes whenever zone visibility toggles), leaving dozens of transparent glass panes and UV-less handrail ribbons unbatched, using heavy GGX MeshStandardMaterial on matte drywall/concrete, or scanning 1,000+ colliders linearly per physics substep.',
+                standard: 'Keep hardware PointLight count strictly constant via a fixed-slot dynamic light pool (<= 4 persistent PointLights tracking the nearest visible virtual fixtures to the player — zero shader recompiles ever), use fast MeshLambertMaterial for matte architectural surfaces (roughness >= 0.50, metalness <= 0.15), batch static opaque boxes, UV-less handrail ribbons, and depthWrite-false glass panes per zone, and index all static AABB colliders in a zero-allocation 4 × 4 m spatial hash grid.',
+                verify: 'Profile active draw calls, transparent mesh counts, active hardware PointLights (<= 4 constant across all zone transitions), and frame smoothness inside multi-story interiors and full city blocks.'
             }
         ]
     }

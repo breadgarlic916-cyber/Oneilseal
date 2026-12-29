@@ -222,8 +222,19 @@ export function setupEvents() {
         keys[e.code] = false;
     });
 
+    let pointerLockAt = 0;
+    let lastMoveTime = 0;
+    let lastMoveDx = 0;
+    let lastMoveDy = 0;
+
     document.addEventListener('pointerlockchange', () => {
         uiState.isPointerLocked = document.pointerLockElement === world.renderer.domElement;
+        if (uiState.isPointerLocked) {
+            pointerLockAt = performance.now();
+            lastMoveTime = 0;
+            lastMoveDx = 0;
+            lastMoveDy = 0;
+        }
         // Never cover an active Holodeck course with "Enter Habitat" — keep Exit Course clickable!
         if (holodeck.active && !uiState.isPointerLocked) {
             dom.overlay.style.display = 'none';
@@ -237,60 +248,79 @@ export function setupEvents() {
 
     document.addEventListener('mousemove', (e) => {
         if (!uiState.isPointerLocked || uiState.cursorMode) return;
+        const rawDx = e.movementX;
+        const rawDy = e.movementY;
+        if (!Number.isFinite(rawDx) || !Number.isFinite(rawDy)) return;
+
+        // Guard against Chromium/Windows Pointer Lock synthetic cursor-recenter warp spikes
+        // (which emit a single huge bogus movementX/Y jump that snaps yaw 90°-180° left/right!)
+        const now = performance.now();
+        if (now - pointerLockAt < 70 && (Math.abs(rawDx) > 45 || Math.abs(rawDy) > 45)) return;
+        if (Math.abs(rawDx) > 220 || Math.abs(rawDy) > 220) return;
+        const idleGap = lastMoveTime === 0 || (now - lastMoveTime) > 100;
+        if (Math.abs(rawDx) > 105 && (idleGap || Math.abs(lastMoveDx) < 16)) return;
+        if (Math.abs(rawDy) > 105 && (idleGap || Math.abs(lastMoveDy) < 16)) return;
+
+        const dx = Math.max(-140, Math.min(140, rawDx));
+        const dy = Math.max(-140, Math.min(140, rawDy));
+        lastMoveDx = dx;
+        lastMoveDy = dy;
+        lastMoveTime = now;
+
         const sensitivity = 0.0022;
 
         if (holodeck.active) {
-            holodeck.player.yaw += e.movementX * sensitivity;
+            holodeck.player.yaw += dx * sensitivity;
             holodeck.player.pitch = Math.max(
                 -Math.PI / 2 + 0.05,
-                Math.min(Math.PI / 2 - 0.05, holodeck.player.pitch - e.movementY * sensitivity)
+                Math.min(Math.PI / 2 - 0.05, holodeck.player.pitch - dy * sensitivity)
             );
             return;
         }
 
         if (uiState.isExteriorView) {
-            extCam.angleX -= e.movementX * sensitivity * 1.4;
-            extCam.angleY = Math.max(-1.2, Math.min(1.2, extCam.angleY + e.movementY * sensitivity * 1.4));
+            extCam.angleX -= dx * sensitivity * 1.4;
+            extCam.angleY = Math.max(-1.2, Math.min(1.2, extCam.angleY + dy * sensitivity * 1.4));
         } else if (truck.active) {
-            truck.camYaw += e.movementX * sensitivity;
+            truck.camYaw += dx * sensitivity;
             if (truck.cabView) {
-                truck.cabPitch = Math.max(-0.45, Math.min(0.85, truck.cabPitch - e.movementY * sensitivity));
+                truck.cabPitch = Math.max(-0.45, Math.min(0.85, truck.cabPitch - dy * sensitivity));
             } else {
-                truck.chasePitch = Math.max(0.05, Math.min(1.12, truck.chasePitch + e.movementY * sensitivity));
+                truck.chasePitch = Math.max(0.05, Math.min(1.12, truck.chasePitch + dy * sensitivity));
             }
         } else if (forklift.active) {
-            forklift.camYaw += e.movementX * sensitivity;
+            forklift.camYaw += dx * sensitivity;
             if (forklift.cabView) {
-                forklift.cabPitch = Math.max(-0.55, Math.min(0.85, forklift.cabPitch - e.movementY * sensitivity));
+                forklift.cabPitch = Math.max(-0.55, Math.min(0.85, forklift.cabPitch - dy * sensitivity));
             } else {
-                forklift.chasePitch = Math.max(0.08, Math.min(1.15, forklift.chasePitch + e.movementY * sensitivity));
+                forklift.chasePitch = Math.max(0.08, Math.min(1.15, forklift.chasePitch + dy * sensitivity));
             }
         } else if (yardDog.active) {
-            yardDog.camYaw += e.movementX * sensitivity;
+            yardDog.camYaw += dx * sensitivity;
             if (yardDog.cabView) {
-                yardDog.cabPitch = Math.max(-0.45, Math.min(0.85, yardDog.cabPitch - e.movementY * sensitivity));
+                yardDog.cabPitch = Math.max(-0.45, Math.min(0.85, yardDog.cabPitch - dy * sensitivity));
             } else {
-                yardDog.chasePitch = Math.max(0.06, Math.min(1.12, yardDog.chasePitch + e.movementY * sensitivity));
+                yardDog.chasePitch = Math.max(0.06, Math.min(1.12, yardDog.chasePitch + dy * sensitivity));
             }
         } else if (shuttleRide.active) {
-            shuttleRide.camYaw += e.movementX * sensitivity;
+            shuttleRide.camYaw += dx * sensitivity;
             if (!shuttleRide.chase) {
-                shuttleRide.cabPitch = Math.max(-0.45, Math.min(0.85, shuttleRide.cabPitch - e.movementY * sensitivity));
+                shuttleRide.cabPitch = Math.max(-0.45, Math.min(0.85, shuttleRide.cabPitch - dy * sensitivity));
             } else {
-                shuttleRide.chasePitch = Math.max(-0.45, Math.min(1.05, shuttleRide.chasePitch + e.movementY * sensitivity));
+                shuttleRide.chasePitch = Math.max(-0.45, Math.min(1.05, shuttleRide.chasePitch + dy * sensitivity));
             }
         } else if (uiState.ride) {
-            maglev.camYaw += e.movementX * sensitivity;
+            maglev.camYaw += dx * sensitivity;
             if (!maglev.chase) {
-                maglev.cabPitch = Math.max(-0.45, Math.min(0.85, maglev.cabPitch - e.movementY * sensitivity));
+                maglev.cabPitch = Math.max(-0.45, Math.min(0.85, maglev.cabPitch - dy * sensitivity));
             } else {
-                maglev.chasePitch = Math.max(0.05, Math.min(1.12, maglev.chasePitch + e.movementY * sensitivity));
+                maglev.chasePitch = Math.max(0.05, Math.min(1.12, maglev.chasePitch + dy * sensitivity));
             }
         } else {
-            player.yaw -= e.movementX * sensitivity;
+            player.yaw -= dx * sensitivity;
             player.pitch = Math.max(
                 -Math.PI / 2 + 0.05,
-                Math.min(Math.PI / 2 - 0.05, player.pitch - e.movementY * sensitivity)
+                Math.min(Math.PI / 2 - 0.05, player.pitch - dy * sensitivity)
             );
         }
     });

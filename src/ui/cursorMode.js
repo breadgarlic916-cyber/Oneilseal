@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { world, keys, uiState } from '../state.js';
 import { dom, showToast } from './hud.js';
+import { holodeck } from '../world/holodeck/holodeckState.js';
 
 const raycaster = new THREE.Raycaster();
 const mouseNDC = new THREE.Vector2(99, 99);
@@ -152,6 +153,14 @@ export function enterCursorMode(silent = false) {
     dom.overlay.style.display = 'none';
     dom.reticle.style.display = 'none';
 
+    // Keep Mouse Control pill strictly below the Holodeck top-right module dropdown & toolbar!
+    if (holodeck.active) {
+        bannerEl.classList.remove('top-4');
+        bannerEl.classList.add('top-16');
+    } else {
+        bannerEl.classList.remove('top-16');
+        bannerEl.classList.add('top-4');
+    }
     bannerEl.classList.remove('hidden');
     bannerEl.classList.add('flex');
 

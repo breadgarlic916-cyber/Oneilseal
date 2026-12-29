@@ -30,6 +30,84 @@ let currentStageBuilt = null;
 let currentDialogueQueue = [];
 const hiddenDefaultHUD = new Map();
 
+// Fixed-Slot Dynamic PointLight Pool (`PERF-05`): keeps NUM_POINT_LIGHTS strictly constant (`4`),
+// eliminating WebGL GLSL shader recompilation stutters on zone toggles and capping PBR light cost!
+const MAX_POOL_LIGHTS = 4;
+let lightPool = [];
+let stageVirtualLights = [];
+
+// Zero-Allocation 2D Spatial Hash Grid for Holodeck Colliders (`4 × 4 m` cells -> O(1) physics!)
+const HOLO_GRID_CELL = 4.0;
+let colliderGrid = new Map();
+let colliderQueryStamp = 1;
+
+function buildColliderGrid(colliders) {
+    colliderGrid = new Map();
+    for (let i = 0; i < colliders.length; i++) {
+        const c = colliders[i];
+        c._qs = 0;
+        const gx0 = Math.floor(c.x0 / HOLO_GRID_CELL);
+        const gx1 = Math.floor(c.x1 / HOLO_GRID_CELL);
+        const gz0 = Math.floor(c.z0 / HOLO_GRID_CELL);
+        const gz1 = Math.floor(c.z1 / HOLO_GRID_CELL);
+        for (let gx = gx0; gx <= gx1; gx++) {
+            for (let gz = gz0; gz <= gz1; gz++) {
+                const key = gx * 4096 + gz;
+                let bucket = colliderGrid.get(key);
+                if (!bucket) {
+                    bucket = [];
+                    colliderGrid.set(key, bucket);
+                }
+                bucket.push(c);
+            }
+        }
+    }
+}
+
+function updateDynamicLightPool(px, py, pz) {
+    if (!lightPool.length) return;
+    if (!stageVirtualLights.length) {
+        for (let i = 0; i < lightPool.length; i++) lightPool[i].intensity = 0;
+        return;
+    }
+    // Select up to MAX_POOL_LIGHTS nearest visible virtual lights (weighting vertical floor separation!)
+    const chosen = [];
+    const chosenD2 = [];
+    for (let i = 0; i < stageVirtualLights.length; i++) {
+        const vl = stageVirtualLights[i];
+        if (vl.parent && !vl.parent.visible) continue;
+        const dx = vl.x - px;
+        const dy = (vl.y - (py + 1.5)) * 2.4;
+        const dz = vl.z - pz;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (chosen.length < MAX_POOL_LIGHTS) {
+            chosen.push(vl);
+            chosenD2.push(d2);
+        } else {
+            let worstIdx = 0;
+            for (let k = 1; k < MAX_POOL_LIGHTS; k++) {
+                if (chosenD2[k] > chosenD2[worstIdx]) worstIdx = k;
+            }
+            if (d2 < chosenD2[worstIdx]) {
+                chosen[worstIdx] = vl;
+                chosenD2[worstIdx] = d2;
+            }
+        }
+    }
+    for (let i = 0; i < lightPool.length; i++) {
+        const pl = lightPool[i];
+        if (i < chosen.length) {
+            const vl = chosen[i];
+            pl.position.set(vl.x, vl.y, vl.z);
+            pl.color.copy(vl.color);
+            pl.intensity = vl.intensity;
+            pl.distance = vl.distance;
+        } else {
+            pl.intensity = 0;
+        }
+    }
+}
+
 /**
  * Cleanly hide all default O'Neill Cylinder habitat HUD panels while inside a Holodeck
  * course, and restore their exact previous display state on course exit.
@@ -104,6 +182,9 @@ function disposeCurrentStage() {
     holodeck.firedTriggers.clear();
     holodeck.stageController = null;
     currentStageBuilt = null;
+    lightPool = [];
+    stageVirtualLights = [];
+    colliderGrid.clear();
 }
 
 function renderCourseHUD() {
@@ -222,6 +303,8 @@ function loadHolodeckStage(stageIdx) {
         holodeck.scene.remove(holodeck.scene.children[0]);
     }
 
+    let stageAmb = null, stageHemi = null, stageSun = null;
+
     const stageApi = {
         nextStage: () => loadHolodeckStage(holodeck.stageIdx + 1),
         completeCourse: () => exitHolodeckCourse(true),
@@ -229,6 +312,16 @@ function loadHolodeckStage(stageIdx) {
             currentDialogueQueue = [{ speaker, text }];
             holodeck.dialogueIdx = 0;
             renderCourseHUD();
+        },
+        setAtmosphere: ({ skyColor, fogDensity, ambientIntensity, hemiIntensity, sunIntensity, sunColor } = {}) => {
+            if (skyColor != null) {
+                holodeck.scene.background = new THREE.Color(skyColor);
+                holodeck.scene.fog = new THREE.FogExp2(skyColor, fogDensity ?? 0.012);
+            }
+            if (stageAmb && ambientIntensity != null) stageAmb.intensity = ambientIntensity;
+            if (stageHemi && hemiIntensity != null) stageHemi.intensity = hemiIntensity;
+            if (stageSun && sunIntensity != null) stageSun.intensity = sunIntensity;
+            if (stageSun && sunColor != null) stageSun.color.set(sunColor);
         },
         teleport: (x, y, z, yaw = null, pitch = null) => {
             holodeck.player.x = x;
@@ -238,6 +331,9 @@ function loadHolodeckStage(stageIdx) {
             if (yaw != null) holodeck.player.yaw = yaw;
             if (pitch != null) holodeck.player.pitch = pitch;
             holodeck.player.onGround = true;
+            if (currentStageBuilt && typeof currentStageBuilt.onStageUpdate === 'function') {
+                currentStageBuilt.onStageUpdate(holodeck.player);
+            }
         }
     };
 
@@ -247,17 +343,30 @@ function loadHolodeckStage(stageIdx) {
     holodeck.scene.background = new THREE.Color(built.skyColor ?? 0x050b16);
     holodeck.scene.fog = new THREE.FogExp2(built.skyColor ?? 0x050b16, 0.012);
 
-    const amb = new THREE.AmbientLight(built.ambientColor ?? 0xdbeafe, (built.ambientIntensity ?? 0.65) * 0.42);
-    const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x334155, 0.34);
-    const sun = new THREE.DirectionalLight(0xfff7ed, 0.58);
-    sun.position.set(24, 38, 18);
-    holodeck.scene.add(amb, hemi, sun);
+    stageAmb = new THREE.AmbientLight(built.ambientColor ?? 0xdbeafe, (built.ambientIntensity ?? 0.65) * 0.42);
+    stageHemi = new THREE.HemisphereLight(0xe0f2fe, 0x334155, 0.34);
+    stageSun = new THREE.DirectionalLight(0xfff7ed, 0.58);
+    stageSun.position.set(24, 38, 18);
+    holodeck.scene.add(stageAmb, stageHemi, stageSun);
 
     holodeck.stageGroup = built.group;
     holodeck.colliders = built.colliders || [];
     holodeck.triggers = built.triggers || [];
     holodeck.disposables = built.disposables || [];
     holodeck.scene.add(holodeck.stageGroup);
+    buildColliderGrid(holodeck.colliders);
+
+    // Mount fixed 4-slot PointLight pool once per stage (constant NUM_POINT_LIGHTS -> ZERO shader recompiles!)
+    stageVirtualLights = built.virtualLights || [];
+    lightPool = [];
+    if (stageVirtualLights.length > 0) {
+        const poolCount = Math.min(MAX_POOL_LIGHTS, stageVirtualLights.length);
+        for (let i = 0; i < poolCount; i++) {
+            const pl = new THREE.PointLight(0xffffff, 0, 32, 1.6);
+            holodeck.scene.add(pl);
+            lightPool.push(pl);
+        }
+    }
 
     // Teleport player seamlessly to the new stage's exact starting coordinates & facing angle
     const sp = built.spawn || { x: 0, y: 0, z: 6, yaw: 0, pitch: 0 };
@@ -275,6 +384,10 @@ function loadHolodeckStage(stageIdx) {
     if (typeof built.onStageReady === 'function') {
         built.onStageReady();
     }
+    if (typeof built.onStageUpdate === 'function') {
+        built.onStageUpdate(holodeck.player);
+    }
+    updateDynamicLightPool(holodeck.player.x, holodeck.player.y, holodeck.player.z);
 
     renderCourseHUD();
 }
@@ -286,7 +399,7 @@ export function startHolodeckCourse(courseId, startStageIdx = 0) {
     closeDevicePanel(true);
     ensureHolodeckDOM();
 
-    // Save exact O'Neill Cylinder player state so exit restores verbatim
+    // Save exact O'Neill Cylinder player state & camera frustum so exit restores verbatim
     holodeck.savedWorldState = {
         cylinder: player.cylinder,
         theta: player.theta,
@@ -295,8 +408,15 @@ export function startHolodeckCourse(courseId, startStageIdx = 0) {
         vh: player.vh,
         yaw: player.yaw,
         pitch: player.pitch,
-        onGround: player.onGround
+        onGround: player.onGround,
+        camNear: world.camera ? world.camera.near : 0.2,
+        camFar: world.camera ? world.camera.far : 480000
     };
+    if (world.camera) {
+        world.camera.near = 0.2;
+        world.camera.far = 500;
+        world.camera.updateProjectionMatrix();
+    }
 
     holodeck.active = true;
     holodeck.courseId = course.id;
@@ -330,9 +450,15 @@ export function exitHolodeckCourse(completed = false) {
     }
     setDefaultHabitatHUDVisible(true);
 
-    // Restore player cleanly in Hall 1D right outside the Sensory Deprivation Pod
+    // Restore player & exact cylinder camera frustum cleanly in Hall 1D
     if (holodeck.savedWorldState) {
-        Object.assign(player, holodeck.savedWorldState);
+        const { camNear, camFar, ...playerState } = holodeck.savedWorldState;
+        Object.assign(player, playerState);
+        if (world.camera && camNear != null && camFar != null) {
+            world.camera.near = camNear;
+            world.camera.far = camFar;
+            world.camera.updateProjectionMatrix();
+        }
         holodeck.savedWorldState = null;
     }
     keys['KeyW'] = keys['KeyS'] = keys['KeyA'] = keys['KeyD'] = false;
@@ -347,16 +473,31 @@ export function exitHolodeckCourse(completed = false) {
 }
 
 const HOLO_STEP_UP_MAX = 0.34;
+const HOLO_PLAYER_H = 1.72;
+const HOLO_HEADROOM_PAD = 0.04;
+const HOLO_HEAD_R = 0.26; // Narrower head radius prevents false ceiling hits on vertical stairwell cutout edges!
 
-function isBlockedHolo(x, y, z, r = 0.45, h = 1.72) {
-    for (let i = 0; i < holodeck.colliders.length; i++) {
-        const c = holodeck.colliders[i];
-        if (c.disabled) continue;
-        // Allow stepping smoothly onto stair treads / curbs up to HOLO_STEP_UP_MAX
-        if (c.y1 <= y + HOLO_STEP_UP_MAX) continue;
-        if (y + h <= c.y0 + 0.06 || y >= c.y1 - 0.06) continue;
-        if (x + r > c.x0 && x - r < c.x1 && z + r > c.z0 && z - r < c.z1) {
-            return true;
+function isBlockedHolo(x, y, z, r = 0.45, h = HOLO_PLAYER_H) {
+    const stamp = ++colliderQueryStamp;
+    const gx0 = Math.floor((x - r) / HOLO_GRID_CELL);
+    const gx1 = Math.floor((x + r) / HOLO_GRID_CELL);
+    const gz0 = Math.floor((z - r) / HOLO_GRID_CELL);
+    const gz1 = Math.floor((z + r) / HOLO_GRID_CELL);
+    for (let gx = gx0; gx <= gx1; gx++) {
+        for (let gz = gz0; gz <= gz1; gz++) {
+            const bucket = colliderGrid.get(gx * 4096 + gz);
+            if (!bucket) continue;
+            for (let i = 0; i < bucket.length; i++) {
+                const c = bucket[i];
+                if (c._qs === stamp) continue;
+                c._qs = stamp;
+                if (c.disabled) continue;
+                if (c.y1 <= y + HOLO_STEP_UP_MAX) continue;
+                if (y + h <= c.y0 + 0.06 || y >= c.y1 - 0.06) continue;
+                if (x + r > c.x0 && x - r < c.x1 && z + r > c.z0 && z - r < c.z1) {
+                    return true;
+                }
+            }
         }
     }
     return false;
@@ -364,16 +505,96 @@ function isBlockedHolo(x, y, z, r = 0.45, h = 1.72) {
 
 function getFloorSupportHolo(x, y, z, r = 0.40) {
     let bestY = 0;
-    for (let i = 0; i < holodeck.colliders.length; i++) {
-        const c = holodeck.colliders[i];
-        if (c.disabled) continue;
-        if (x + r > c.x0 && x - r < c.x1 && z + r > c.z0 && z - r < c.z1) {
-            if (c.y1 <= y + HOLO_STEP_UP_MAX + 0.04 && c.y1 > bestY) {
-                bestY = c.y1;
+    const stamp = ++colliderQueryStamp;
+    const gx0 = Math.floor((x - r) / HOLO_GRID_CELL);
+    const gx1 = Math.floor((x + r) / HOLO_GRID_CELL);
+    const gz0 = Math.floor((z - r) / HOLO_GRID_CELL);
+    const gz1 = Math.floor((z + r) / HOLO_GRID_CELL);
+    for (let gx = gx0; gx <= gx1; gx++) {
+        for (let gz = gz0; gz <= gz1; gz++) {
+            const bucket = colliderGrid.get(gx * 4096 + gz);
+            if (!bucket) continue;
+            for (let i = 0; i < bucket.length; i++) {
+                const c = bucket[i];
+                if (c._qs === stamp) continue;
+                c._qs = stamp;
+                if (c.disabled) continue;
+                if (x + r > c.x0 && x - r < c.x1 && z + r > c.z0 && z - r < c.z1) {
+                    if (c.y1 <= y + HOLO_STEP_UP_MAX + 0.04 && c.y1 > bestY) {
+                        bestY = c.y1;
+                    }
+                }
             }
         }
     }
     return bestY;
+}
+
+function getCeilingHolo(x, y, z, r = HOLO_HEAD_R) {
+    let best = 1e9;
+    const minBase = y + 0.45;
+    const stamp = ++colliderQueryStamp;
+    const gx0 = Math.floor((x - r) / HOLO_GRID_CELL);
+    const gx1 = Math.floor((x + r) / HOLO_GRID_CELL);
+    const gz0 = Math.floor((z - r) / HOLO_GRID_CELL);
+    const gz1 = Math.floor((z + r) / HOLO_GRID_CELL);
+    for (let gx = gx0; gx <= gx1; gx++) {
+        for (let gz = gz0; gz <= gz1; gz++) {
+            const bucket = colliderGrid.get(gx * 4096 + gz);
+            if (!bucket) continue;
+            for (let i = 0; i < bucket.length; i++) {
+                const c = bucket[i];
+                if (c._qs === stamp) continue;
+                c._qs = stamp;
+                if (c.disabled) continue;
+                if (c.y0 >= minBase && c.y0 < best) {
+                    if (x + r > c.x0 && x - r < c.x1 && z + r > c.z0 && z - r < c.z1) {
+                        best = c.y0;
+                    }
+                }
+            }
+        }
+    }
+    return best;
+}
+
+/**
+ * Predictive step-up headroom & anti-wedge check:
+ * Prevents stepping up onto any stair/curb if the elevated head height would hit an overhead
+ * ceiling/slab, and always lets a pinched player retreat back down or toward greater headroom.
+ */
+function canStepToHolo(curX, curY, curZ, nx, nz, onGround) {
+    const candSup = onGround ? getFloorSupportHolo(nx, curY, nz) : curY;
+    const stepUpY = (onGround && candSup > curY && candSup <= curY + HOLO_STEP_UP_MAX + 0.04) ? candSup : curY;
+
+    // When stepping up onto a stair tread (`stepUpY > curY`), check collision at `stepUpY` so sprinting
+    // up short treads (`0.28 m`) never falsely hits Step k+2 (`+0.38 m`) before rising to Step k+1!
+    const clearAtTarget = stepUpY > curY
+        ? !isBlockedHolo(nx, stepUpY, nz)
+        : !isBlockedHolo(nx, curY, nz);
+
+    if (clearAtTarget) {
+        const ceilY = getCeilingHolo(nx, stepUpY, nz, HOLO_HEAD_R);
+        if (ceilY >= stepUpY + HOLO_PLAYER_H + HOLO_HEADROOM_PAD) {
+            return { ok: true, nextY: stepUpY };
+        }
+    }
+
+    // Escape-safe unsticking if already pinched beneath an overhead slab/beam:
+    // forbid stepping onto any higher surface or into a solid stair riser, while allowing flat/downhill retreat!
+    const curCeil = getCeilingHolo(curX, curY, curZ, HOLO_HEAD_R);
+    if (curCeil < curY + HOLO_PLAYER_H + HOLO_HEADROOM_PAD) {
+        if (!isBlockedHolo(nx, curY, nz, 0.45, 1.15)) {
+            const footCur = getFloorSupportHolo(curX, curY, curZ, 0.08);
+            const footNext = getFloorSupportHolo(nx, curY, nz, 0.08);
+            const nextCeil = getCeilingHolo(nx, curY, nz, HOLO_HEAD_R);
+            if (footNext <= footCur + 0.01 && (nextCeil >= curCeil - 0.01)) {
+                const effY = footNext < curY ? Math.max(footNext, curY - 0.35) : curY;
+                return { ok: true, nextY: effY };
+            }
+        }
+    }
+    return { ok: false, nextY: curY };
 }
 
 /**
@@ -410,18 +631,22 @@ export function updateHolodeck(dt) {
         for (let s = 0; s < steps; s++) {
             const nx = p.x + stepDx;
             const nz = p.z + stepDz;
-            if (!isBlockedHolo(nx, p.y, nz)) {
+            let res = canStepToHolo(p.x, p.y, p.z, nx, nz, p.onGround);
+            if (res.ok) {
                 p.x = nx;
                 p.z = nz;
-            } else if (!isBlockedHolo(nx, p.y, p.z)) {
-                p.x = nx;
-            } else if (!isBlockedHolo(p.x, p.y, nz)) {
-                p.z = nz;
-            }
-            if (p.onGround) {
-                const stepSup = getFloorSupportHolo(p.x, p.y, p.z);
-                if (stepSup > p.y && stepSup <= p.y + HOLO_STEP_UP_MAX + 0.04) {
-                    p.y = stepSup;
+                if (p.onGround) p.y = res.nextY;
+            } else {
+                res = canStepToHolo(p.x, p.y, p.z, nx, p.z, p.onGround);
+                if (res.ok) {
+                    p.x = nx;
+                    if (p.onGround) p.y = res.nextY;
+                } else {
+                    res = canStepToHolo(p.x, p.y, p.z, p.x, nz, p.onGround);
+                    if (res.ok) {
+                        p.z = nz;
+                        if (p.onGround) p.y = res.nextY;
+                    }
                 }
             }
         }
@@ -431,19 +656,34 @@ export function updateHolodeck(dt) {
     if (p.onGround) {
         if (p.y > supY + 0.25) {
             p.onGround = false;
-        } else {
+        } else if (supY <= p.y || getCeilingHolo(p.x, supY, p.z, HOLO_HEAD_R) >= supY + HOLO_PLAYER_H + HOLO_HEADROOM_PAD) {
             p.y = supY;
         }
     }
     if (!p.onGround) {
+        const prevY = p.y;
         p.vy -= CONFIG.GRAVITY * dt;
-        p.y += p.vy * dt;
-        if (p.y <= supY) {
-            p.y = supY;
+        let nextY = p.y + p.vy * dt;
+        if (p.vy > 0) {
+            const ceilY = getCeilingHolo(p.x, prevY, p.z, HOLO_HEAD_R);
+            if (nextY + HOLO_PLAYER_H + HOLO_HEADROOM_PAD > ceilY) {
+                nextY = Math.max(prevY, ceilY - HOLO_PLAYER_H - HOLO_HEADROOM_PAD);
+                p.vy = 0;
+            }
+        }
+        if (p.vy <= 0 && nextY <= supY) {
+            nextY = supY;
             p.vy = 0;
             p.onGround = true;
         }
+        p.y = nextY;
     }
+
+    // Per-frame stage visibility/LOD culling hook + dynamic 4-slot PointLight pool update
+    if (currentStageBuilt && typeof currentStageBuilt.onStageUpdate === 'function') {
+        currentStageBuilt.onStageUpdate(p);
+    }
+    updateDynamicLightPool(p.x, p.y, p.z);
 
     // Check 3D spatial walk-through triggers (including vertical Y band so Floor 2 never fires Floor 1 portals!)
     for (let i = 0; i < holodeck.triggers.length; i++) {

@@ -374,8 +374,8 @@ export function buildOverwalkBlockScaleGalleryStage(api) {
     H.addPointLight(0, 12.0, 18.0, 0xe0f2fe, 1.5, 36);
     H.addPointLight(0, 12.0, GRID_Z, 0xe0f2fe, 1.4, 48);
 
-    H.addPortal(16.0, 0.00, 15.0, 'EXIT CONCEPT LAB', '#22d3ee');
-    H.addTrigger('owb_m1_exit', 16.0, 15.0, 1.5, 1.5, () => api.completeCourse(), true, -0.5, 2.5);
+    H.addPortal(5.4, 0.00, 6.2, 'MODULE 2 • TIER L BLOCK (1:1)', '#22d3ee', -1, 0.2);
+    H.addTrigger('owb_m1_next', 5.4, 6.2, 1.4, 1.4, () => api.nextStage(), true, -0.5, 2.5);
 
     let activeMode = 0;
 

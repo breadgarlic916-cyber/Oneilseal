@@ -16,10 +16,36 @@ import {
 
 export function createHolodeckBuilder() {
     const group = new THREE.Group();
+    const zones = new Map();
+    let activeParent = group;
     const colliders = [];
     const triggers = [];
     const disposables = [];
+    const virtualLights = [];
     const matCache = new Map();
+
+    /**
+     * Route all meshes & lights created inside `fn` into a named visibility zone sub-group
+     * so stages can cull entire vertical tiers (e.g., garage vs. Commons vs. house interiors)
+     * in O(1) per frame with zero allocations.
+     */
+    const withZone = (zoneName, fn) => {
+        let zGroup = zones.get(zoneName);
+        if (!zGroup) {
+            zGroup = new THREE.Group();
+            zGroup.name = `zone_${zoneName}`;
+            group.add(zGroup);
+            zones.set(zoneName, zGroup);
+        }
+        const prev = activeParent;
+        activeParent = zGroup;
+        try {
+            fn(zGroup);
+        } finally {
+            activeParent = prev;
+        }
+        return zGroup;
+    };
 
     const getMat = (color, opts = {}, texSpec = null) => {
         const texKind = texSpec ? texSpec.kind : '';
@@ -29,11 +55,15 @@ export function createHolodeckBuilder() {
         const key = `${effColor}|${texKind}|${effRough}|${effMetal}|${opts.emissive ?? ''}|${opts.emissiveIntensity ?? 0}|${opts.opacity ?? 1}`;
         let mat = matCache.get(key);
         if (!mat) {
+            const isTransparent = opts.opacity != null && opts.opacity < 1;
+            const useFastLambert = !isTransparent && effRough >= 0.50 && effMetal <= 0.15;
             const params = {
-                color: new THREE.Color(effColor),
-                roughness: effRough,
-                metalness: effMetal
+                color: new THREE.Color(effColor)
             };
+            if (!useFastLambert) {
+                params.roughness = effRough;
+                params.metalness = effMetal;
+            }
             if (texKind) {
                 const map = getHolodeckTexture(texKind);
                 if (map) params.map = map;
@@ -42,11 +72,14 @@ export function createHolodeckBuilder() {
                 params.emissive = new THREE.Color(opts.emissive);
                 params.emissiveIntensity = opts.emissiveIntensity ?? 0.8;
             }
-            if (opts.opacity != null && opts.opacity < 1) {
+            if (isTransparent) {
                 params.transparent = true;
                 params.opacity = opts.opacity;
+                params.depthWrite = false;
             }
-            mat = new THREE.MeshStandardMaterial(params);
+            mat = useFastLambert
+                ? new THREE.MeshLambertMaterial(params)
+                : new THREE.MeshStandardMaterial(params);
             matCache.set(key, mat);
             disposables.push(mat);
         }
@@ -87,7 +120,7 @@ export function createHolodeckBuilder() {
         const mat = getMat(color, opts, texSpec);
         const mesh = new THREE.Mesh(geo, mat);
         mesh.position.set(cx, cy, cz);
-        group.add(mesh);
+        activeParent.add(mesh);
         if (solid) {
             mesh.userData.collider = addCollider(cx - w * 0.5, cx + w * 0.5, y0, y0 + h, cz - d * 0.5, cz + d * 0.5);
         }
@@ -102,7 +135,7 @@ export function createHolodeckBuilder() {
         const mat = getMat(color, opts);
         const mesh = new THREE.Mesh(geo, mat);
         mesh.position.set(cx, y0 + h * 0.5, cz);
-        group.add(mesh);
+        activeParent.add(mesh);
         if (solid) {
             addCollider(cx - radius, cx + radius, y0, y0 + h, cz - radius, cz + radius);
         }
@@ -172,7 +205,7 @@ export function createHolodeckBuilder() {
             }
         }
 
-        const buildSweptRibbon = (halfT, yOffBot, yOffTop, includeTop, includeBot) => {
+        const buildSweptRibbon = (halfT, yOffBot, yOffTop, includeTop, includeBot, maxTopY = Infinity, skipAtMax = false) => {
             const positions = [];
             const pushQuad = (a, b, c, d) => {
                 positions.push(
@@ -181,17 +214,22 @@ export function createHolodeckBuilder() {
                 );
             };
             const Lbot = [], Rbot = [], Ltop = [], Rtop = [];
+            const clamped = [];
             for (let i = 0; i < n; i++) {
                 const p = pts[i];
                 const m = miters[i];
                 const lx = p.x + m.x * halfT, lz = p.z + m.z * halfT;
                 const rx = p.x - m.x * halfT, rz = p.z - m.z * halfT;
-                Lbot.push([lx, p.y + yOffBot, lz]);
-                Rbot.push([rx, p.y + yOffBot, rz]);
-                Ltop.push([lx, p.y + yOffTop, lz]);
-                Rtop.push([rx, p.y + yOffTop, rz]);
+                const yb = Math.min(p.y + yOffBot, maxTopY);
+                const yt = Math.min(p.y + yOffTop, maxTopY);
+                clamped.push(p.y + yOffBot >= maxTopY - 0.005);
+                Lbot.push([lx, yb, lz]);
+                Rbot.push([rx, yb, rz]);
+                Ltop.push([lx, yt, lz]);
+                Rtop.push([rx, yt, rz]);
             }
             for (let i = 0; i < n - 1; i++) {
+                if (skipAtMax && (clamped[i] || clamped[i + 1])) continue;
                 // Outward-wound left wall (+M side) & right wall (-M side)
                 pushQuad(Lbot[i], Lbot[i + 1], Ltop[i + 1], Ltop[i]);
                 pushQuad(Rbot[i + 1], Rbot[i], Rtop[i], Rtop[i + 1]);
@@ -200,8 +238,8 @@ export function createHolodeckBuilder() {
             }
             // End caps ONLY on open paths (closed loops have ZERO end-cap polygons!)
             if (!isClosed) {
-                pushQuad(Rbot[0], Lbot[0], Ltop[0], Rtop[0]);
-                pushQuad(Lbot[n - 1], Rbot[n - 1], Rtop[n - 1], Ltop[n - 1]);
+                if (!(skipAtMax && clamped[0])) pushQuad(Rbot[0], Lbot[0], Ltop[0], Rtop[0]);
+                if (!(skipAtMax && clamped[n - 1])) pushQuad(Lbot[n - 1], Rbot[n - 1], Rtop[n - 1], Ltop[n - 1]);
             }
 
             const geo = trackGeo(new THREE.BufferGeometry());
@@ -210,26 +248,54 @@ export function createHolodeckBuilder() {
             return geo;
         };
 
-        // 1) Unified seamless glass sheet (0.08 m thick, zero internal joint polygons!)
-        const glassGeo = buildSweptRibbon(0.04, 0, height, false, true);
+        // 1) Unified seamless glass sheet (0.08 m thick, optional maxTopY ceiling clamp to prevent upper-rail overlap!)
+        const maxTopY = opts.maxTopY ?? Infinity;
+        const glassGeo = buildSweptRibbon(0.04, 0, height, false, true, maxTopY, false);
         const glassMat = getMat(tint, { rough: 0.12, metal: 0.15, opacity: 0.34, emissive: '#0284c7', emissiveIntensity: 0.12 });
         const glassMesh = new THREE.Mesh(glassGeo, glassMat);
-        group.add(glassMesh);
+        activeParent.add(glassMesh);
 
-        // 2) Unified continuous mitered bronze handrail (`0.11 × 0.06 m`, zero corner gaps or stair notches!)
-        const railGeo = buildSweptRibbon(0.055, height, height + railH, true, true);
+        // 2) Unified continuous mitered bronze handrail (`0.11 × 0.06 m`, stops cleanly at maxTopY ceiling underside!)
+        const railGeo = buildSweptRibbon(0.055, height, height + railH, true, true, maxTopY + railH, maxTopY < Infinity);
         const railMat = getMat(railColor);
         const railMesh = new THREE.Mesh(railGeo, railMat);
-        group.add(railMesh);
+        activeParent.add(railMesh);
 
-        // 3) Safety AABB colliders for horizontal axis-aligned segments (skipping sloped stair segments)
+        // 3) Safety AABB colliders for BOTH horizontal AND sloped stair guardrail segments (`INT-02`)
         if (solid) {
             for (let i = 0; i < n - 1; i++) {
                 const a = pts[i], b = pts[i + 1];
-                if (Math.abs(b.y - a.y) > 0.05) continue; // sloped stair rail — visual only
                 const dx = Math.abs(b.x - a.x);
                 const dz = Math.abs(b.z - a.z);
-                if (dx > 0.05 && dz > 0.05) continue; // diagonal/curved segments handled explicitly if needed
+                const dy = Math.abs(b.y - a.y);
+
+                if (dy > 0.05) {
+                    // Sloped stair guardrail: stepped solid AABB slices along the incline so the player
+                    // can NEVER walk sideways through a stair rail or wedge underneath an upper floor slab!
+                    const hLen = Math.hypot(b.x - a.x, b.z - a.z);
+                    const slices = Math.max(4, Math.ceil(hLen / 0.45));
+                    for (let s = 0; s < slices; s++) {
+                        const t0 = s / slices;
+                        const t1 = (s + 1) / slices;
+                        const sx0 = a.x + (b.x - a.x) * t0;
+                        const sy0 = a.y + (b.y - a.y) * t0;
+                        const sz0 = a.z + (b.z - a.z) * t0;
+                        const sx1 = a.x + (b.x - a.x) * t1;
+                        const sy1 = a.y + (b.y - a.y) * t1;
+                        const sz1 = a.z + (b.z - a.z) * t1;
+                        addCollider(
+                            Math.min(sx0, sx1) - 0.09,
+                            Math.max(sx0, sx1) + 0.09,
+                            Math.min(sy0, sy1) - 0.12,
+                            Math.max(sy0, sy1) + height + 0.12,
+                            Math.min(sz0, sz1) - 0.04,
+                            Math.max(sz0, sz1) + 0.04
+                        );
+                    }
+                    continue;
+                }
+
+                if (dx > 0.05 && dz > 0.05) continue; // diagonal/curved horizontal segments handled explicitly if needed
                 const x0 = Math.min(a.x, b.x) - (dx < 0.05 ? 0.04 : 0);
                 const x1 = Math.max(a.x, b.x) + (dx < 0.05 ? 0.04 : 0);
                 const z0 = Math.min(a.z, b.z) - (dz < 0.05 ? 0.04 : 0);
@@ -371,21 +437,21 @@ export function createHolodeckBuilder() {
         const mesh = new THREE.Mesh(geo, mat);
         mesh.position.set(cx, cy, cz);
         mesh.rotation.y = Math.atan2(nx, nz);
-        group.add(mesh);
+        activeParent.add(mesh);
         return mesh;
     };
 
     /**
      * Add a glowing holographic Module Transition Portal ring on the floor.
      */
-    const addPortal = (cx, y0, cz, label, color = '#22d3ee') => {
+    const addPortal = (cx, y0, cz, label, color = '#22d3ee', signNx = 0, signNz = 1) => {
         addCyl(cx, y0, cz, 1.25, 0.06, '#0f172a', false, { rough: 0.4, metal: 0.5 });
         const ringGeo = trackGeo(new THREE.TorusGeometry(1.12, 0.06, 12, 36));
         const ringMat = getMat(color, { emissive: color, emissiveIntensity: 1.4, rough: 0.2 });
         const ring = new THREE.Mesh(ringGeo, ringMat);
         ring.rotation.x = Math.PI / 2;
         ring.position.set(cx, y0 + 0.08, cz);
-        group.add(ring);
+        activeParent.add(ring);
 
         // Translucent vertical shimmer beacon cylinder
         addCyl(cx, y0 + 0.06, cz, 0.96, 2.5, color, false, {
@@ -396,19 +462,26 @@ export function createHolodeckBuilder() {
         }, 24);
 
         if (label) {
-            addSign(cx, y0 + 2.85, cz, 2.5, 0.58, 0, 1, label, 'WALK IN TO CONTINUE', color);
+            addSign(cx, y0 + 2.85, cz, 2.5, 0.58, signNx, signNz, label, 'WALK IN TO CONTINUE', color);
         }
     };
 
     /**
-     * Add a PointLight to the stage group.
+     * Register a virtual PointLight managed by HolodeckEngine's fixed-slot 4-light GPU pool (`PERF-05`).
+     * Eliminates GLSL shader recompilations on zone toggles and caps per-pixel light loops to O(1)!
      */
     const addPointLight = (x, y, z, color = 0xffffff, intensity = 1.2, distance = 18) => {
-        // Scaled cleanly to pair with directional + hemisphere lighting without clipping limestone pavers to white
-        const light = new THREE.PointLight(color, intensity * 0.52, distance, 1.6);
-        light.position.set(x, y, z);
-        group.add(light);
-        return light;
+        const vl = {
+            x,
+            y,
+            z,
+            color: new THREE.Color(color),
+            intensity: intensity * 0.52,
+            distance,
+            parent: activeParent
+        };
+        virtualLights.push(vl);
+        return vl;
     };
 
     /**
@@ -428,11 +501,92 @@ export function createHolodeckBuilder() {
         });
     };
 
+    /**
+     * Merge static axis-aligned meshes sharing the exact same material inside each visibility zone
+     * (and root group) into single batched draw calls — covers opaque boxes, UV-less handrail ribbons,
+     * AND depthWrite-false translucent glass panes (`PERF-05`)!
+     */
+    const optimizeStaticZones = () => {
+        const mergeInParent = (parent) => {
+            const buckets = new Map();
+            for (const ch of parent.children) {
+                if (!ch.isMesh || !ch.geometry || !ch.material || Array.isArray(ch.material)) continue;
+                if (ch.material.transparent && ch.material.depthWrite !== false) continue;
+                if (ch.rotation.x !== 0 || ch.rotation.y !== 0 || ch.rotation.z !== 0) continue;
+                if (ch.scale.x !== 1 || ch.scale.y !== 1 || ch.scale.z !== 1) continue;
+                const a = ch.geometry.attributes;
+                if (!a || !a.position || !a.normal) continue;
+                const hasUv = Boolean(a.uv);
+                let subMap = buckets.get(ch.material);
+                if (!subMap) {
+                    subMap = { uv: [], noUv: [] };
+                    buckets.set(ch.material, subMap);
+                }
+                (hasUv ? subMap.uv : subMap.noUv).push(ch);
+            }
+            for (const [mat, subMap] of buckets.entries()) {
+                for (const [withUv, list] of [[true, subMap.uv], [false, subMap.noUv]]) {
+                    if (list.length < 2) continue;
+                    let totalVerts = 0;
+                    for (const m of list) {
+                        const idx = m.geometry.index;
+                        totalVerts += idx ? idx.count : m.geometry.attributes.position.count;
+                    }
+                    const posArr = new Float32Array(totalVerts * 3);
+                    const normArr = new Float32Array(totalVerts * 3);
+                    const uvArr = withUv ? new Float32Array(totalVerts * 2) : null;
+                    let vOff = 0;
+                    for (const m of list) {
+                        const g = m.geometry;
+                        const pAttr = g.attributes.position;
+                        const nAttr = g.attributes.normal;
+                        const uAttr = withUv ? g.attributes.uv : null;
+                        const idx = g.index;
+                        const ox = m.position.x, oy = m.position.y, oz = m.position.z;
+                        const count = idx ? idx.count : pAttr.count;
+                        for (let i = 0; i < count; i++) {
+                            const vi = idx ? idx.getX(i) : i;
+                            const p3 = vOff * 3;
+                            posArr[p3]     = pAttr.getX(vi) + ox;
+                            posArr[p3 + 1] = pAttr.getY(vi) + oy;
+                            posArr[p3 + 2] = pAttr.getZ(vi) + oz;
+                            normArr[p3]     = nAttr.getX(vi);
+                            normArr[p3 + 1] = nAttr.getY(vi);
+                            normArr[p3 + 2] = nAttr.getZ(vi);
+                            if (withUv) {
+                                const p2 = vOff * 2;
+                                uvArr[p2]     = uAttr.getX(vi);
+                                uvArr[p2 + 1] = uAttr.getY(vi);
+                            }
+                            vOff++;
+                        }
+                        parent.remove(m);
+                        g.dispose();
+                    }
+                    const merged = trackGeo(new THREE.BufferGeometry());
+                    merged.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+                    merged.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
+                    if (withUv) merged.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+                    const batchMesh = new THREE.Mesh(merged, mat);
+                    parent.add(batchMesh);
+                }
+            }
+        };
+        mergeInParent(group);
+        for (const zGroup of zones.values()) {
+            mergeInParent(zGroup);
+        }
+    };
+
     return {
         group,
+        zones,
+        withZone,
+        optimizeStaticZones,
         colliders,
         triggers,
         disposables,
+        virtualLights,
         addBox,
         addCyl,
         addGlass,

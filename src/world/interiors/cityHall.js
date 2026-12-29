@@ -25,12 +25,11 @@
 import { createInteriorBuilder } from './builder.js';
 import { createShopInteractable } from './mallShops/registry.js';
 import { openCityHallUI } from '../cityHall/cityHallUI.js';
-import { openMunicipalStyleUI } from '../cityHall/municipalStyleUI.js';
 import { openMasterArchitectUI } from '../cityHall/masterArchitect/masterArchitectUI.js';
 import { addCivicColumn, buildCivicTerraceExterior } from './cityHallTerrace.js';
 import {
-    buildCityHallSignageAndRoom2BGeometry,
-    attachCityHallRoomSignageAndRoom2B
+    buildCityHallSignageAndCodeComplianceGeometry,
+    attachCityHallRoomSignageAndCodeCompliance
 } from './cityHallRoomSignage.js';
 
 export function buildCityHallInterior(bldg) {
@@ -148,7 +147,7 @@ export function buildCityHallInterior(bldg) {
     ]);
     B.addDoor({
         ux: 13.6, y0: y1, uz: rearWallZ, width: 1.6, height: 2.50, wallThick: 0.22, alongX: true,
-        label: 'Room 1B • Municipal Planning (Rear Door)', color: '#475569'
+        label: 'Room 1B • Code Compliance (Rear Door)', color: '#475569'
     });
 
     // ---------- WEST WING (Floor 1): URBAN PLANNING & CARTOGRAPHY HALL (Self-Serve) ----------
@@ -184,23 +183,15 @@ export function buildCityHallInterior(bldg) {
     B.addPlant(-26.8, y1, 19.5);
     B.addPlant(-26.8, y1, -9.8);
 
-    // ---------- EAST WING (Floor 1): MUNICIPAL PLANNING & ENGINEERING SUITES ----------
-    B.addTableAndChairs(wingCenterX, y1, 4.0, 4.8, 2.0, 6);
-    // Illuminated Urban Layout Hologram Pad atop the Municipal Planning Conference Table
-    B.addBox(wingCenterX, y1 + 0.79, 4.0, 3.2, 0.025, 1.35, '#0f172a', false);
-    B.addBox(wingCenterX, y1 + 0.815, 4.0, 2.95, 0.015, 1.15, '#0ea5e9', false);
-    // Grounded Wall-Mounted Municipal City-Style Studio Console on solid East-Wall pier (`uz = 5.25`)
-    const muniConUX = inX1 - 0.52;
-    const muniConUZ = 5.25;
-    B.addBox(muniConUX, y1, muniConUZ, 0.84, 0.96, 3.6, '#1e293b', true, true);
-    B.addBox(muniConUX - 0.02, y1 + 0.96, muniConUZ, 0.90, 0.06, 3.72, '#475569', false, true);
-    B.addBox(inX1 - 0.22, y1 + 1.02, muniConUZ - 1.10, 0.14, 0.34, 0.14, '#64748b', false, true);
-    B.addBox(inX1 - 0.22, y1 + 1.02, muniConUZ + 1.10, 0.14, 0.34, 0.14, '#64748b', false, true);
-    B.addBox(inX1 - 0.15, y1 + 1.28, muniConUZ, 0.14, 1.55, 3.3, '#0f172a', false, true);
-    B.addBox(inX1 - 0.24, y1 + 1.38, muniConUZ, 0.04, 1.30, 3.0, '#22d3ee', false);
-
-    B.addOfficeDesk(wingCenterX, y1, 15.2, -1);
-    B.addOfficeDesk(wingCenterX, y1, -6.2, 1);
+    // ---------- EAST WING (Floor 1 — Room 1B): CODE COMPLIANCE ----------
+    // Grounded Code Compliance Wall Console is placed on the solid East-Wall pier (`uz = 5.25`)
+    // via `cityHallRoomSignage.js`, paired with clean archive shelving, reading table & plants.
+    for (const sx of [17.5, 23.8]) {
+        B.addBox(sx, y1, -7.2, 4.2, 2.6, 0.75, '#475569', true, true);
+    }
+    B.addTableAndChairs(wingCenterX, y1, 14.5, 3.6, 1.5, 4);
+    B.addPlant(26.8, y1, 19.5);
+    B.addPlant(26.8, y1, -9.8);
 
     // Floor 1 Ceiling Lights
     for (const lx of [-wingCenterX, wingCenterX]) {
@@ -287,7 +278,7 @@ export function buildCityHallInterior(bldg) {
     ]);
     B.addDoor({
         ux: wingX, y0: y2, uz: 4.0, width: 2.2, height: 2.6, wallThick: 0.20, alongX: false,
-        label: 'Room 2B • Public Records & Standards', isSliding: true
+        label: 'Room 2B • Reserved Suite', isSliding: true
     });
 
     // Rear Enclosing Walls for BOTH Floor 2 Rooms (`z = -11.5`)
@@ -304,10 +295,10 @@ export function buildCityHallInterior(bldg) {
     ]);
     B.addDoor({
         ux: 13.6, y0: y2, uz: rearWallZ, width: 1.6, height: 2.50, wallThick: 0.20, alongX: true,
-        label: 'Room 2B • Public Records (Rear Door)', color: '#475569'
+        label: 'Room 2B • Reserved Suite (Rear Door)', color: '#475569'
     });
 
-    // City Council Chamber Interior (West Wing)
+    // City Council Chamber Interior (West Wing — Room 2A)
     B.addFloorSlab(-25.8, y2 + 0.36, 4.0, 5.0, 14.0, 'wood', 0.36, true);
     B.addBox(-24.4, y2 + 0.36, 4.0, 1.15, 1.02, 11.2, '#5a3e28', true);
     B.addBox(-20.4, y2, 4.0, 0.85, 1.15, 1.05, '#334155', true);
@@ -316,23 +307,7 @@ export function buildCityHallInterior(bldg) {
         B.addBench(rx, y2, 7.5, 4.2, false, { color: '#475569' });
     }
 
-    // Public Records & Zoning Archive (East Wing — Floor 2)
-    const eastKioskUX = wingCenterX;
-    const eastKioskUZ = 4.0;
-    B.addBox(eastKioskUX, y2, eastKioskUZ, 2.2, 0.96, 1.12, '#1e293b', true, true);
-    B.addBox(eastKioskUX, y2 + 0.96, eastKioskUZ, 2.32, 0.06, 1.22, '#475569', false, true);
-    // Solid steel vertical support stanchions physically anchoring the dual-sided monitor to the console
-    B.addBox(eastKioskUX - 0.56, y2 + 1.02, eastKioskUZ, 0.12, 0.36, 0.14, '#64748b', false, true);
-    B.addBox(eastKioskUX + 0.56, y2 + 1.02, eastKioskUZ, 0.12, 0.36, 0.14, '#64748b', false, true);
-    B.addBox(eastKioskUX, y2 + 1.02, eastKioskUZ, 0.24, 0.36, 0.10, '#334155', false, true);
-    B.addBox(eastKioskUX, y2 + 1.34, eastKioskUZ, 1.84, 0.94, 0.16, '#0f172a', false, true);
-    B.addBox(eastKioskUX, y2 + 1.43, eastKioskUZ + 0.095, 1.64, 0.76, 0.03, '#38bdf8', false);
-    B.addBox(eastKioskUX, y2 + 1.43, eastKioskUZ - 0.095, 1.64, 0.76, 0.03, '#38bdf8', false);
-
-    for (const sx of [17.5, 23.8]) {
-        B.addBox(sx, y2, -7.2, 4.2, 2.6, 0.75, '#475569', true, true);
-    }
-    B.addTableAndChairs(wingCenterX, y2, 14.5, 3.6, 1.5, 4);
+    // Room 2B — Reserved Civic Suite (East Wing — Floor 2, clean open suite ready for future purpose)
     B.addPlant(26.8, y2, 19.5);
     B.addPlant(26.8, y2, -9.8);
 
@@ -419,8 +394,8 @@ export function buildCityHallInterior(bldg) {
     B.addBox(0, yRoof + skyH - 0.22, 0, rotH * 2 + 0.6, 0.26, 0.34, '#1e293b', false, true);
     B.addBox(0, yRoof + skyH - 0.22, 0, 0.34, 0.26, rotH * 2 + 0.6, '#1e293b', false, true);
 
-    // Room 1A / 1B / 2A / 2B Entrance Wayfinding Plaques & Room 2B Engineering Standards Wall Console
-    const { stdUX, stdUZ } = buildCityHallSignageAndRoom2BGeometry(B, { y1, y2, wingX, inX1 });
+    // Room 1A / 1B / 2A / 2B Entrance Wayfinding Plaques & Room 1B Code Compliance Wall Console
+    const { ccUX, ccUZ } = buildCityHallSignageAndCodeComplianceGeometry(B, { y1, y2, wingX, inX1 });
 
     const compiled = B.buildGroup();
     const [elX, elZ] = B.toLocal(elev.ux, elev.uz);
@@ -435,8 +410,8 @@ export function buildCityHallInterior(bldg) {
         floorH: fH,
         baseY: y1,
         floorLabels: [
-            'Floor 1 • Rooms 1A–1B (Cartography & Municipal Planning)',
-            'Floor 2 • Rooms 2A–2B (Council Chamber & Public Records)'
+            'Floor 1 • Rooms 1A–1B (Cartography & Code Compliance)',
+            'Floor 2 • Rooms 2A–2B (Council Chamber & Room 2B)'
         ]
     };
     if (bldg._blueprintMode) {
@@ -450,8 +425,8 @@ export function buildCityHallInterior(bldg) {
         };
     }
 
-    const roomSignage = attachCityHallRoomSignageAndRoom2B(B, compiled.grp, {
-        y1, y2, wingX, inX1, stdUX, stdUZ
+    const roomSignage = attachCityHallRoomSignageAndCodeCompliance(B, compiled.grp, {
+        y1, y2, wingX, inX1, ccUX, ccUZ
     });
 
     const interactables = [
@@ -482,48 +457,6 @@ export function buildCityHallInterior(bldg) {
             hitSize: [4.6, 2.2, 1.0],
             hitOffsetY: 1.2,
             onInteract: () => openMasterArchitectUI(bldg.c)
-        }),
-        createShopInteractable({
-            B,
-            grp: compiled.grp,
-            ux: wingCenterX,
-            y0: y1,
-            uz: 4.0,
-            label: 'Room 1B • Municipal City-Style Planning Table',
-            prompt: '[E] / [Tab]+Click: Redesign City Layout Style (Municipal Planning)',
-            radius: 4.2,
-            maxClickDist: 8.5,
-            hitSize: [5.0, 1.2, 2.2],
-            hitOffsetY: 0.72,
-            onInteract: () => openMunicipalStyleUI(bldg.c)
-        }),
-        createShopInteractable({
-            B,
-            grp: compiled.grp,
-            ux: muniConUX,
-            y0: y1,
-            uz: muniConUZ,
-            label: 'Room 1B • Municipal Urban Style & Zoning Console',
-            prompt: '[E] / [Tab]+Click: Open City Layout Style Studio',
-            radius: 3.4,
-            maxClickDist: 7.5,
-            hitSize: [1.1, 2.2, 3.8],
-            hitOffsetY: 1.2,
-            onInteract: () => openMunicipalStyleUI(bldg.c)
-        }),
-        createShopInteractable({
-            B,
-            grp: compiled.grp,
-            ux: eastKioskUX,
-            y0: y2,
-            uz: eastKioskUZ,
-            label: 'Room 2B • Public Records & Civic Directory Terminal',
-            prompt: '[E] / [Tab]+Click: Open City Hall Planning & Zoning Interface',
-            radius: 3.4,
-            maxClickDist: 7.5,
-            hitSize: [2.4, 2.0, 1.4],
-            hitOffsetY: 1.1,
-            onInteract: () => openCityHallUI(bldg.c, { initialView: 'map' })
         }),
         ...roomSignage.interactables
     ];

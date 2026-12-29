@@ -392,17 +392,42 @@ function animate() {
                         const stepDz = totalDz / substeps;
                         const stepDs = totalDs / substeps;
 
+                        // Predictive step-up headroom & escape-safe unsticking (`PERF-04`)
+                        const canStepWorld = (curT, curZ, curElev, candT, candZ) => {
+                            if (moveSpeed > 40) return true;
+                            const candSup = player.onGround ? getSupportHeight(candT, candZ, curElev, 0.42) : curElev;
+                            const stepUpElev = (player.onGround && candSup > curElev && candSup <= curElev + 0.55) ? candSup : curElev;
+                            const clearAtTarget = stepUpElev > curElev
+                                ? !isBlocked3D(candT, candZ, stepUpElev, 0.45, 1.75)
+                                : !isBlocked3D(candT, candZ, curElev, 0.45, 1.75);
+                            if (clearAtTarget) {
+                                const ceilH = getCeilingHeight(candT, candZ, stepUpElev, 0.26);
+                                if (ceilH >= stepUpElev + 1.78) return true;
+                            }
+                            // If already pinched beneath an overhead slab, forbid stepping onto a higher surface
+                            // while always allowing flat or downhill retreat in any torso-clear direction!
+                            const curCeil = getCeilingHeight(curT, curZ, curElev, 0.26);
+                            if (curCeil < curElev + 1.78 && !isBlocked3D(candT, candZ, curElev, 0.45, 1.15)) {
+                                const footCur = getSupportHeight(curT, curZ, curElev, 0.08);
+                                const footNext = getSupportHeight(candT, candZ, curElev, 0.08);
+                                if (footNext <= footCur + 0.01) {
+                                    return true;
+                                }
+                            }
+                            return false;
+                        };
+
                         for (let si = 0; si < substeps; si++) {
                             const curStepElev = groundAt(player.theta, player.z) + player.h;
                             const nz = Math.max(-CONFIG.LENGTH / 2 + 40, Math.min(CONFIG.LENGTH / 2 - 40, player.z + stepDz));
                             const nt = player.theta - stepDs / CONFIG.RADIUS;
 
-                            if (moveSpeed > 40 || !isBlocked3D(nt, nz, curStepElev, 0.45, 1.75)) {
+                            if (canStepWorld(player.theta, player.z, curStepElev, nt, nz)) {
                                 player.z = nz;
                                 player.theta = nt;
-                            } else if (!isBlocked3D(player.theta, nz, curStepElev, 0.45, 1.75)) {
+                            } else if (canStepWorld(player.theta, player.z, curStepElev, player.theta, nz)) {
                                 player.z = nz;
-                            } else if (!isBlocked3D(nt, player.z, curStepElev, 0.45, 1.75)) {
+                            } else if (canStepWorld(player.theta, player.z, curStepElev, nt, player.z)) {
                                 player.theta = nt;
                             }
                         }
@@ -419,7 +444,7 @@ function animate() {
                         if (player.h > supportRel + 0.26) {
                             player.onGround = false;
                             player.vh = 0;
-                        } else {
+                        } else if (supportH <= curElev || getCeilingHeight(player.theta, player.z, supportH, 0.26) >= supportH + 1.78) {
                             player.h = supportRel;
                         }
                     }

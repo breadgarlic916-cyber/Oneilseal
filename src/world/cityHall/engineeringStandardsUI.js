@@ -1,10 +1,9 @@
 /**
  * File: src/world/cityHall/engineeringStandardsUI.js
- * City Hall Room 2B — Engineering Standards & Build Verification Registry Modal
+ * City Hall Room 1B — Code Compliance Registry Modal
  *
- * Interactive civic console UI in Room 2B (Public Records & Engineering Standards)
- * allowing fast category filtering, severity filtering, keyword/rule-ID lookup,
- * and quick reference during project planning and bug-fix reviews.
+ * Interactive civic console UI in Room 1B (Code Compliance) allowing fast category filtering,
+ * severity filtering, keyword/rule-ID lookup, and quick reference during planning and fix passes.
  */
 
 import { openDevicePanel } from '../../ui/cursorMode.js';
@@ -156,18 +155,18 @@ export function openEngineeringStandardsUI(initialCategoryId = 'all') {
     };
 
     openDevicePanel({
-        id: 'cityhall-room2b-standards',
-        title: 'Engineering Standards & QA Registry',
-        subtitle: 'City Hall Room 2B • Municipal Design Verification Archive',
-        maxWidthClass: 'max-w-5xl',
-        render: (container) => {
+        id: 'cityhall-room1b-code-compliance',
+        title: 'Code Compliance',
+        subtitle: 'City Hall Room 1B • Municipal Standards & Build Verification Registry',
+        widthClass: 'max-w-5xl',
+        buildBody: (container) => {
             rootEl = document.createElement('div');
-            rootEl.className = 'flex flex-col gap-3 max-h-[74vh]';
+            rootEl.className = 'flex flex-col gap-3 max-h-[70vh]';
             rootEl.innerHTML =
                 `<div class="rounded-xl border border-slate-800 bg-slate-950/75 p-3 space-y-2.5 shrink-0">` +
                     `<div class="flex flex-wrap items-center justify-between gap-2">` +
                         `<div class="text-[11.5px] text-slate-300">` +
-                            `Reference <b class="text-emerald-300">Room 2B</b> by category or rule code (e.g. <span class="mono text-cyan-300">LAND-01</span>, <span class="mono text-cyan-300">CORR-03</span>, <span class="mono text-cyan-300">WATER-01</span>) during planning or fix passes.` +
+                            `Reference <b class="text-emerald-300">Room 1B • Code Compliance</b> by category or rule code (e.g. <span class="mono text-cyan-300">SCOPE-01</span>, <span class="mono text-cyan-300">LAND-01</span>, <span class="mono text-cyan-300">CORR-03</span>) during planning or fix passes.` +
                         `</div>` +
                         `<span data-match-count class="text-[10.5px] mono text-slate-400 shrink-0"></span>` +
                     `</div>` +

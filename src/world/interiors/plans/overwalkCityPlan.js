@@ -119,7 +119,7 @@ export const OVERWALK_CITY_IMPLEMENTATION_PLAN = {
             label: 'Sim 3 Predesign Roadmap',
             heading: 'Step-by-Step Predesign Sequence Before Building the Live Overwalk City',
             accent: '#c084fc',
-            summary: 'We will predesign and sign off each architectural kit piece inside Concept Lab Sim 3 before touching live world generation—referencing City Hall Room 2B standards at every step:',
+            summary: 'We will predesign and sign off each architectural kit piece inside Concept Lab Sim 3 before touching live world generation—referencing City Hall Room 1B (Code Compliance) at every step:',
             cards: [
                 {
                     title: 'Module 1 • Block Size vs. Structure Scale Gallery',
