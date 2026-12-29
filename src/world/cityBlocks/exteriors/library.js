@@ -196,7 +196,7 @@ export function buildLibraryExterior(ext, bldg) {
     // C. 6-Column Front Portico, Roof Cornice, Signboard & 2-Tier Skylight Rotunda Drum
     E.addBox(0, y1 - 0.22, hd + 2.1, 21.6, 0.22, 4.4, '#d6cfc0');
     E.addBox(0, y1 + innerH1, hd + 2.1, 21.2, 0.34, 4.2, trimCol, true);
-    E.addEmissive(0, y1 + innerH1 - 0.03, hd + 4.1, 20.4, 0.22, 0.20, goldAcc);
+    E.addEmissive(0, y1 + innerH1 + 0.06, hd + 4.26, 20.4, 0.22, 0.12, goldAcc);
     for (const cxOff of [-9.0, -5.4, -2.2, 2.2, 5.4, 9.0]) {
         E.addCyl(cxOff, y1, hd + 3.6, 0.34, innerH1, wallCol);
     }

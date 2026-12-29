@@ -8,6 +8,11 @@
  */
 
 import * as THREE from 'three';
+import {
+    resolveHolodeckTextureSpec,
+    getHolodeckTexture,
+    applyWorldBoxUVs
+} from './holodeckTextures.js';
 
 export function createHolodeckBuilder() {
     const group = new THREE.Group();
@@ -16,15 +21,23 @@ export function createHolodeckBuilder() {
     const disposables = [];
     const matCache = new Map();
 
-    const getMat = (color, opts = {}) => {
-        const key = `${color}|${opts.rough ?? 0.72}|${opts.metal ?? 0.08}|${opts.emissive ?? ''}|${opts.emissiveIntensity ?? 0}|${opts.opacity ?? 1}`;
+    const getMat = (color, opts = {}, texSpec = null) => {
+        const texKind = texSpec ? texSpec.kind : '';
+        const effColor = texSpec ? texSpec.tint : color;
+        const effRough = opts.rough ?? (texSpec ? texSpec.rough : 0.78);
+        const effMetal = opts.metal ?? (texSpec ? texSpec.metal : 0.06);
+        const key = `${effColor}|${texKind}|${effRough}|${effMetal}|${opts.emissive ?? ''}|${opts.emissiveIntensity ?? 0}|${opts.opacity ?? 1}`;
         let mat = matCache.get(key);
         if (!mat) {
             const params = {
-                color: new THREE.Color(color),
-                roughness: opts.rough ?? 0.72,
-                metalness: opts.metal ?? 0.08
+                color: new THREE.Color(effColor),
+                roughness: effRough,
+                metalness: effMetal
             };
+            if (texKind) {
+                const map = getHolodeckTexture(texKind);
+                if (map) params.map = map;
+            }
             if (opts.emissive) {
                 params.emissive = new THREE.Color(opts.emissive);
                 params.emissiveIntensity = opts.emissiveIntensity ?? 0.8;
@@ -64,9 +77,16 @@ export function createHolodeckBuilder() {
      */
     const addBox = (cx, y0, cz, w, h, d, color, solid = true, opts = {}) => {
         const geo = trackGeo(new THREE.BoxGeometry(w, h, d));
-        const mat = getMat(color, opts);
+        const cy = y0 + h * 0.5;
+        const texSpec = (!opts.emissive && (opts.opacity == null || opts.opacity >= 1))
+            ? resolveHolodeckTextureSpec(color, w, h, d)
+            : null;
+        if (texSpec) {
+            applyWorldBoxUVs(geo, cx, cy, cz, w, h, d, texSpec.tileSize);
+        }
+        const mat = getMat(color, opts, texSpec);
         const mesh = new THREE.Mesh(geo, mat);
-        mesh.position.set(cx, y0 + h * 0.5, cz);
+        mesh.position.set(cx, cy, cz);
         group.add(mesh);
         if (solid) {
             mesh.userData.collider = addCollider(cx - w * 0.5, cx + w * 0.5, y0, y0 + h, cz - d * 0.5, cz + d * 0.5);
@@ -103,6 +123,131 @@ export function createHolodeckBuilder() {
     };
 
     /**
+     * Build ONE continuous, mathematically mitered glass balustrade + bronze top handrail
+     * along ANY 2D (`[x, z]`) or 3D (`[x, y, z]`) polyline (straight, 90° corners, smooth
+     * curves, AND sloped stair-to-flat transitions) with ZERO internal end-cap polygons,
+     * ZERO gaps, and ZERO double-opaque glass overlap at any joint!
+     */
+    const addGuardrailPath = (rawPts, yDefault = 0, height = 1.02, solid = true, opts = {}) => {
+        if (!Array.isArray(rawPts) || rawPts.length < 2) return null;
+        const pts = rawPts.map(p => (p.length >= 3
+            ? { x: p[0], y: p[1], z: p[2] }
+            : { x: p[0], y: yDefault, z: p[1] }));
+        const n = pts.length;
+        const tint = opts.tint || '#bae6fd';
+        const railColor = opts.railColor || '#78350f';
+        const railH = opts.railH ?? 0.06;
+
+        // Horizontal segment unit normals in XZ (`left = (-dz, dx) / len`)
+        const segN = [];
+        for (let i = 0; i < n - 1; i++) {
+            const dx = pts[i + 1].x - pts[i].x;
+            const dz = pts[i + 1].z - pts[i].z;
+            const len = Math.hypot(dx, dz) || 1;
+            segN.push({ x: -dz / len, z: dx / len, len });
+        }
+        // Exact 2D XZ miter vectors at every vertex (supports open runs AND seamless closed loops!)
+        const isClosed = n >= 4
+            && Math.hypot(pts[0].x - pts[n - 1].x, pts[0].z - pts[n - 1].z) < 0.01
+            && Math.abs(pts[0].y - pts[n - 1].y) < 0.01;
+        const computeMiter = (a, b) => {
+            let bx = a.x + b.x;
+            let bz = a.z + b.z;
+            const bl = Math.hypot(bx, bz);
+            if (bl < 1e-4) return { x: b.x, z: b.z };
+            bx /= bl;
+            bz /= bl;
+            const dot = Math.max(0.45, bx * b.x + bz * b.z);
+            const scale = Math.min(2.2, 1 / dot);
+            return { x: bx * scale, z: bz * scale };
+        };
+        const miters = [];
+        for (let i = 0; i < n; i++) {
+            if (i === 0) {
+                miters.push(isClosed ? computeMiter(segN[n - 2], segN[0]) : { x: segN[0].x, z: segN[0].z });
+            } else if (i === n - 1) {
+                miters.push(isClosed ? computeMiter(segN[n - 2], segN[0]) : { x: segN[n - 2].x, z: segN[n - 2].z });
+            } else {
+                miters.push(computeMiter(segN[i - 1], segN[i]));
+            }
+        }
+
+        const buildSweptRibbon = (halfT, yOffBot, yOffTop, includeTop, includeBot) => {
+            const positions = [];
+            const pushQuad = (a, b, c, d) => {
+                positions.push(
+                    a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2],
+                    a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2]
+                );
+            };
+            const Lbot = [], Rbot = [], Ltop = [], Rtop = [];
+            for (let i = 0; i < n; i++) {
+                const p = pts[i];
+                const m = miters[i];
+                const lx = p.x + m.x * halfT, lz = p.z + m.z * halfT;
+                const rx = p.x - m.x * halfT, rz = p.z - m.z * halfT;
+                Lbot.push([lx, p.y + yOffBot, lz]);
+                Rbot.push([rx, p.y + yOffBot, rz]);
+                Ltop.push([lx, p.y + yOffTop, lz]);
+                Rtop.push([rx, p.y + yOffTop, rz]);
+            }
+            for (let i = 0; i < n - 1; i++) {
+                // Outward-wound left wall (+M side) & right wall (-M side)
+                pushQuad(Lbot[i], Lbot[i + 1], Ltop[i + 1], Ltop[i]);
+                pushQuad(Rbot[i + 1], Rbot[i], Rtop[i], Rtop[i + 1]);
+                if (includeTop) pushQuad(Ltop[i], Ltop[i + 1], Rtop[i + 1], Rtop[i]);
+                if (includeBot) pushQuad(Rbot[i], Rbot[i + 1], Lbot[i + 1], Lbot[i]);
+            }
+            // End caps ONLY on open paths (closed loops have ZERO end-cap polygons!)
+            if (!isClosed) {
+                pushQuad(Rbot[0], Lbot[0], Ltop[0], Rtop[0]);
+                pushQuad(Lbot[n - 1], Rbot[n - 1], Rtop[n - 1], Ltop[n - 1]);
+            }
+
+            const geo = trackGeo(new THREE.BufferGeometry());
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            geo.computeVertexNormals();
+            return geo;
+        };
+
+        // 1) Unified seamless glass sheet (0.08 m thick, zero internal joint polygons!)
+        const glassGeo = buildSweptRibbon(0.04, 0, height, false, true);
+        const glassMat = getMat(tint, { rough: 0.12, metal: 0.15, opacity: 0.34, emissive: '#0284c7', emissiveIntensity: 0.12 });
+        const glassMesh = new THREE.Mesh(glassGeo, glassMat);
+        group.add(glassMesh);
+
+        // 2) Unified continuous mitered bronze handrail (`0.11 × 0.06 m`, zero corner gaps or stair notches!)
+        const railGeo = buildSweptRibbon(0.055, height, height + railH, true, true);
+        const railMat = getMat(railColor);
+        const railMesh = new THREE.Mesh(railGeo, railMat);
+        group.add(railMesh);
+
+        // 3) Safety AABB colliders for horizontal axis-aligned segments (skipping sloped stair segments)
+        if (solid) {
+            for (let i = 0; i < n - 1; i++) {
+                const a = pts[i], b = pts[i + 1];
+                if (Math.abs(b.y - a.y) > 0.05) continue; // sloped stair rail — visual only
+                const dx = Math.abs(b.x - a.x);
+                const dz = Math.abs(b.z - a.z);
+                if (dx > 0.05 && dz > 0.05) continue; // diagonal/curved segments handled explicitly if needed
+                const x0 = Math.min(a.x, b.x) - (dx < 0.05 ? 0.04 : 0);
+                const x1 = Math.max(a.x, b.x) + (dx < 0.05 ? 0.04 : 0);
+                const z0 = Math.min(a.z, b.z) - (dz < 0.05 ? 0.04 : 0);
+                const z1 = Math.max(a.z, b.z) + (dz < 0.05 ? 0.04 : 0);
+                addCollider(x0, x1, a.y, a.y + height, z0, z1);
+            }
+        }
+        return glassMesh;
+    };
+
+    /**
+     * Convenience wrapper for a standalone sloped stair guardrail (delegates cleanly to addGuardrailPath).
+     */
+    const addStairRail = (x0, y0, z0, x1, y1, z1, height = 1.02, tint = '#bae6fd', railColor = '#78350f') => {
+        return addGuardrailPath([[x0, y0, z0], [x1, y1, z1]], y0, height, false, { tint, railColor });
+    };
+
+    /**
      * Add a crisp luminous Holodeck architectural floor grid (`y = y0`).
      */
     const addHolodeckFloor = (size = 64, y0 = 0, bgCol = '#0b1220', lineCol = '#38bdf8') => {
@@ -123,29 +268,98 @@ export function createHolodeckBuilder() {
 
     /**
      * Add a crisp canvas-textured architectural sign/plaque facing `(nx, nz)`.
+     * Automatically matches canvas aspect ratio to `w / h` and dynamically scales/wraps text
+     * via `measureText()` so characters NEVER stretch or clip off the left/right edges.
      */
     const addSign = (cx, cy, cz, w, h, nx, nz, title, subtitle = '', accent = '#38bdf8', bg = '#0f172a') => {
         if (typeof document === 'undefined') return null;
+        const aspect = Math.max(2.0, Math.min(8.5, w / Math.max(0.2, h)));
+        const cvsH = 256;
+        const cvsW = Math.round(cvsH * aspect);
         const cvs = document.createElement('canvas');
-        cvs.width = 1024;
-        cvs.height = 256;
+        cvs.width = cvsW;
+        cvs.height = cvsH;
         const ctx = cvs.getContext('2d');
         if (!ctx) return null;
 
         ctx.fillStyle = bg;
-        ctx.fillRect(0, 0, 1024, 256);
+        ctx.fillRect(0, 0, cvsW, cvsH);
         ctx.strokeStyle = accent;
         ctx.lineWidth = 8;
-        ctx.strokeRect(10, 10, 1004, 236);
-        ctx.fillStyle = '#f8fafc';
-        ctx.font = 'bold 54px Inter, system-ui, sans-serif';
+        ctx.strokeRect(10, 10, cvsW - 20, cvsH - 20);
+
+        const padX = Math.max(38, Math.round(cvsW * 0.045));
+        const maxW = cvsW - padX * 2;
+        const cxCvs = cvsW * 0.5;
+
+        const fitFont = (text, weight, family, startPx, minPx) => {
+            let sz = startPx;
+            while (sz > minPx) {
+                ctx.font = `${weight} ${sz}px ${family}`;
+                if (ctx.measureText(text).width <= maxW) break;
+                sz -= 2;
+            }
+            ctx.font = `${weight} ${sz}px ${family}`;
+            return sz;
+        };
+
+        const splitBalanced = (text) => {
+            // Prefer splitting near the middle on a bullet separator (` • `) if present, else space
+            const mid = text.length * 0.5;
+            let bestIdx = -1;
+            let bestDist = Infinity;
+            let sepLen = 1;
+            for (let i = 0; i < text.length; i++) {
+                if (text.slice(i, i + 3) === ' • ') {
+                    const d = Math.abs(i - mid);
+                    if (d < bestDist) { bestDist = d; bestIdx = i; sepLen = 3; }
+                }
+            }
+            if (bestIdx === -1) {
+                for (let i = 0; i < text.length; i++) {
+                    if (text[i] === ' ') {
+                        const d = Math.abs(i - mid);
+                        if (d < bestDist) { bestDist = d; bestIdx = i; sepLen = 1; }
+                    }
+                }
+            }
+            if (bestIdx === -1) return [text];
+            return [text.slice(0, bestIdx).trim(), text.slice(bestIdx + sepLen).trim()];
+        };
+
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(title, 512, subtitle ? 98 : 128);
+
+        // Decide if subtitle wants 2 crisp lines so it stays large and super legible
+        let subLines = [];
         if (subtitle) {
-            ctx.fillStyle = accent;
             ctx.font = '600 32px monospace';
-            ctx.fillText(subtitle, 512, 174);
+            if (ctx.measureText(subtitle).width > maxW * 1.18 && subtitle.length > 26) {
+                subLines = splitBalanced(subtitle);
+            } else {
+                subLines = [subtitle];
+            }
+        }
+
+        // Draw Title (auto-fitted, zero clipping)
+        ctx.fillStyle = '#f8fafc';
+        fitFont(title, 'bold', 'Inter, system-ui, sans-serif', subLines.length > 1 ? 60 : 66, 24);
+        const titleY = !subtitle ? 128 : (subLines.length > 1 ? 74 : 94);
+        ctx.fillText(title, cxCvs, titleY, maxW);
+
+        // Draw Subtitle (1 or 2 auto-fitted lines, zero clipping)
+        if (subLines.length === 1) {
+            ctx.fillStyle = accent;
+            fitFont(subLines[0], '600', 'monospace', 36, 18);
+            ctx.fillText(subLines[0], cxCvs, 174, maxW);
+        } else if (subLines.length === 2) {
+            ctx.fillStyle = accent;
+            const s0 = fitFont(subLines[0], '600', 'monospace', 32, 16);
+            const s1 = fitFont(subLines[1], '600', 'monospace', 32, 16);
+            const unifiedSz = Math.min(s0, s1);
+            ctx.font = `600 ${unifiedSz}px monospace`;
+            ctx.fillText(subLines[0], cxCvs, 152, maxW);
+            ctx.fillText(subLines[1], cxCvs, 196, maxW);
         }
 
         const tex = new THREE.CanvasTexture(cvs);
@@ -190,7 +404,8 @@ export function createHolodeckBuilder() {
      * Add a PointLight to the stage group.
      */
     const addPointLight = (x, y, z, color = 0xffffff, intensity = 1.2, distance = 18) => {
-        const light = new THREE.PointLight(color, intensity, distance, 1.5);
+        // Scaled cleanly to pair with directional + hemisphere lighting without clipping limestone pavers to white
+        const light = new THREE.PointLight(color, intensity * 0.52, distance, 1.6);
         light.position.set(x, y, z);
         group.add(light);
         return light;
@@ -221,6 +436,8 @@ export function createHolodeckBuilder() {
         addBox,
         addCyl,
         addGlass,
+        addGuardrailPath,
+        addStairRail,
         addHolodeckFloor,
         addSign,
         addPortal,

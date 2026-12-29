@@ -15,6 +15,7 @@
 
 import * as THREE from 'three';
 import { createHolodeckBuilder } from '../holodeckBuilder.js';
+import { getHolodeckTexture, applyExtrudeTileUVs } from '../holodeckTextures.js';
 
 /**
  * Exact C1-smooth roundabout quadrant geometry helpers (X >= 0, Z >= 0 in world space).
@@ -99,22 +100,24 @@ function buildSmoothQuadrantCurbGeo(width = 0.24, height = 0.265) {
     return geo;
 }
 
-function buildSmoothConvexWallGeo(radius = 4.0, height = 3.04, mirrorX = false) {
-    // True smooth quarter-circle convex retaining wall under the Bridge-Approach Wing (|X|=15.6..24, Z=11.6..15.6)
-    // Always uses positive-determinant rigid rotation (no negative scale -> crisp outward lighting normals!)
-    const cx = mirrorX ? -19.60 : 19.60;
-    const cz = 15.60;
+function buildSmoothConvexWallGeo(radius = 2.2, height = 4.44, mirrorX = false) {
+    // True smooth quarter-circle (`r = 2.20 m`) centered at (|X|=17.80, Z=13.80):
+    // Meets stair wall at (|X|=15.60, Z=13.80) AND E/W Sky-Bridge edge at (|X|=17.80, Z=11.60) C1-tangently!
+    const cx = mirrorX ? -17.80 : 17.80;
+    const cz = 13.80;
     const shape = new THREE.Shape();
     if (!mirrorX) {
-        shape.moveTo(24.0, -cz);
-        shape.lineTo(cx - radius, -cz); // (15.60, -15.60)
-        shape.absarc(cx, -cz, radius, Math.PI, Math.PI / 2, true); // smooth convex sweep to (19.60, -11.60)
-        shape.lineTo(24.0, -(cz - radius));
+        shape.moveTo(24.0, -15.60);
+        shape.lineTo(15.60, -15.60);
+        shape.lineTo(15.60, -cz); // (15.60, -13.80)
+        shape.absarc(cx, -cz, radius, Math.PI, Math.PI / 2, true); // smooth arc to (17.80, -11.60)
+        shape.lineTo(24.0, -11.60);
     } else {
-        shape.moveTo(-24.0, -(cz - radius));
-        shape.lineTo(cx, -(cz - radius)); // (-19.60, -11.60)
-        shape.absarc(cx, -cz, radius, Math.PI / 2, 0, true); // smooth convex sweep to (-15.60, -15.60)
-        shape.lineTo(-24.0, -cz);
+        shape.moveTo(-24.0, -11.60);
+        shape.lineTo(-17.80, -11.60);
+        shape.absarc(cx, -cz, radius, Math.PI / 2, 0, true); // smooth arc to (-15.60, -13.80)
+        shape.lineTo(-15.60, -15.60);
+        shape.lineTo(-24.0, -15.60);
     }
     shape.closePath();
 
@@ -123,16 +126,17 @@ function buildSmoothConvexWallGeo(radius = 4.0, height = 3.04, mirrorX = false) 
     return geo;
 }
 
-function buildSmoothConvexWallTrimGeo(radius = 4.04, thickness = 0.06, height = 0.10, mirrorX = false) {
-    const cx = mirrorX ? -19.60 : 19.60;
-    const cz = 15.60;
+function buildSmoothConvexArcRibbonGeo(rOuter = 2.20, thickness = 0.08, height = 1.02, mirrorX = false) {
+    const cx = mirrorX ? -17.80 : 17.80;
+    const cz = 13.80;
+    const rIn = rOuter - thickness;
     const shape = new THREE.Shape();
     if (!mirrorX) {
-        shape.absarc(cx, -cz, radius, Math.PI, Math.PI / 2, true);
-        shape.absarc(cx, -cz, radius - thickness, Math.PI / 2, Math.PI, false);
+        shape.absarc(cx, -cz, rOuter, Math.PI, Math.PI / 2, true);
+        shape.absarc(cx, -cz, rIn, Math.PI / 2, Math.PI, false);
     } else {
-        shape.absarc(cx, -cz, radius, Math.PI / 2, 0, true);
-        shape.absarc(cx, -cz, radius - thickness, 0, Math.PI / 2, false);
+        shape.absarc(cx, -cz, rOuter, Math.PI / 2, 0, true);
+        shape.absarc(cx, -cz, rIn, 0, Math.PI / 2, false);
     }
     shape.closePath();
 
@@ -145,12 +149,14 @@ export function buildTwoTierRoundaboutStage(api) {
     const H = createHolodeckBuilder();
     H.addHolodeckFloor(76, 0, '#070e1a', '#1e293b');
 
-    // ---- LEVEL 0: SUNKEN 4-WAY ROUNDABOUT (`y = 0.08 m`) WITH LOW CLEAR-SIGHTLINE ISLAND ----
+    // ---- LEVEL 0: SUNKEN 4-WAY ROUNDABOUT (`y = 0.08 m`) WITH LOW ISLAND & MOUNTABLE TRUCK APRON ----
     H.addBox(0, 0.00, 0, 48, 0.08, 48, '#1e293b', true);
-    // Crisp low central island (`r = 4.4 m`, max height `0.42 m` — ZERO tall walls blocking driver view!)
-    H.addCyl(0, 0.08, 0, 4.4, 0.22, '#94a3b8', true, {}, 48);
-    H.addCyl(0, 0.30, 0, 3.9, 0.12, '#15803d', false, {}, 48);
-    H.addCyl(0, 0.31, 0, 4.18, 0.04, '#f59e0b', false, { emissive: '#d97706', emissiveIntensity: 0.7 }, 48);
+    // Low beveled concrete Mountable Truck Apron (`r = 3.6..4.95 m`, `0.10 m` collar so 53-ft trailers swing cleanly!)
+    H.addCyl(0, 0.08, 0, 4.95, 0.10, '#cbd5e1', false, {}, 48);
+    H.addCyl(0, 0.18, 0, 4.98, 0.02, '#f59e0b', false, { emissive: '#d97706', emissiveIntensity: 0.65 }, 48);
+    // Crisp low central island (`r = 3.60 m`, max height `0.42 m` — ZERO tall walls blocking driver view!)
+    H.addCyl(0, 0.18, 0, 3.60, 0.14, '#94a3b8', true, {}, 48);
+    H.addCyl(0, 0.32, 0, 3.25, 0.10, '#15803d', false, {}, 48);
 
     // Subtle circular rotary lane markers (`r = 7.9 m`) & 4 incoming road centerlines
     for (let i = 0; i < 24; i++) {
@@ -171,22 +177,43 @@ export function buildTwoTierRoundaboutStage(api) {
         cab.rotation.y = -ang;
     }
 
-    // ---- SMOOTH C1-CONTINUOUS LEVEL 1 ROUNDABOUT SIDEWALK, CURB & CONVEX WALLS (4-FOLD SYMMETRIC) ----
+    // ---- SMOOTH C1-CONTINUOUS LEVEL 1 SIDEWALK, CURB, 4.44 m CONVEX WALLS & MATCHING CURVED L2 DECK + RAILS ----
     const sidewalkGeo = buildSmoothQuadrantSidewalkGeo(0.32);
+    applyExtrudeTileUVs(sidewalkGeo, 2.4);
     const curbGeo = buildSmoothQuadrantCurbGeo(0.24, 0.265);
-    const convexWallPosGeo = buildSmoothConvexWallGeo(4.0, 3.04, false);
-    const convexWallNegGeo = buildSmoothConvexWallGeo(4.0, 3.04, true);
-    const convexTrimPosGeo = buildSmoothConvexWallTrimGeo(4.04, 0.06, 0.10, false);
-    const convexTrimNegGeo = buildSmoothConvexWallTrimGeo(4.04, 0.06, 0.10, true);
-    const sidewalkMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.76, metalness: 0.06 });
-    const curbMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.68, metalness: 0.08 });
-    const wallMat = new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.72, metalness: 0.08 });
+    const convexWallPosGeo = buildSmoothConvexWallGeo(2.2, 4.44, false);
+    const convexWallNegGeo = buildSmoothConvexWallGeo(2.2, 4.44, true);
+    applyExtrudeTileUVs(convexWallPosGeo, 3.2);
+    applyExtrudeTileUVs(convexWallNegGeo, 3.2);
+    // Matching Level 2 Curved Bridge-Approach Deck (`y = 4.76..5.00 m`) — exact same curve as wall below (ZERO overhang!)
+    const convexDeckPosGeo = buildSmoothConvexWallGeo(2.2, 0.24, false);
+    const convexDeckNegGeo = buildSmoothConvexWallGeo(2.2, 0.24, true);
+    applyExtrudeTileUVs(convexDeckPosGeo, 2.4);
+    applyExtrudeTileUVs(convexDeckNegGeo, 2.4);
+    // Matching Curved Wall Accent Trim (L2 balustrades now use unified seamless addGuardrailPath!)
+    const convexTrimPosGeo = buildSmoothConvexArcRibbonGeo(2.24, 0.05, 0.10, false);
+    const convexTrimNegGeo = buildSmoothConvexArcRibbonGeo(2.24, 0.05, 0.10, true);
+
+    const sidewalkTex = getHolodeckTexture('concrete_sidewalk');
+    const wallTex = getHolodeckTexture('concrete_wall');
+    const travTex = getHolodeckTexture('travertine');
+    const sidewalkMat = new THREE.MeshStandardMaterial({
+        color: '#ffffff', map: sidewalkTex || null, roughness: 0.86, metalness: 0.04
+    });
+    const curbMat = new THREE.MeshStandardMaterial({ color: '#8a95a5', roughness: 0.78, metalness: 0.06 });
+    const wallMat = new THREE.MeshStandardMaterial({
+        color: '#ffffff', map: wallTex || null, roughness: 0.84, metalness: 0.06
+    });
+    const deckMat = new THREE.MeshStandardMaterial({
+        color: '#ffffff', map: travTex || null, roughness: 0.84, metalness: 0.04
+    });
     const trimMat = new THREE.MeshStandardMaterial({
         color: '#fde68a', roughness: 0.4, metalness: 0.1, emissive: '#f59e0b', emissiveIntensity: 0.75
     });
     H.disposables.push(
-        sidewalkGeo, curbGeo, convexWallPosGeo, convexWallNegGeo, convexTrimPosGeo, convexTrimNegGeo,
-        sidewalkMat, curbMat, wallMat, trimMat
+        sidewalkGeo, curbGeo, convexWallPosGeo, convexWallNegGeo, convexDeckPosGeo, convexDeckNegGeo,
+        convexTrimPosGeo, convexTrimNegGeo,
+        sidewalkMat, curbMat, wallMat, deckMat, trimMat
     );
 
     for (let q = 0; q < 4; q++) {
@@ -218,9 +245,8 @@ export function buildTwoTierRoundaboutStage(api) {
                 }
             }
 
-            // ---- CONVEX TIER-1 → TIER-2 CORNER RETAINING WALL (`y = 0.32..3.36`) ----
-            // Solid inner corner podium (`15.6..24.0`) + true smooth quarter-circle convex retaining wall under Bridge-Approach Wing!
-            H.addBox(sx * 19.8, 0.32, sz * 19.8, 8.4, 3.04, 8.4, '#64748b', true);
+            // ---- CONVEX TIER-1 → TIER-2 CORNER RETAINING WALL (`y = 0.32..4.76`, h = 4.44 m) ----
+            H.addBox(sx * 19.8, 0.32, sz * 19.8, 8.4, 4.44, 8.4, '#64748b', true);
             const isMirror = (sx * sz) < 0;
             const rotY = sz < 0 ? Math.PI : 0;
             const wallMesh = new THREE.Mesh(isMirror ? convexWallNegGeo : convexWallPosGeo, wallMat);
@@ -228,109 +254,115 @@ export function buildTwoTierRoundaboutStage(api) {
             wallMesh.rotation.y = rotY;
             H.group.add(wallMesh);
             const trimMesh = new THREE.Mesh(isMirror ? convexTrimNegGeo : convexTrimPosGeo, trimMat);
-            trimMesh.position.y = 1.35;
+            trimMesh.position.y = 1.85;
             trimMesh.rotation.y = rotY;
             H.group.add(trimMesh);
             // Solid collider tucked cleanly inside the convex wing wall (`17.6..24.0, 11.6..15.6`)
-            H.addCollider(sx * 17.6, sx * 24.0, 0.32, 3.36, sz * 11.6, sz * 15.6);
+            H.addCollider(sx * 17.6, sx * 24.0, 0.32, 4.76, sz * 11.6, sz * 15.6);
             // Warm architectural horizontal accent strips along the straight retaining faces
-            H.addBox(sx * 15.55, 1.35, sz * 19.8, 0.06, 0.10, 8.0, '#fde68a', false, { emissive: '#f59e0b', emissiveIntensity: 0.75 });
-            H.addBox(sx * 21.8, 1.35, sz * 11.55, 4.3, 0.10, 0.06, '#fde68a', false, { emissive: '#f59e0b', emissiveIntensity: 0.75 });
+            H.addBox(sx * 15.55, 1.85, sz * 19.8, 0.06, 0.10, 8.0, '#fde68a', false, { emissive: '#f59e0b', emissiveIntensity: 0.75 });
+            H.addBox(sx * 21.8, 1.85, sz * 11.55, 4.3, 0.10, 0.06, '#fde68a', false, { emissive: '#f59e0b', emissiveIntensity: 0.75 });
 
-            // ---- CENTRAL CORNER STAIRWAY DESCENDING FROM LEVEL 2 (`3.60`) TO LEVEL 1 CURVED WALKWAY (`0.32`) ----
-            for (let s = 0; s < 16; s++) {
-                const topY = 0.32 + (s + 1) * 0.205; // 0.525 .. 3.60 m
-                const stepZ = sz * (11.63 + s * 0.46); // 11.63 .. 18.53 (ends flush at 18.76!)
-                H.addBox(sx * 14.40, 0.32, stepZ, 2.40, topY - 0.32, 0.46, '#d6cfc2', true);
-                H.addGlass(sx * 13.22, topY, stepZ, 0.06, 0.96, 0.46, false, '#bae6fd');
+            // ---- CENTRAL 24-STEP CORNER STAIRWAY (`|x| = 13.27..15.60`, 1 cm clear of glass rail at `13.22`!) ----
+            for (let s = 0; s < 24; s++) {
+                const topY = 0.32 + (s + 1) * 0.195;   // 0.515 .. 5.000 m
+                const stepZ = sz * (10.92 + s * 0.36); // 10.74 .. 19.38
+                H.addBox(sx * 14.435, 0.32, stepZ, 2.33, topY - 0.32, 0.36, '#d6cfc2', true);
             }
 
-            // ---- LEVEL 2 CORNER MEZZANINE DECK (`y = 3.36..3.60`, strictly disjoint -> ZERO z-fighting!) ----
-            // 1) Main Outer Corner Plaza (`|x| = 15.60..24.00`, `|z| = 15.60..24.00`, `w = 8.40, d = 8.40`)
-            H.addBox(sx * 19.80, 3.36, sz * 19.80, 8.40, 0.24, 8.40, '#e5ded0', true);
-            // 2) Stair-Top Landing Pad (`|x| = 13.20..15.60`, `|z| = 18.76..24.00`, meets Step 15 flush at 18.76!)
-            H.addBox(sx * 14.40, 3.36, sz * 21.38, 2.40, 0.24, 5.24, '#e5ded0', true);
-            // 3) Bridge-Approach Wing North/South (`|x| = 15.60..24.00`, `|z| = 11.60..15.60` -> meets E/W Sky-Bridges!)
-            H.addBox(sx * 19.80, 3.36, sz * 13.60, 8.40, 0.24, 4.00, '#e5ded0', true);
-
-            // Glass Mezzanine Balustrades guarding ONLY open drop-offs (100% OPEN at all 4 Sky-Bridges & Stair Tops!)
-            // 1) Along `|x| = 15.62`, guarding the open drop beside the stairs & bridge approach (`|z| = 11.60..18.76`)
-            H.addGlass(sx * 15.62, 3.60, sz * 15.18, 0.08, 1.02, 7.16, true, '#bae6fd');
-            H.addBox(sx * 15.62, 4.62, sz * 15.18, 0.11, 0.06, 7.16, '#78350f', false);
-            // 2) Along `|x| = 13.22`, flanking the North/South Sky-Bridge entrance (`|z| = 19.38..23.38` WIDE OPEN!)
-            for (const [rz, rl] of [[19.07, 0.62], [23.69, 0.62]]) {
-                H.addGlass(sx * 13.22, 3.60, sz * rz, 0.08, 1.02, rl, true, '#bae6fd');
-                H.addBox(sx * 13.22, 4.62, sz * rz, 0.11, 0.06, rl, '#78350f', false);
-            }
-            // 3) Along `|z| = 11.62`, flanking the East/West Sky-Bridge entrance (`|x| = 17.80..21.80` WIDE OPEN!)
-            for (const [rx, rw] of [[16.70, 2.20], [22.90, 2.20]]) {
-                H.addGlass(sx * rx, 3.60, sz * 11.62, rw, 1.02, 0.08, true, '#bae6fd');
-                H.addBox(sx * rx, 4.62, sz * 11.62, rw, 0.06, 0.11, '#78350f', false);
-            }
+            // ---- LEVEL 2 CORNER OVERWALK DECK (`y = 4.76..5.00`, strictly disjoint -> ZERO z-fighting!) ----
+            H.addBox(sx * 19.80, 4.76, sz * 19.80, 8.40, 0.24, 8.40, '#e5ded0', true);
+            H.addBox(sx * 14.40, 4.76, sz * 21.69, 2.40, 0.24, 4.62, '#e5ded0', true);
+            const deckMesh = new THREE.Mesh(isMirror ? convexDeckNegGeo : convexDeckPosGeo, deckMat);
+            deckMesh.position.y = 4.76;
+            deckMesh.rotation.y = rotY;
+            H.group.add(deckMesh);
+            H.addCollider(sx * 17.80, sx * 24.00, 4.76, 5.00, sz * 11.60, sz * 15.60);
+            H.addCollider(sx * 15.60, sx * 17.80, 4.76, 5.00, sz * 13.60, sz * 15.60);
+            H.addCollider(sx * 15.60, sx * 17.10, 5.00, 6.02, sz * 11.60, sz * 13.55); // safety collider guarding curve drop
 
             // Corner Storefront Buildings seated back cleanly on the outer rim (`|x| = 21.8, |z| = 21.8`)
-            H.addBox(sx * 21.8, 3.60, sz * 21.8, 4.2, 5.6, 4.2, '#ebe3d3', true);
-            H.addBox(sx * 21.8, 9.20, sz * 21.8, 4.4, 0.28, 4.4, '#334155', false);
-            H.addGlass(sx * 19.66, 4.0, sz * 21.8, 0.08, 3.2, 3.2, false, '#fef3c7');
-            H.addGlass(sx * 21.8, 4.0, sz * 19.66, 3.2, 3.2, 0.08, false, '#fef3c7');
-            H.addBox(sx * 19.64, 7.5, sz * 21.8, 0.12, 0.55, 3.6, sx * sz > 0 ? '#38bdf8' : '#f59e0b', false, {
+            H.addBox(sx * 21.8, 5.00, sz * 21.8, 4.2, 5.6, 4.2, '#ebe3d3', true);
+            H.addBox(sx * 21.8, 10.60, sz * 21.8, 4.4, 0.28, 4.4, '#334155', false);
+            H.addGlass(sx * 19.66, 5.40, sz * 21.8, 0.08, 3.2, 3.2, false, '#fef3c7');
+            H.addGlass(sx * 21.8, 5.40, sz * 19.66, 3.2, 3.2, 0.08, false, '#fef3c7');
+            H.addBox(sx * 19.64, 8.90, sz * 21.8, 0.12, 0.55, 3.6, sx * sz > 0 ? '#38bdf8' : '#f59e0b', false, {
                 emissive: sx * sz > 0 ? '#0ea5e9' : '#d97706', emissiveIntensity: 0.85
             });
         }
     }
 
-    // ---- 4 LEVEL-2 PEDESTRIAN SKY-BRIDGES FORMING A COMPLETE 360° MEZZANINE RING OVER THE ROUNDABOUT ----
-    // North & South Sky-Bridges spanning `x = -13.20..+13.20` (`w = 26.40`) at `z = ±21.38` (`d = 4.00`)
+    // ---- 4 LEVEL-2 SKY-BRIDGES FORMING A 360° OVERWALK RING (`y = 5.00 m`, `4.52 m` SEMI CLEARANCE!) ----
     for (const sz of [-1, 1]) {
         const bz = sz * 21.38;
-        H.addBox(0, 3.36, bz, 26.40, 0.24, 4.00, '#f5f0e6', true);
-        H.addBox(0, 3.14, bz - 1.85, 26.40, 0.22, 0.24, '#334155', false);
-        H.addBox(0, 3.14, bz + 1.85, 26.40, 0.22, 0.24, '#334155', false);
+        H.addBox(0, 4.76, bz, 26.40, 0.24, 4.00, '#f5f0e6', true);
+        H.addBox(0, 4.60, bz - 1.85, 26.40, 0.16, 0.24, '#334155', false);
+        H.addBox(0, 4.60, bz + 1.85, 26.40, 0.16, 0.24, '#334155', false);
         for (const px of [-4.6, 4.6]) {
-            H.addCyl(px, 0.32, bz - 1.65, 0.22, 2.82, '#475569', true);
-            H.addCyl(px, 0.32, bz + 1.65, 0.22, 2.82, '#475569', true);
+            H.addCyl(px, 0.32, bz - 1.65, 0.22, 4.28, '#475569', true);
+            H.addCyl(px, 0.32, bz + 1.65, 0.22, 4.28, '#475569', true);
         }
-        for (const rOff of [-1.96, 1.96]) {
-            H.addGlass(0, 3.60, bz + rOff, 26.30, 1.04, 0.08, true, '#bae6fd');
-            H.addBox(0, 4.64, bz + rOff, 26.30, 0.06, 0.11, '#78350f', false);
-        }
+        // Continuous 3D Inner Rail: West Stair Sloped -> N/S Sky-Bridge Inner Edge -> East Stair Sloped!
+        H.addGuardrailPath([
+            [-13.22, 0.32, sz * 10.74], [-13.22, 5.00, sz * 19.38],
+            [13.22, 5.00, sz * 19.38], [13.22, 0.32, sz * 10.74]
+        ], 5.00, 1.02, true);
+        // Continuous Outer U-Rail: West Outer Lip -> N/S Sky-Bridge Outer Edge -> East Outer Lip!
+        H.addGuardrailPath([
+            [-13.22, sz * 24.00], [-13.22, sz * 23.34], [13.22, sz * 23.34], [13.22, sz * 24.00]
+        ], 5.00, 1.02, true);
     }
-    // East & West Sky-Bridges spanning `z = -11.60..+11.60` (`d = 23.20`) at `x = ±19.80` (`w = 4.00`)
     for (const sx of [-1, 1]) {
         const bx = sx * 19.80;
-        H.addBox(bx, 3.36, 0, 4.00, 0.24, 23.20, '#f5f0e6', true);
-        H.addBox(bx - 1.85, 3.14, 0, 0.24, 0.22, 23.20, '#334155', false);
-        H.addBox(bx + 1.85, 3.14, 0, 0.24, 0.22, 23.20, '#334155', false);
+        H.addBox(bx, 4.76, 0, 4.00, 0.24, 23.20, '#f5f0e6', true);
+        H.addBox(bx - 1.85, 4.60, 0, 0.24, 0.16, 23.20, '#334155', false);
+        H.addBox(bx + 1.85, 4.60, 0, 0.24, 0.16, 23.20, '#334155', false);
         for (const pz of [-4.6, 4.6]) {
-            H.addCyl(bx - 1.65, 0.32, pz, 0.22, 2.82, '#475569', true);
-            H.addCyl(bx + 1.65, 0.32, pz, 0.22, 2.82, '#475569', true);
+            H.addCyl(bx - 1.65, 0.32, pz, 0.22, 4.28, '#475569', true);
+            H.addCyl(bx + 1.65, 0.32, pz, 0.22, 4.28, '#475569', true);
         }
-        for (const rOff of [-1.96, 1.96]) {
-            H.addGlass(bx + rOff, 3.60, 0, 0.08, 1.04, 23.10, true, '#bae6fd');
-            H.addBox(bx + rOff, 4.64, 0, 0.11, 0.06, 23.10, '#78350f', false);
+        // ONE UNBROKEN CONTINUOUS INNER RAIL: South Straight -> Smooth r=2.16m Curve -> E/W Bridge -> Smooth Curve -> North Straight!
+        const innerPts = [[sx * 15.64, 19.38]];
+        const arcSteps = 18;
+        const rRail = 2.16; // centerline of 0.08 m glass sitting flush on the r=2.20 m deck curve!
+        // South curve: center (sx*17.80, +13.80), sweeping from (sx*15.64, +13.80) to (sx*17.80, +11.64)
+        for (let k = 0; k <= arcSteps; k++) {
+            const ang = (k / arcSteps) * (Math.PI * 0.5);
+            innerPts.push([sx * (17.80 - Math.cos(ang) * rRail), 13.80 - Math.sin(ang) * rRail]);
         }
+        // North curve: center (sx*17.80, -13.80), sweeping from (sx*17.80, -11.64) to (sx*15.64, -13.80)
+        for (let k = 0; k <= arcSteps; k++) {
+            const ang = (k / arcSteps) * (Math.PI * 0.5);
+            innerPts.push([sx * (17.80 - Math.sin(ang) * rRail), -13.80 + Math.cos(ang) * rRail]);
+        }
+        innerPts.push([sx * 15.64, -19.38]);
+        H.addGuardrailPath(innerPts, 5.00, 1.02, true);
+        // Continuous Outer U-Rail: South Outer Lip -> E/W Sky-Bridge Outer Edge -> North Outer Lip!
+        H.addGuardrailPath([
+            [sx * 24.00, 11.64], [sx * 21.76, 11.64], [sx * 21.76, -11.64], [sx * 24.00, -11.64]
+        ], 5.00, 1.02, true);
     }
 
-    H.addSign(0, 6.4, -23.5, 10.4, 1.25, 0, 1, 'MODULE 2 • TWO-TIER CONVEX ROUNDABOUT', 'LOW CLEAR ISLAND • WIDE L1 SIGHTLINES • 360° L2 SKY-RING', '#22d3ee');
-    H.addPointLight(0, 9.0, 0, 0xe0f2fe, 2.1, 42);
-    H.addPointLight(-17, 7.2, 17, 0xfef3c7, 1.4, 24);
-    H.addPointLight(17, 7.2, -17, 0xfef3c7, 1.4, 24);
-    H.addPointLight(0, 3.2, 0, 0xfde68a, 1.2, 22);
+    H.addSign(0, 8.0, -23.5, 11.2, 1.25, 0, 1, 'MODULE 2 • OVERWALK CONVEX ROUNDABOUT', 'SMOOTH CURVES • MOUNTABLE TRUCK APRON • 5.0 m 360° SKY-RING', '#22d3ee');
+    H.addPointLight(0, 10.5, 0, 0xe0f2fe, 2.2, 46);
+    H.addPointLight(-17, 8.6, 17, 0xfef3c7, 1.4, 26);
+    H.addPointLight(17, 8.6, -17, 0xfef3c7, 1.4, 26);
+    H.addPointLight(0, 3.8, 0, 0xfde68a, 1.3, 24);
 
-    H.addPortal(0, 3.60, -21.38, 'MODULE 3 • PARKING GARAGE', '#22d3ee');
-    H.addTrigger('ump_m2_next', 0, -21.38, 1.4, 1.4, () => api.nextStage(), true, 3.0, 6.2);
+    H.addPortal(0, 5.00, -21.38, 'MODULE 3 • PARKING GARAGE', '#22d3ee');
+    H.addTrigger('ump_m2_next', 0, -21.38, 1.4, 1.4, () => api.nextStage(), true, 4.4, 7.6);
 
     return {
         ...H,
         skyColor: 0x0b1628,
         ambientColor: 0xdbeafe,
         ambientIntensity: 0.65,
-        spawn: { x: -16.8, y: 3.60, z: 21.38, yaw: 0.65, pitch: -0.08 },
-        objective: 'Walk the 360° Level 2 Sky-Ring overlooking the sunken Roundabout, test any of the 4 corner stairs down to Level 1, then enter the North Sky-Bridge portal.',
+        spawn: { x: -16.8, y: 5.00, z: 21.38, yaw: 0.65, pitch: -0.12 },
+        objective: 'Walk the 5.0 m 360° Overwalk Sky-Ring overlooking the smooth Roundabout & Truck Apron, test the 24-step corner stairs, then enter the North Sky-Bridge portal.',
         openingDialogue: [
             {
-                speaker: 'Concept Lab • Module 2: Two-Tier Convex Roundabout',
-                text: 'Two-Tier 4-way rotary loaded: low 0.42 m central island for unobstructed driver visibility, wide curved Level 1 roadside walkways, convex corner retaining walls with central descending stairs, and a full 360° Level 2 Sky-Ring overhead!'
+                speaker: 'Concept Lab • The Overwalk — Module 2: Convex Roundabout',
+                text: 'Upgraded to the 5.0 m Overwalk standard: 4.52 m semi clearance under all 4 Sky-Bridges, smooth C1-curved sidewalks & convex walls, plus a low beveled mountable truck apron around the central island so 53-ft trailers turn cleanly.'
             }
         ]
     };

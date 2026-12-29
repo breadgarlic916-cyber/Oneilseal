@@ -18,7 +18,9 @@ import { world, player, keys, uiState } from '../../state.js';
 import { dom, showToast } from '../../ui/hud.js';
 import { openDevicePanel, closeDevicePanel, enterCursorMode, exitCursorMode } from '../../ui/cursorMode.js';
 import { holodeck, listHolodeckCourses, getHolodeckCourse } from './holodeckState.js';
+import { silenceWeatherAudio } from '../weather.js';
 import './courses/urbanMasterPlanStages.js';
+import './courses/macroInfra/macroInfraCourse.js';
 
 let hudEl = null;
 let flashEl = null;
@@ -70,7 +72,7 @@ function ensureHolodeckDOM() {
     if (!hudEl) {
         hudEl = document.createElement('div');
         hudEl.id = 'holodeck-course-hud';
-        hudEl.className = 'fixed inset-0 z-50 pointer-events-none hidden';
+        hudEl.className = 'fixed inset-0 z-20 pointer-events-none hidden';
         document.body.appendChild(hudEl);
     }
 }
@@ -186,6 +188,10 @@ function advanceHolodeckDialogue() {
 
 export function handleHolodeckInteractKey() {
     if (!holodeck.active) return;
+    if (uiState.activeDeviceUI) {
+        exitCursorMode();
+        return;
+    }
     if (advanceHolodeckDialogue()) return;
     if (currentStageBuilt && typeof currentStageBuilt.onStageAction === 'function') {
         currentStageBuilt.onStageAction();
@@ -200,6 +206,7 @@ function loadHolodeckStage(stageIdx) {
         return;
     }
 
+    closeDevicePanel(true);
     triggerHoloFlash();
     disposeCurrentStage();
 
@@ -221,6 +228,15 @@ function loadHolodeckStage(stageIdx) {
             currentDialogueQueue = [{ speaker, text }];
             holodeck.dialogueIdx = 0;
             renderCourseHUD();
+        },
+        teleport: (x, y, z, yaw = null, pitch = null) => {
+            holodeck.player.x = x;
+            holodeck.player.y = y;
+            holodeck.player.z = z;
+            holodeck.player.vy = 0;
+            if (yaw != null) holodeck.player.yaw = yaw;
+            if (pitch != null) holodeck.player.pitch = pitch;
+            holodeck.player.onGround = true;
         }
     };
 
@@ -230,9 +246,11 @@ function loadHolodeckStage(stageIdx) {
     holodeck.scene.background = new THREE.Color(built.skyColor ?? 0x050b16);
     holodeck.scene.fog = new THREE.FogExp2(built.skyColor ?? 0x050b16, 0.012);
 
-    const amb = new THREE.AmbientLight(built.ambientColor ?? 0xdbeafe, built.ambientIntensity ?? 0.65);
-    const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 0.45);
-    holodeck.scene.add(amb, hemi);
+    const amb = new THREE.AmbientLight(built.ambientColor ?? 0xdbeafe, (built.ambientIntensity ?? 0.65) * 0.42);
+    const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x334155, 0.34);
+    const sun = new THREE.DirectionalLight(0xfff7ed, 0.58);
+    sun.position.set(24, 38, 18);
+    holodeck.scene.add(amb, hemi, sun);
 
     holodeck.stageGroup = built.group;
     holodeck.colliders = built.colliders || [];
@@ -282,6 +300,7 @@ export function startHolodeckCourse(courseId, startStageIdx = 0) {
     holodeck.active = true;
     holodeck.courseId = course.id;
     keys['KeyW'] = keys['KeyS'] = keys['KeyA'] = keys['KeyD'] = false;
+    silenceWeatherAudio();
 
     setDefaultHabitatHUDVisible(false);
     hudEl.classList.remove('hidden');
@@ -296,6 +315,7 @@ export function startHolodeckCourse(courseId, startStageIdx = 0) {
 export function exitHolodeckCourse(completed = false) {
     if (!holodeck.active) return;
 
+    closeDevicePanel(true);
     triggerHoloFlash();
     disposeCurrentStage();
     holodeck.active = false;

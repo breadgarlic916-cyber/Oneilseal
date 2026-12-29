@@ -116,7 +116,7 @@ export function buildLibraryTerraceExterior(B, { yTerrace, y1, innerH1, yRoof, h
     B.addBox(0, yRoof + 0.10, hd + 0.42, 28.0, 1.85, 0.80, '#1e293b', false);
     B.addBox(0, yRoof + 0.88, hd + 0.84, 24.4, 0.36, 0.20, goldAcc, false);
     B.addBox(0, y1 + innerH1, hd + 2.1, 21.2, 0.34, 4.2, trimCol, false, true);
-    B.addBox(0, y1 + innerH1 - 0.03, hd + 4.1, 20.4, 0.22, 0.20, goldAcc, false);
+    B.addBox(0, y1 + innerH1 + 0.06, hd + 4.26, 20.4, 0.22, 0.12, goldAcc, false);
     B.addFloorSlab(0, y1, hd + 2.1, 21.6, 4.4, 'concrete', 0.22, true);
     for (const cxOff of [-9.0, -5.4, -2.2, 2.2, 5.4, 9.0]) {
         B.addCyl(cxOff, y1, hd + 3.6, 0.34, innerH1, wallCol, true);

@@ -234,6 +234,19 @@ export function toggleWeatherMute() {
     showToast(weatherState.muted ? 'Weather Audio: Muted (U)' : 'Weather Audio: On (U)');
 }
 
+/**
+ * Immediately fade all outside rainfall audio layers to silence (e.g. when entering
+ * the Sensory Deprivation Pod Holodeck where the main habitat weather loop pauses).
+ */
+export function silenceWeatherAudio() {
+    if (!audioReady || !audioCtx) return;
+    const now = audioCtx.currentTime;
+    if (outdoorGain) outdoorGain.gain.setTargetAtTime(0, now, 0.06);
+    if (patterGain) patterGain.gain.setTargetAtTime(0, now, 0.06);
+    if (indoorWallGain) indoorWallGain.gain.setTargetAtTime(0, now, 0.06);
+    if (indoorTapGain) indoorTapGain.gain.setTargetAtTime(0, now, 0.06);
+}
+
 function ensureRainMesh() {
     if (!rainLines) {
         dropSeeds = new Float32Array(DROP_COUNT * 5);
