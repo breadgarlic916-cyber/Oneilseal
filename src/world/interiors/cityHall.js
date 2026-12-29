@@ -11,20 +11,22 @@
  *      * Grand Sunlit Central Civic Rotunda (`14 m × 14 m` open well) with zero-z-fighting compass
  *        medallion & 4 Classical Civic Columns (`±7.65 m`) seated cleanly beneath the Floor 2 slab
  *      * WEST WING — Urban Planning & Cartography Hall (5 m open archway, illuminated 3D City Base
- *        Map Table, grounded Rear-Wall Blueprint Kiosk, drafting table & benches)
- *      * EAST WING — Public Records & Zoning Archive (5 m open archway, grounded Dual-Sided Civic
- *        Directory Kiosk, archive shelves & reading table)
+ *        Map Table, grounded Rear-Wall Master Building Planner Terminal [reserved], drafting table & benches)
+ *      * EAST WING — Municipal Planning & Engineering Suites (5 m open archway, conference table &
+ *        hologram pad, wall-mounted Municipal City-Style Studio console & desks)
  *      * REAR VERTICAL CORE — Glass Civic Elevator + Walkable 2-Flight Concrete Stairwell + Fire Exit
  *  - FLOOR 2 (`y = +6.40 m`):
  *      * Spacious `4.25 m` Glass-Railed Mezzanine Gallery + 4 matching Classical Civic Columns
  *      * WEST WING — City Council Chamber (elevated dais, podium & gallery benches, enclosed rear wall)
- *      * EAST WING — Municipal Planning & Engineering Suites (conference table & desks, enclosed rear wall)
+ *      * EAST WING — Public Records & Zoning Archive (grounded Dual-Sided Civic Directory Kiosk,
+ *        archive shelves, reading table & corner plants, enclosed rear wall)
  */
 
 import { createInteriorBuilder } from './builder.js';
 import { createShopInteractable } from './mallShops/registry.js';
 import { openCityHallUI } from '../cityHall/cityHallUI.js';
 import { openMunicipalStyleUI } from '../cityHall/municipalStyleUI.js';
+import { openMasterArchitectUI } from '../cityHall/masterArchitect/masterArchitectUI.js';
 import { addCivicColumn, buildCivicTerraceExterior } from './cityHallTerrace.js';
 
 export function buildCityHallInterior(bldg) {
@@ -63,7 +65,7 @@ export function buildCityHallInterior(bldg) {
     buildCivicTerraceExterior(B, { yTerrace, y1, innerH1, hd });
 
     /* ========================================================================
-     * FLOOR 1 (y = 1.40): GRAND ROTUNDA, CARTOGRAPHY HALL & PUBLIC RECORDS
+     * FLOOR 1 (y = 1.40): GRAND ROTUNDA, CARTOGRAPHY HALL & MUNICIPAL PLANNING
      * ======================================================================== */
     B.addFloorSlab(0, y1, 0, bldg.w, bldg.d, 'tile', 0.24, true);
 
@@ -142,7 +144,7 @@ export function buildCityHallInterior(bldg) {
     ]);
     B.addDoor({
         ux: 13.6, y0: y1, uz: rearWallZ, width: 1.6, height: 2.50, wallThick: 0.22, alongX: true,
-        label: 'Public Records (Rear Door)', color: '#475569'
+        label: 'Municipal Planning (Rear Door)', color: '#475569'
     });
 
     // ---------- WEST WING (Floor 1): URBAN PLANNING & CARTOGRAPHY HALL (Self-Serve) ----------
@@ -162,7 +164,7 @@ export function buildCityHallInterior(bldg) {
     B.addBox(mapUX - 0.15, y1 + 1.035, mapUZ - 0.55, 0.34, 0.12, 0.22, '#f59e0b', false);
     B.addBox(mapUX + 0.55, y1 + 1.035, mapUZ + 0.45, 0.28, 0.05, 0.28, '#34d399', false);
 
-    // Grounded Wall-Mounted Blueprint & Site Plan Kiosk Terminal anchored flush to Rear Wall (`z = -11.5`)
+    // Grounded Wall-Mounted Master Architect Terminal anchored flush to Rear Wall (`z = -11.5`)
     const wallKioskUX = -20.8;
     const wallKioskUZ = -10.94;
     B.addBox(wallKioskUX, y1, wallKioskUZ, 4.6, 0.96, 0.84, '#1e293b', true, true);
@@ -170,7 +172,7 @@ export function buildCityHallInterior(bldg) {
     B.addBox(wallKioskUX - 1.35, y1 + 1.02, -11.22, 0.14, 0.34, 0.14, '#64748b', false, true);
     B.addBox(wallKioskUX + 1.35, y1 + 1.02, -11.22, 0.14, 0.34, 0.14, '#64748b', false, true);
     B.addBox(wallKioskUX, y1 + 1.28, -11.29, 4.2, 1.65, 0.14, '#0f172a', false, true);
-    B.addBox(wallKioskUX, y1 + 1.40, -11.20, 3.85, 1.38, 0.04, '#0284c7', false);
+    B.addBox(wallKioskUX, y1 + 1.40, -11.20, 3.85, 1.38, 0.04, '#0d9488', false);
 
     // Public Drafting Table & Seating inside Cartography Hall
     B.addTableAndChairs(-wingCenterX, y1, 14.5, 3.6, 1.5, 4);
@@ -178,25 +180,23 @@ export function buildCityHallInterior(bldg) {
     B.addPlant(-26.8, y1, 19.5);
     B.addPlant(-26.8, y1, -9.8);
 
-    // ---------- EAST WING (Floor 1): PUBLIC RECORDS & ZONING ARCHIVE ----------
-    const eastKioskUX = wingCenterX;
-    const eastKioskUZ = 4.0;
-    B.addBox(eastKioskUX, y1, eastKioskUZ, 2.2, 0.96, 1.12, '#1e293b', true, true);
-    B.addBox(eastKioskUX, y1 + 0.96, eastKioskUZ, 2.32, 0.06, 1.22, '#475569', false, true);
-    // Solid steel vertical support stanchions physically anchoring the dual-sided monitor to the console
-    B.addBox(eastKioskUX - 0.56, y1 + 1.02, eastKioskUZ, 0.12, 0.36, 0.14, '#64748b', false, true);
-    B.addBox(eastKioskUX + 0.56, y1 + 1.02, eastKioskUZ, 0.12, 0.36, 0.14, '#64748b', false, true);
-    B.addBox(eastKioskUX, y1 + 1.02, eastKioskUZ, 0.24, 0.36, 0.10, '#334155', false, true);
-    B.addBox(eastKioskUX, y1 + 1.34, eastKioskUZ, 1.84, 0.94, 0.16, '#0f172a', false, true);
-    B.addBox(eastKioskUX, y1 + 1.43, eastKioskUZ + 0.095, 1.64, 0.76, 0.03, '#38bdf8', false);
-    B.addBox(eastKioskUX, y1 + 1.43, eastKioskUZ - 0.095, 1.64, 0.76, 0.03, '#38bdf8', false);
+    // ---------- EAST WING (Floor 1): MUNICIPAL PLANNING & ENGINEERING SUITES ----------
+    B.addTableAndChairs(wingCenterX, y1, 4.0, 4.8, 2.0, 6);
+    // Illuminated Urban Layout Hologram Pad atop the Municipal Planning Conference Table
+    B.addBox(wingCenterX, y1 + 0.79, 4.0, 3.2, 0.025, 1.35, '#0f172a', false);
+    B.addBox(wingCenterX, y1 + 0.815, 4.0, 2.95, 0.015, 1.15, '#0ea5e9', false);
+    // Grounded Wall-Mounted Municipal City-Style Studio Console on solid East-Wall pier (`uz = 5.25`)
+    const muniConUX = inX1 - 0.52;
+    const muniConUZ = 5.25;
+    B.addBox(muniConUX, y1, muniConUZ, 0.84, 0.96, 3.6, '#1e293b', true, true);
+    B.addBox(muniConUX - 0.02, y1 + 0.96, muniConUZ, 0.90, 0.06, 3.72, '#475569', false, true);
+    B.addBox(inX1 - 0.22, y1 + 1.02, muniConUZ - 1.10, 0.14, 0.34, 0.14, '#64748b', false, true);
+    B.addBox(inX1 - 0.22, y1 + 1.02, muniConUZ + 1.10, 0.14, 0.34, 0.14, '#64748b', false, true);
+    B.addBox(inX1 - 0.15, y1 + 1.28, muniConUZ, 0.14, 1.55, 3.3, '#0f172a', false, true);
+    B.addBox(inX1 - 0.24, y1 + 1.38, muniConUZ, 0.04, 1.30, 3.0, '#22d3ee', false);
 
-    for (const sx of [17.5, 23.8]) {
-        B.addBox(sx, y1, -7.2, 4.2, 2.6, 0.75, '#475569', true, true);
-    }
-    B.addTableAndChairs(wingCenterX, y1, 14.5, 3.6, 1.5, 4);
-    B.addPlant(26.8, y1, 19.5);
-    B.addPlant(26.8, y1, -9.8);
+    B.addOfficeDesk(wingCenterX, y1, 15.2, -1);
+    B.addOfficeDesk(wingCenterX, y1, -6.2, 1);
 
     // Floor 1 Ceiling Lights
     for (const lx of [-wingCenterX, wingCenterX]) {
@@ -208,7 +208,7 @@ export function buildCityHallInterior(bldg) {
     B.addLightPanel(0, y1 + innerH1 - 0.05, -16.5, 4.2, 2.0);
 
     /* ========================================================================
-     * FLOOR 2 (y = 6.40): MEZZANINE ROTUNDA, COUNCIL CHAMBER & PLANNING OFFICES
+     * FLOOR 2 (y = 6.40): MEZZANINE ROTUNDA, COUNCIL CHAMBER & PUBLIC RECORDS
      * ======================================================================== */
     B.addFloorSlab(0, y2, (rotH + inZ1) * 0.5, inX1 - inX0, inZ1 - rotH, 'tile', slabT, true);
     B.addFloorSlab((inX0 - rotH) * 0.5, y2, 0, (-rotH) - inX0, rotH * 2, 'tile', slabT, true);
@@ -265,7 +265,7 @@ export function buildCityHallInterior(bldg) {
         B.addBox(0, y2 + 1.044, bz, railSpan, 0.08, 0.14, '#334155', false, true);
     }
 
-    // Floor 2 Wing Walls: City Council Chamber (West) & Municipal Planning Offices (East)
+    // Floor 2 Wing Walls: City Council Chamber (West) & Public Records & Zoning Archive (East)
     B.addWallZ(rearWallZ, inZ1, -wingX, y2, innerH2, 0.20, '#cbd5e1', [
         { uCenter: 4.0, width: 2.6, yBottom: 0, yTop: 2.8, glass: false },
         { uCenter: 14.2, width: 7.6, yBottom: 0.9, yTop: 3.2, glass: true },
@@ -283,7 +283,7 @@ export function buildCityHallInterior(bldg) {
     ]);
     B.addDoor({
         ux: wingX, y0: y2, uz: 4.0, width: 2.2, height: 2.6, wallThick: 0.20, alongX: false,
-        label: 'Municipal Planning Office', isSliding: true
+        label: 'Public Records & Archive', isSliding: true
     });
 
     // Rear Enclosing Walls for BOTH Floor 2 Rooms (`z = -11.5`)
@@ -300,7 +300,7 @@ export function buildCityHallInterior(bldg) {
     ]);
     B.addDoor({
         ux: 13.6, y0: y2, uz: rearWallZ, width: 1.6, height: 2.50, wallThick: 0.20, alongX: true,
-        label: 'Planning Office (Rear Door)', color: '#475569'
+        label: 'Public Records (Rear Door)', color: '#475569'
     });
 
     // City Council Chamber Interior (West Wing)
@@ -312,23 +312,25 @@ export function buildCityHallInterior(bldg) {
         B.addBench(rx, y2, 7.5, 4.2, false, { color: '#475569' });
     }
 
-    // Municipal Planning & Engineering Suites (East Wing — Floor 2)
-    B.addTableAndChairs(wingCenterX, y2, 4.0, 4.8, 2.0, 6);
-    // Illuminated Urban Layout Hologram Pad atop the Municipal Planning Conference Table
-    B.addBox(wingCenterX, y2 + 0.79, 4.0, 3.2, 0.025, 1.35, '#0f172a', false);
-    B.addBox(wingCenterX, y2 + 0.815, 4.0, 2.95, 0.015, 1.15, '#0ea5e9', false);
-    // Grounded Wall-Mounted Municipal City-Style Studio Console on solid East-Wall pier (`uz = 5.25`)
-    const muniConUX = inX1 - 0.52;
-    const muniConUZ = 5.25;
-    B.addBox(muniConUX, y2, muniConUZ, 0.84, 0.96, 3.6, '#1e293b', true, true);
-    B.addBox(muniConUX - 0.02, y2 + 0.96, muniConUZ, 0.90, 0.06, 3.72, '#475569', false, true);
-    B.addBox(inX1 - 0.22, y2 + 1.02, muniConUZ - 1.10, 0.14, 0.34, 0.14, '#64748b', false, true);
-    B.addBox(inX1 - 0.22, y2 + 1.02, muniConUZ + 1.10, 0.14, 0.34, 0.14, '#64748b', false, true);
-    B.addBox(inX1 - 0.15, y2 + 1.28, muniConUZ, 0.14, 1.55, 3.3, '#0f172a', false, true);
-    B.addBox(inX1 - 0.24, y2 + 1.38, muniConUZ, 0.04, 1.30, 3.0, '#22d3ee', false);
+    // Public Records & Zoning Archive (East Wing — Floor 2)
+    const eastKioskUX = wingCenterX;
+    const eastKioskUZ = 4.0;
+    B.addBox(eastKioskUX, y2, eastKioskUZ, 2.2, 0.96, 1.12, '#1e293b', true, true);
+    B.addBox(eastKioskUX, y2 + 0.96, eastKioskUZ, 2.32, 0.06, 1.22, '#475569', false, true);
+    // Solid steel vertical support stanchions physically anchoring the dual-sided monitor to the console
+    B.addBox(eastKioskUX - 0.56, y2 + 1.02, eastKioskUZ, 0.12, 0.36, 0.14, '#64748b', false, true);
+    B.addBox(eastKioskUX + 0.56, y2 + 1.02, eastKioskUZ, 0.12, 0.36, 0.14, '#64748b', false, true);
+    B.addBox(eastKioskUX, y2 + 1.02, eastKioskUZ, 0.24, 0.36, 0.10, '#334155', false, true);
+    B.addBox(eastKioskUX, y2 + 1.34, eastKioskUZ, 1.84, 0.94, 0.16, '#0f172a', false, true);
+    B.addBox(eastKioskUX, y2 + 1.43, eastKioskUZ + 0.095, 1.64, 0.76, 0.03, '#38bdf8', false);
+    B.addBox(eastKioskUX, y2 + 1.43, eastKioskUZ - 0.095, 1.64, 0.76, 0.03, '#38bdf8', false);
 
-    B.addOfficeDesk(wingCenterX, y2, 15.2, -1);
-    B.addOfficeDesk(wingCenterX, y2, -6.2, 1);
+    for (const sx of [17.5, 23.8]) {
+        B.addBox(sx, y2, -7.2, 4.2, 2.6, 0.75, '#475569', true, true);
+    }
+    B.addTableAndChairs(wingCenterX, y2, 14.5, 3.6, 1.5, 4);
+    B.addPlant(26.8, y2, 19.5);
+    B.addPlant(26.8, y2, -9.8);
 
     for (const lx of [-wingCenterX, wingCenterX]) {
         for (const lz of [-6.0, 4.0, 14.5]) {
@@ -426,8 +428,8 @@ export function buildCityHallInterior(bldg) {
         floorH: fH,
         baseY: y1,
         floorLabels: [
-            'Floor 1 • Rotunda & Cartography Hall',
-            'Floor 2 • Council Chamber & Planning'
+            'Floor 1 • Cartography & Municipal Planning',
+            'Floor 2 • Council Chamber & Public Records'
         ]
     };
     if (bldg._blueprintMode) {
@@ -462,33 +464,19 @@ export function buildCityHallInterior(bldg) {
             ux: wallKioskUX,
             y0: y1,
             uz: wallKioskUZ,
-            label: '2D Floor Plan & Site Plan Archive',
-            prompt: '[E] / [Tab]+Click: Browse 2D Building Floor Plans & Park Site Plans',
+            label: 'Master Architect Terminal',
+            prompt: '[E] / [Tab]+Click: Open Master Architect (Residential Block Plot Planner)',
             radius: 3.4,
             maxClickDist: 7.5,
             hitSize: [4.6, 2.2, 1.0],
             hitOffsetY: 1.2,
-            onInteract: () => openCityHallUI(bldg.c, { initialView: 'map' })
-        }),
-        createShopInteractable({
-            B,
-            grp: compiled.grp,
-            ux: eastKioskUX,
-            y0: y1,
-            uz: eastKioskUZ,
-            label: 'Public Records & Civic Directory Terminal',
-            prompt: '[E] / [Tab]+Click: Open City Hall Planning & Zoning Interface',
-            radius: 3.4,
-            maxClickDist: 7.5,
-            hitSize: [2.4, 2.0, 1.4],
-            hitOffsetY: 1.1,
-            onInteract: () => openCityHallUI(bldg.c, { initialView: 'map' })
+            onInteract: () => openMasterArchitectUI(bldg.c)
         }),
         createShopInteractable({
             B,
             grp: compiled.grp,
             ux: wingCenterX,
-            y0: y2,
+            y0: y1,
             uz: 4.0,
             label: 'Municipal City-Style Planning Table',
             prompt: '[E] / [Tab]+Click: Redesign City Layout Style (Municipal Planning)',
@@ -502,7 +490,7 @@ export function buildCityHallInterior(bldg) {
             B,
             grp: compiled.grp,
             ux: muniConUX,
-            y0: y2,
+            y0: y1,
             uz: muniConUZ,
             label: 'Municipal Urban Style & Zoning Console',
             prompt: '[E] / [Tab]+Click: Open City Layout Style Studio',
@@ -511,6 +499,20 @@ export function buildCityHallInterior(bldg) {
             hitSize: [1.1, 2.2, 3.8],
             hitOffsetY: 1.2,
             onInteract: () => openMunicipalStyleUI(bldg.c)
+        }),
+        createShopInteractable({
+            B,
+            grp: compiled.grp,
+            ux: eastKioskUX,
+            y0: y2,
+            uz: eastKioskUZ,
+            label: 'Public Records & Civic Directory Terminal',
+            prompt: '[E] / [Tab]+Click: Open City Hall Planning & Zoning Interface',
+            radius: 3.4,
+            maxClickDist: 7.5,
+            hitSize: [2.4, 2.0, 1.4],
+            hitOffsetY: 1.1,
+            onInteract: () => openCityHallUI(bldg.c, { initialView: 'map' })
         })
     ];
 

@@ -631,22 +631,6 @@ export function updateBike(dt, fw, rt) {
     const targetVy = upInput * stats.liftSpeedMs * (upInput > 0 ? powerScale : 1.0);
     bike.vy += (targetVy - bike.vy) * Math.min(1, 5.5 * dt);
 
-    const supH = getSupportHeight(player.theta, player.z, curElev, 0.85);
-    const minElev = Math.max(gAtPre + 0.85, supH + 0.85);
-    const ceilH = getCeilingHeight(player.theta, player.z, curElev, 0.85);
-    const maxElev = ceilH < 1e8
-        ? Math.min(stats.maxAltitudeM, Math.max(minElev, ceilH - 1.75))
-        : stats.maxAltitudeM;
-
-    let absElev = curElev + bike.vy * dt;
-    if (absElev < minElev) {
-        absElev = minElev;
-        if (bike.vy < 0) bike.vy = 0;
-    } else if (absElev > maxElev) {
-        absElev = maxElev;
-        if (bike.vy > 0) bike.vy = 0;
-    }
-
     const liftLoad = upInput > 0 ? 0.45 : 0;
     const drawKw = stats.idleDrawKw + stats.powerDrawKw * Math.min(1.25, throttleLoad * 0.75 + liftLoad);
     bikeItem.chargeWh = Math.max(
@@ -655,35 +639,100 @@ export function updateBike(dt, fw, rt) {
     );
     bikeItem.lastStowedAt = performance.now();
 
-    player.h = Math.max(0.85, absElev - gAtPre);
+    // Continuous Collision Detection (3D Swept Substepping):
+    // Subdivide high-speed motion into <= 0.45 m horizontal / <= 0.35 m vertical steps
+    // (bike diameter is 2.0 m, so even at 250+ mph it is mathematically impossible to tunnel
+    // through thin building walls, doors, ceilings, or roof slabs!)
+    const totalDS = bike.vs * dt;
+    const totalDZ = bike.vz * dt;
+    const totalDY = bike.vy * dt;
+    const horizDist = Math.hypot(totalDS, totalDZ);
+    const substeps = Math.max(
+        1,
+        Math.min(64, Math.ceil(Math.max(horizDist / 0.45, Math.abs(totalDY) / 0.35)))
+    );
+
+    let curTh = player.theta;
+    let curZ = player.z;
+    let absElev = curElev;
+    let subDS = totalDS / substeps;
+    let subDZ = totalDZ / substeps;
+    let subDY = totalDY / substeps;
+    const zMin = -CONFIG.LENGTH / 2 + 40;
+    const zMax = CONFIG.LENGTH / 2 - 40;
+    const clampZ = (zVal) => Math.max(zMin, Math.min(zMax, zVal));
+
+    // Only allow slow anti-wedge unstick if the bike ALREADY started inside geometry at low speed
+    const wedgedAtStart = isBlocked3D(curTh, curZ, absElev, 0.95, 1.65);
+    const curSpeedMag = Math.hypot(bike.vs, bike.vz);
+    let hitS = false;
+    let hitZ = false;
+
+    for (let step = 0; step < substeps; step++) {
+        // 1. Vertical substep with live floor/roof support & ceiling clamping
+        if (subDY !== 0 || step === 0) {
+            const gStep = groundAt(curTh, curZ);
+            const supStep = getSupportHeight(curTh, curZ, absElev, 0.85);
+            const minStepElev = Math.max(gStep + 0.85, supStep + 0.85);
+            const ceilStep = getCeilingHeight(curTh, curZ, absElev, 0.85);
+            const maxStepElev = ceilStep < 1e8
+                ? Math.min(stats.maxAltitudeM, Math.max(minStepElev, ceilStep - 1.75))
+                : stats.maxAltitudeM;
+
+            absElev += subDY;
+            if (absElev < minStepElev) {
+                absElev = minStepElev;
+                if (bike.vy < 0) bike.vy = 0;
+                subDY = 0;
+            } else if (absElev > maxStepElev) {
+                absElev = maxStepElev;
+                if (bike.vy > 0) bike.vy = 0;
+                subDY = 0;
+            }
+        }
+
+        // 2. Horizontal substep with clean wall sliding & hard tunnel prevention
+        if (subDS === 0 && subDZ === 0) continue;
+        const nt = curTh + subDS / CONFIG.RADIUS;
+        const nz = clampZ(curZ + subDZ);
+
+        if (!isBlocked3D(nt, nz, absElev, 1.0, 1.65)) {
+            curTh = nt;
+            curZ = nz;
+        } else if (!isBlocked3D(curTh, nz, absElev, 1.0, 1.65)) {
+            curZ = nz;
+            subDS = 0;
+            hitS = true;
+        } else if (!isBlocked3D(nt, curZ, absElev, 1.0, 1.65)) {
+            curTh = nt;
+            subDZ = 0;
+            hitZ = true;
+        } else if (wedgedAtStart && curSpeedMag < 6.0) {
+            // Low-speed anti-wedge escape only if already spawned/rebuilt inside a collider
+            curTh = curTh + (subDS * 0.45) / CONFIG.RADIUS;
+            curZ = clampZ(curZ + subDZ * 0.45);
+        } else {
+            hitS = true;
+            hitZ = true;
+            break;
+        }
+    }
+
+    if (hitS && hitZ) {
+        bike.vs = 0;
+        bike.vz = 0;
+    } else if (hitS) {
+        bike.vs = 0;
+        bike.vz *= 0.82;
+    } else if (hitZ) {
+        bike.vz = 0;
+        bike.vs *= 0.82;
+    }
+
+    player.theta = curTh;
+    player.z = curZ;
     player.vh = 0;
     player.onGround = true;
-
-    const ds = bike.vs * dt;
-    const dz = bike.vz * dt;
-    const nz = Math.max(-CONFIG.LENGTH / 2 + 40, Math.min(CONFIG.LENGTH / 2 - 40, player.z + dz));
-    const nt = player.theta + ds / CONFIG.RADIUS;
-
-    // Anti-wedge safeguard: if already overlapping a collider, allow smooth slow escape instead of freezing!
-    const wedgedNow = isBlocked3D(player.theta, player.z, absElev, 0.95, 1.65);
-    if (wedgedNow) {
-        player.z = Math.max(-CONFIG.LENGTH / 2 + 40, Math.min(CONFIG.LENGTH / 2 - 40, player.z + dz * 0.55));
-        player.theta = player.theta + (ds * 0.55) / CONFIG.RADIUS;
-    } else if (!isBlocked3D(nt, nz, absElev, 1.0, 1.65)) {
-        player.z = nz;
-        player.theta = nt;
-    } else if (!isBlocked3D(player.theta, nz, absElev, 1.0, 1.65)) {
-        player.z = nz;
-        bike.vs *= 0.2;
-        bike.vz *= 0.45;
-    } else if (!isBlocked3D(nt, player.z, absElev, 1.0, 1.65)) {
-        player.theta = nt;
-        bike.vs *= 0.45;
-        bike.vz *= 0.2;
-    } else {
-        bike.vs *= 0.1;
-        bike.vz *= 0.1;
-    }
 
     const gAt = groundAt(player.theta, player.z);
     const newSup = getSupportHeight(player.theta, player.z, absElev, 0.85);

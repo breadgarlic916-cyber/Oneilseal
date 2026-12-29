@@ -80,8 +80,8 @@ function buildFloorDefinitions(bldg, ledger) {
         const yBase = (bldg.terraceH || 1.20) + 0.20;
         return [
             siteDef,
-            { index: 1, floorLevel: 0, y0: yBase,      floorH: fH, cutY: yBase + 1.50,      label: 'Floor 1 • Rotunda & Cartography Hall' },
-            { index: 2, floorLevel: 1, y0: yBase + fH, floorH: fH, cutY: yBase + fH + 1.50, label: 'Floor 2 • Council Chamber & Planning' }
+            { index: 1, floorLevel: 0, y0: yBase,      floorH: fH, cutY: yBase + 1.50,      label: 'Floor 1 • Cartography & Municipal Planning' },
+            { index: 2, floorLevel: 1, y0: yBase + fH, floorH: fH, cutY: yBase + fH + 1.50, label: 'Floor 2 • Council Chamber & Public Records' }
         ];
     }
 
@@ -113,6 +113,32 @@ function buildFloorDefinitions(bldg, ledger) {
     if (bldg.type === 'house') {
         const yBase = 0.26;
         const yB = yBase - 2.95;
+        if (bldg.customPlan && bldg.customPlan.floorPlans) {
+            const defs = [siteDef];
+            for (let i = 0; i < bldg.customPlan.floorPlans.length; i++) {
+                const fp = bldg.customPlan.floorPlans[i];
+                if (fp.level === -1) {
+                    defs.push({
+                        index: defs.length,
+                        floorLevel: -2,
+                        y0: yB,
+                        floorH: 2.95,
+                        cutY: yB + 1.45,
+                        label: fp.label
+                    });
+                } else {
+                    defs.push({
+                        index: defs.length,
+                        floorLevel: fp.level,
+                        y0: yBase + fp.level * fH,
+                        floorH: fH,
+                        cutY: yBase + fp.level * fH + 1.45,
+                        label: fp.label
+                    });
+                }
+            }
+            return defs;
+        }
         const basementDef = {
             index: 1,
             floorLevel: -2,
@@ -155,14 +181,14 @@ function getRoomAnnotations(bldg, floorIdx) {
             notes.push(
                 { ux: 0, uz: 0, label: 'CIVIC ROTUNDA', sub: '14m × 14m' },
                 { ux: -20.1, uz: 4.0, label: 'CARTOGRAPHY HALL', sub: 'MAP TABLE' },
-                { ux: 20.1, uz: 4.0, label: 'PUBLIC RECORDS', sub: 'ARCHIVE' },
+                { ux: 20.1, uz: 4.0, label: 'MUNICIPAL', sub: 'PLANNING' },
                 { ux: 0, uz: 14.5, label: 'ENTRY VESTIBULE' }
             );
         } else {
             notes.push(
                 { ux: 0, uz: 0, label: 'ROTUNDA WELL', sub: 'OPEN BELOW' },
                 { ux: -20.1, uz: 4.0, label: 'CITY COUNCIL', sub: 'CHAMBER' },
-                { ux: 20.1, uz: 4.0, label: 'MUNICIPAL', sub: 'PLANNING' },
+                { ux: 20.1, uz: 4.0, label: 'PUBLIC RECORDS', sub: 'ARCHIVE' },
                 { ux: 0, uz: 14.5, label: 'OVERLOOK GALLERY' }
             );
         }
@@ -170,10 +196,30 @@ function getRoomAnnotations(bldg, floorIdx) {
         const flNum = floorIdx + 1;
         notes.push(
             { ux: 0, uz: 0, label: floorIdx === 0 ? 'LIBRARY ROTUNDA' : 'ROTUNDA WELL', sub: floorIdx === 0 ? '16m × 16m • 3-STORY' : 'OPEN BELOW' },
-            { ux: -20.1, uz: 14.6, label: `SUBJECT HALL ${flNum}A`, sub: 'RESERVED WING' },
-            { ux: -20.1, uz: -3.4, label: `SUBJECT HALL ${flNum}B`, sub: 'RESERVED WING' },
-            { ux: 20.1, uz: 14.6, label: `SUBJECT HALL ${flNum}C`, sub: 'RESERVED WING' },
-            { ux: 20.1, uz: -3.4, label: `SUBJECT HALL ${flNum}D`, sub: 'RESERVED WING' },
+            {
+                ux: -20.1,
+                uz: 14.6,
+                label: floorIdx === 0 ? 'IMPLEMENTATION PLANS' : floorIdx === 1 ? 'PROJECT CREATION NOTES' : `SUBJECT HALL ${flNum}A`,
+                sub: floorIdx === 0 ? 'HALL 1A • PLAN VISUALIZER' : floorIdx === 1 ? 'HALL 2A • DEV ARCHIVES' : 'RESERVED WING'
+            },
+            {
+                ux: -20.1,
+                uz: -3.4,
+                label: floorIdx === 0 ? 'PROPOSAL ROOM' : `SUBJECT HALL ${flNum}B`,
+                sub: floorIdx === 0 ? 'HALL 1B • PROPOSALS' : 'RESERVED WING'
+            },
+            {
+                ux: 20.1,
+                uz: 14.6,
+                label: floorIdx === 0 ? 'TO-DO LIST' : `SUBJECT HALL ${flNum}C`,
+                sub: floorIdx === 0 ? 'HALL 1C • PROJECT BOARD' : 'RESERVED WING'
+            },
+            {
+                ux: 20.1,
+                uz: -3.4,
+                label: floorIdx === 0 ? 'CONCEPT LAB' : `SUBJECT HALL ${flNum}D`,
+                sub: floorIdx === 0 ? 'HALL 1D • HOLODECK POD' : 'RESERVED WING'
+            },
             {
                 ux: 0,
                 uz: 17.5,
@@ -183,7 +229,22 @@ function getRoomAnnotations(bldg, floorIdx) {
         );
     } else if (bldg.type === 'house') {
         const hasGarage = Boolean(bldg.garage);
-        if (floorIdx === -2) {
+        if (bldg.customPlan && bldg.customPlan.floorPlans) {
+            const targetLevel = floorIdx === -2 ? -1 : floorIdx;
+            const fp = bldg.customPlan.floorPlans.find(f => f.level === targetLevel);
+            if (fp) {
+                for (let i = 0; i < fp.rooms.length; i++) {
+                    const rm = fp.rooms[i];
+                    notes.push({ ux: rm.cx, uz: rm.cz, label: rm.name.toUpperCase(), sub: rm.variantName });
+                }
+            }
+            if (floorIdx === 0 && hasGarage) {
+                const gW = bldg.garage.w || 3.7;
+                const gD = bldg.garage.d || 6.5;
+                const gFront = hd + (bldg.garage.frontProud || 0.30);
+                notes.push({ ux: hw + gW * 0.5, uz: gFront - gD * 0.5, label: 'GARAGE' });
+            }
+        } else if (floorIdx === -2) {
             notes.push(
                 { ux: -1.65, uz: 2.75, label: 'REC LOUNGE' },
                 { ux: -1.85, uz: -hd + 1.55, label: 'LAUNDRY' },

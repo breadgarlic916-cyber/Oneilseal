@@ -2,7 +2,7 @@
  * File: src/world/cityHall/municipalStyleUI.js
  * City Hall — Municipal Planning Office Urban Layout & Style Selector UI (with Live 2D Preview!)
  *
- * Accessed from the Floor 2 East Wing (Municipal Planning Office) inside City Hall.
+ * Accessed from the Floor 1 East Wing (Municipal Planning Office) inside City Hall.
  * Lets the player preview any city style's actual 2D street network, elevation topography,
  * river canal crossings, parks, and landmark placement BEFORE applying it live to the city.
  */

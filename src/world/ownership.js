@@ -99,12 +99,11 @@ export function getBuildingKey(bldg) {
 }
 
 /**
- * Deterministic check for whether a residential house is listed For Sale (~30% of houses).
+ * Every residential house is listed For Sale until purchased by the player.
  */
 export function isHouseForSale(bldg) {
     if (!bldg || bldg.type !== 'house') return false;
-    const rnd = mulberry((bldg.seed * 2654435761) >>> 0);
-    return rnd() < 0.30;
+    return !ownsBuilding(getBuildingKey(bldg));
 }
 
 export function getHousePrice(bldg) {
@@ -352,6 +351,9 @@ export function buyHouse(bldg) {
         cyl: c ? c.cyl : 'A',
         v: c ? c.v : 0,
         thv: c ? c.thv : 0,
+        citySeed: c ? c.seed : null,
+        blkKey: bldg.blkKey || null,
+        plotIndex: bldg.plotIndex != null ? bldg.plotIndex : 0,
         s: originS,
         z: originZ,
         frontS: bldg.frontS != null ? bldg.frontS : originS,
@@ -405,6 +407,161 @@ export function sellHouse(bldg) {
     showToast(msg);
     notifyOwnershipChanged({ kind: 'sell_house', buildingKey: key, bldg });
     return { ok: true, message: msg };
+}
+
+/**
+ * Reconcile all player-owned houses inside `city` after a live block edit, plot count change,
+ * custom Master Architect house build, or city layout style switch.
+ * Guarantees that if the player owns a house on block `blkKey`, they ALWAYS retain ownership
+ * of a house on that same block, stored items migrate seamlessly, and the Home Sky-Beacon
+ * points straight to the updated house!
+ */
+export function reconcileOwnedHomesForCity(city) {
+    if (!city || !city.buildings || !home.ownedBuildings.size) return false;
+    const houses = city.buildings.filter(b => b.type === 'house');
+    if (!houses.length) return false;
+
+    const ca = Math.cos(city.a);
+    const sa = Math.sin(city.a);
+    const makeDetails = (key, bldg) => {
+        const originS = bldg.originS != null ? bldg.originS : (city.sc + bldg.lx * ca - bldg.ly * sa);
+        const originZ = bldg.originZ != null ? bldg.originZ : (city.zc + bldg.lx * sa + bldg.ly * ca);
+        return {
+            key,
+            label: bldg.label || 'House',
+            cyl: city.cyl,
+            v: city.v,
+            thv: city.thv,
+            citySeed: city.seed,
+            blkKey: bldg.blkKey || null,
+            plotIndex: bldg.plotIndex != null ? bldg.plotIndex : 0,
+            s: originS,
+            z: originZ,
+            frontS: bldg.frontS != null ? bldg.frontS : originS,
+            frontZ: bldg.frontZ != null ? bldg.frontZ : originZ,
+            baseH: (city.baseH || 8.0) + (bldg.elevOff || 0),
+            h: (bldg.h || 6.5) + 2.6
+        };
+    };
+
+    const byKey = new Map();
+    for (let i = 0; i < houses.length; i++) {
+        byKey.set(getBuildingKey(houses[i]), houses[i]);
+    }
+
+    const ownedKeysSnapshot = Array.from(home.ownedBuildings);
+    const claimedKeys = new Set();
+    let changed = false;
+
+    for (let i = 0; i < ownedKeysSnapshot.length; i++) {
+        const oldKey = ownedKeysSnapshot[i];
+        const det = home.ownedHomeDetails.get(oldKey);
+        if (!det) continue;
+        // Only reconcile houses belonging to THIS city
+        const keyPrefix = `${city.cyl}|city|${city.seed}|`;
+        const belongsToCity = oldKey.startsWith(keyPrefix) || (det.cyl === city.cyl && det.citySeed === city.seed);
+        if (!belongsToCity) continue;
+
+        // 1. Exact key still present on the SAME block -> refresh coordinates, height & label
+        const exactMatch = byKey.get(oldKey);
+        if (exactMatch && (!det.blkKey || exactMatch.blkKey === det.blkKey) && !claimedKeys.has(oldKey)) {
+            claimedKeys.add(oldKey);
+            home.ownedHomeDetails.set(oldKey, makeDetails(oldKey, exactMatch));
+            changed = true;
+            continue;
+        }
+
+        // 2. Find live houses on the SAME residential block (`det.blkKey`), matching NEAREST PHYSICAL `(s, z)`
+        //    first so applying Master Architect changes NEVER moves your owned house to another spot on the block!
+        let targetHouse = null;
+        if (det.blkKey) {
+            const onBlock = houses.filter(b => b.blkKey === det.blkKey && !claimedKeys.has(getBuildingKey(b)));
+            if (onBlock.length) {
+                if (det.s != null && det.z != null) {
+                    let bestD = Infinity;
+                    for (let bi = 0; bi < onBlock.length; bi++) {
+                        const hb = onBlock[bi];
+                        const os = hb.originS != null ? hb.originS : (city.sc + hb.lx * ca - hb.ly * sa);
+                        const oz = hb.originZ != null ? hb.originZ : (city.zc + hb.lx * sa + hb.ly * ca);
+                        const d = Math.hypot(os - det.s, oz - det.z);
+                        if (d < bestD) { bestD = d; targetHouse = hb; }
+                    }
+                } else {
+                    onBlock.sort((a, b) => (a.plotIndex || 0) - (b.plotIndex || 0));
+                    const wantIdx = Math.max(0, Math.min(onBlock.length - 1, det.plotIndex || 0));
+                    targetHouse = onBlock.find(b => b.plotIndex === det.plotIndex) || onBlock[wantIdx];
+                }
+            }
+        }
+
+        // 3. Fallback (if city style switched and block keys changed): nearest unclaimed house in this city
+        if (!targetHouse) {
+            let bestD = Infinity;
+            for (let hi = 0; hi < houses.length; hi++) {
+                const hb = houses[hi];
+                const hk = getBuildingKey(hb);
+                if (claimedKeys.has(hk)) continue;
+                const os = hb.originS != null ? hb.originS : (city.sc + hb.lx * ca - hb.ly * sa);
+                const oz = hb.originZ != null ? hb.originZ : (city.zc + hb.lx * sa + hb.ly * ca);
+                const d = Math.hypot(os - (det.s || city.sc), oz - (det.z || city.zc));
+                if (d < bestD) { bestD = d; targetHouse = hb; }
+            }
+        }
+
+        if (!targetHouse) continue;
+        const newKey = getBuildingKey(targetHouse);
+        claimedKeys.add(newKey);
+
+        // Migrate ownership key & stored personal items seamlessly
+        if (newKey !== oldKey) {
+            home.ownedBuildings.delete(oldKey);
+            home.ownedHomeDetails.delete(oldKey);
+            home.ownedBuildings.add(newKey);
+            if (home.buildingItems && home.buildingItems.has(oldKey)) {
+                const items = home.buildingItems.get(oldKey);
+                home.buildingItems.delete(oldKey);
+                const existing = home.buildingItems.get(newKey) || [];
+                home.buildingItems.set(newKey, [...existing, ...items]);
+            }
+        }
+        home.ownedHomeDetails.set(newKey, makeDetails(newKey, targetHouse));
+        changed = true;
+    }
+
+    if (changed) {
+        notifyOwnershipChanged({ kind: 'reconcile_home', city });
+    }
+    return changed;
+}
+
+/**
+ * Return `Set<blkKey>` of residential blocks in `city` containing at least one player-owned house.
+ */
+export function getOwnedBlocksInCity(city) {
+    const out = new Set();
+    if (!city || !city.buildings || !home.ownedBuildings.size) return out;
+    for (let i = 0; i < city.buildings.length; i++) {
+        const b = city.buildings[i];
+        if (b.type === 'house' && b.blkKey && ownsBuilding(getBuildingKey(b))) {
+            out.add(b.blkKey);
+        }
+    }
+    return out;
+}
+
+/**
+ * Return `Set<plotIndex>` of plots on block `blkKey` in `city` currently owned by the player.
+ */
+export function getOwnedPlotsOnBlock(city, blkKey) {
+    const out = new Set();
+    if (!city || !city.buildings || !blkKey || !home.ownedBuildings.size) return out;
+    for (let i = 0; i < city.buildings.length; i++) {
+        const b = city.buildings[i];
+        if (b.type === 'house' && b.blkKey === blkKey && ownsBuilding(getBuildingKey(b))) {
+            out.add(b.plotIndex != null ? b.plotIndex : 0);
+        }
+    }
+    return out;
 }
 
 /**

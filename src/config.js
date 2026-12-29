@@ -11,8 +11,8 @@ export const CONFIG = {
     PLAYER_HEIGHT: 1.7,       // 1.7 m eye height
     GRAVITY: 9.81,            // m/s^2
     OMEGA: Math.sqrt(9.81 / 4000), // ~0.0495 rad/s (~0.473 RPM)
-    WALK_SPEED: 1.4,
-    SPRINT_SPEED: 8.5,
+    WALK_SPEED: 4.2,
+    SPRINT_SPEED: 7.6,
     ROVER_SPEED: 120.0,
     JET_SPEED: 800.0,
     JUMP_VELOCITY: 4.8
@@ -23,8 +23,8 @@ export const BIKE_MAX = 40.23; // ~90 mph
 export const CLOUD_COROT = 0;  // 0 = fixed in space, 1 = co-rotates with hull
 
 export const SPEED_MODES = [
-    { name: 'Walk (1.4 m/s)', speed: CONFIG.WALK_SPEED },
-    { name: 'Sprint (8.5 m/s)', speed: CONFIG.SPRINT_SPEED },
+    { name: 'Walk (4.2 m/s)', speed: CONFIG.WALK_SPEED },
+    { name: 'Sprint (7.6 m/s)', speed: CONFIG.SPRINT_SPEED },
     { name: 'Rover (120 m/s)', speed: CONFIG.ROVER_SPEED },
     { name: 'Survey Jet (800 m/s)', speed: CONFIG.JET_SPEED }
 ];

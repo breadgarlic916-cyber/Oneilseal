@@ -41,69 +41,108 @@ export function buildHouseExterior(ext, bldg) {
     const gFloorY = 0.22;
 
     // Foundation slab + Front Porch Slab & Roof Overhang
+    const customPlan = bldg.customPlan && bldg.customPlan.floorPlans ? bldg.customPlan : null;
+    const frontUX = customPlan && customPlan.frontDoorUX != null ? customPlan.frontDoorUX : 0;
+    const porchW = Math.min(bldg.w * 0.60, 4.8);
     E.addBox(0, -0.08, 0, bldg.w, yG + 0.08, bldg.d, '#94a3b8');
-    const porchW = Math.min(bldg.w * 0.64, 5.1);
-    E.addBox(0, 0, hd + 1.15, porchW, yG - 0.02, 2.2, '#b8bec7');
-    E.addBox(0, 2.75, hd + 1.15, porchW + 0.2, 0.20, 2.35, roofCol);
+    E.addBox(frontUX, 0, hd + 1.15, porchW, yG - 0.02, 2.2, '#b8bec7');
+    E.addBox(frontUX, 2.75, hd + 1.15, porchW + 0.2, 0.20, 2.35, roofCol);
 
-    // Ground Floor Perimeter Walls with exact window & door cutouts
-    E.addWallX(-hw, hw, hd - 0.12, yG, fH, extT, wallCol, [
-        { uCenter: 0, width: 1.50, yBottom: 0, yTop: 2.35, glass: false },
-        { uCenter: -2.45, width: 1.75, yBottom: 0.90, yTop: 2.35, glass: true },
-        { uCenter: 2.45, width: 1.75, yBottom: 0.90, yTop: 2.35, glass: true }
-    ]);
-    E.addWallX(-hw, hw, -hd + 0.12, yG, fH, extT, wallCol, [
-        { uCenter: 0, width: 1.65, yBottom: 0, yTop: 2.35, glass: false },
-        { uCenter: -2.55, width: 1.75, yBottom: 0.90, yTop: 2.35, glass: true },
-        { uCenter: 2.55, width: 1.75, yBottom: 0.90, yTop: 2.35, glass: true }
-    ]);
-    E.addWallZ(-hd + 0.24, hd - 0.24, -hw + 0.12, yG, fH, extT, wallCol, [
-        { uCenter: 2.2, width: 2.1, yBottom: 0.90, yTop: 2.35, glass: true },
-        { uCenter: -2.8, width: 2.0, yBottom: 0.90, yTop: 2.35, glass: true }
-    ]);
-
-    const rightOpsF1 = [];
-    if (hasGarage) {
-        const rearRoomZ = -3.65;
-        const rearSpan = Math.abs(rearRoomZ - (-hd + extT));
-        if (rearSpan > 1.8) {
-            rightOpsF1.push({
-                uCenter: (-hd + extT + rearRoomZ) * 0.5,
-                width: Math.min(1.65, rearSpan - 1.1),
-                yBottom: 0.90,
-                yTop: 2.35,
-                glass: true
-            });
+    // Hand-Crafted Blueprint Exterior Shell (1:1 synced with `customHouseBuilder.js`!)
+    if (customPlan) {
+        const isModernRoof = customPlan.roofStyle === 'modern_parapet';
+        for (let fl = 0; fl < floors; fl++) {
+            const fp = customPlan.floorPlans.find(f => f.level === fl);
+            if (!fp) continue;
+            const yFl = yG + fl * fH;
+            for (const ew of fp.extWalls) {
+                const center = ew.fixed - ew.outSign * (extT * 0.5);
+                const ops = ew.openings.map(op => ({
+                    uCenter: op.uCenter, width: op.width, yBottom: op.yBottom, yTop: op.yTop, glass: Boolean(op.glass)
+                }));
+                if (ew.axis === 'x') E.addWallX(ew.a, ew.b, center, yFl, fH, extT, wallCol, ops);
+                else E.addWallZ(ew.a, ew.b, center, yFl, fH, extT, wallCol, ops);
+                for (const op of ew.openings) {
+                    if (op.kind === 'door' && op.isExterior) {
+                        const ux = ew.axis === 'x' ? op.uCenter : center;
+                        const uz = ew.axis === 'x' ? center : op.uCenter;
+                        E.addSolidDoorVisual(ux, yFl, uz, op.width, op.yTop, ew.axis === 'x', op.doorColor || '#7c3f2a', '#334155');
+                    }
+                }
+            }
+            if (isModernRoof && fp.roofCaps) {
+                for (const rc of fp.roofCaps) {
+                    const openSet = new Set(rc.openEdges || []);
+                    E.addBox(rc.cx, yFl + fH - 0.22, rc.cz, rc.w + 0.04, 0.22, rc.d + 0.04, roofCol);
+                    const rimH = 0.16, rimT = 0.16;
+                    if (!openSet.has('z1')) E.addBox(rc.cx, yFl + fH, rc.z1 - rimT * 0.5, rc.w + 0.06, rimH, rimT, '#334155');
+                    if (!openSet.has('z0')) E.addBox(rc.cx, yFl + fH, rc.z0 + rimT * 0.5, rc.w + 0.06, rimH, rimT, '#334155');
+                    if (!openSet.has('x0')) E.addBox(rc.x0 + rimT * 0.5, yFl + fH, rc.cz, rimT, rimH, rc.d + 0.06, '#334155');
+                    if (!openSet.has('x1')) E.addBox(rc.x1 - rimT * 0.5, yFl + fH, rc.cz, rimT, rimH, rc.d + 0.06, '#334155');
+                }
+            }
         }
     } else {
-        rightOpsF1.push(
+        // Default Procedural 1F & 2F Houses (unchanged 1:1 with `interiors/house.js`!)
+        E.addWallX(-hw, hw, hd - 0.12, yG, fH, extT, wallCol, [
+            { uCenter: 0, width: 1.50, yBottom: 0, yTop: 2.35, glass: false },
+            { uCenter: -2.45, width: 1.75, yBottom: 0.90, yTop: 2.35, glass: true },
+            { uCenter: 2.45, width: 1.75, yBottom: 0.90, yTop: 2.35, glass: true }
+        ]);
+        E.addWallX(-hw, hw, -hd + 0.12, yG, fH, extT, wallCol, [
+            { uCenter: 0, width: 1.65, yBottom: 0, yTop: 2.35, glass: false },
+            { uCenter: -2.55, width: 1.75, yBottom: 0.90, yTop: 2.35, glass: true },
+            { uCenter: 2.55, width: 1.75, yBottom: 0.90, yTop: 2.35, glass: true }
+        ]);
+        E.addWallZ(-hd + 0.24, hd - 0.24, -hw + 0.12, yG, fH, extT, wallCol, [
             { uCenter: 2.2, width: 2.1, yBottom: 0.90, yTop: 2.35, glass: true },
             { uCenter: -2.8, width: 2.0, yBottom: 0.90, yTop: 2.35, glass: true }
-        );
-    }
-    E.addWallZ(-hd + 0.24, hd - 0.24, hw - 0.12, yG, fH, extT, wallCol, rightOpsF1);
+        ]);
 
-    E.addSolidDoorVisual(0, yG, hd - 0.12, 1.50, 2.35, true, '#7c3f2a', '#334155');
-    E.addSolidDoorVisual(0, yG, -hd + 0.12, 1.65, 2.35, true, '#475569', '#334155');
+        const rightOpsF1 = [];
+        if (hasGarage) {
+            const rearRoomZ = -3.65;
+            const rearSpan = Math.abs(rearRoomZ - (-hd + extT));
+            if (rearSpan > 1.8) {
+                rightOpsF1.push({
+                    uCenter: (-hd + extT + rearRoomZ) * 0.5,
+                    width: Math.min(1.65, rearSpan - 1.1),
+                    yBottom: 0.90,
+                    yTop: 2.35,
+                    glass: true
+                });
+            }
+        } else {
+            rightOpsF1.push(
+                { uCenter: 2.2, width: 2.1, yBottom: 0.90, yTop: 2.35, glass: true },
+                { uCenter: -2.8, width: 2.0, yBottom: 0.90, yTop: 2.35, glass: true }
+            );
+        }
+        E.addWallZ(-hd + 0.24, hd - 0.24, hw - 0.12, yG, fH, extT, wallCol, rightOpsF1);
 
-    // Second Floor Exterior Walls (if 2-Story House)
-    if (floors >= 2) {
-        const y2 = yG + fH;
-        E.addWallX(-hw, hw, hd - 0.12, y2, fH, extT, wallCol, [
-            { uCenter: -2.0, width: 1.9, yBottom: 0.90, yTop: 2.35, glass: true },
-            { uCenter: 2.0, width: 1.9, yBottom: 0.90, yTop: 2.35, glass: true }
-        ]);
-        E.addWallX(-hw, hw, -hd + 0.12, y2, fH, extT, wallCol, [
-            { uCenter: -2.0, width: 1.9, yBottom: 0.90, yTop: 2.35, glass: true },
-            { uCenter: 2.0, width: 1.9, yBottom: 0.90, yTop: 2.35, glass: true }
-        ]);
-        E.addWallZ(-hd + 0.24, hd - 0.24, -hw + 0.12, y2, fH, extT, wallCol, [
-            { uCenter: 2.4, width: 2.0, yBottom: 0.90, yTop: 2.35, glass: true },
-            { uCenter: -2.8, width: 2.0, yBottom: 0.90, yTop: 2.35, glass: true }
-        ]);
-        E.addWallZ(-hd + 0.24, hd - 0.24, hw - 0.12, y2, fH, extT, wallCol, [
-            { uCenter: -3.2, width: 1.8, yBottom: 0.90, yTop: 2.35, glass: true }
-        ]);
+        E.addSolidDoorVisual(0, yG, hd - 0.12, 1.50, 2.35, true, '#7c3f2a', '#334155');
+        E.addSolidDoorVisual(0, yG, -hd + 0.12, 1.65, 2.35, true, '#475569', '#334155');
+
+        for (let fl = 1; fl < floors; fl++) {
+            const yFl = yG + fl * fH;
+            const winFrontOff = Math.min(hw - 1.6, Math.max(2.0, hw * 0.52));
+            const winFrontW = Math.min(2.1, Math.max(1.5, hw * 0.42));
+            E.addWallX(-hw, hw, hd - 0.12, yFl, fH, extT, wallCol, [
+                { uCenter: -winFrontOff, width: winFrontW, yBottom: 0.90, yTop: 2.35, glass: true },
+                { uCenter: winFrontOff, width: winFrontW, yBottom: 0.90, yTop: 2.35, glass: true }
+            ]);
+            E.addWallX(-hw, hw, -hd + 0.12, yFl, fH, extT, wallCol, [
+                { uCenter: -winFrontOff, width: winFrontW, yBottom: 0.90, yTop: 2.35, glass: true },
+                { uCenter: winFrontOff, width: winFrontW, yBottom: 0.90, yTop: 2.35, glass: true }
+            ]);
+            E.addWallZ(-hd + 0.24, hd - 0.24, -hw + 0.12, yFl, fH, extT, wallCol, [
+                { uCenter: Math.min(hd - 1.8, 2.4), width: 2.0, yBottom: 0.90, yTop: 2.35, glass: true },
+                { uCenter: -Math.min(hd - 1.8, 2.8), width: 2.0, yBottom: 0.90, yTop: 2.35, glass: true }
+            ]);
+            E.addWallZ(-hd + 0.24, hd - 0.24, hw - 0.12, yFl, fH, extT, wallCol, [
+                { uCenter: -Math.min(hd - 1.8, 3.2), width: 1.8, yBottom: 0.90, yTop: 2.35, glass: true }
+            ]);
+        }
     }
 
     // Attached Garage Shell + Overhead Sectional Garage Door

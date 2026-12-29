@@ -16,6 +16,7 @@ export const DEV_CONFIG = {
     enabled: DEV_MODE,
     startingHoverbike: DEV_MODE ? 'meridian_monarch' : 'viceroy_hobbyist',
     startingAero: DEV_MODE ? 1000000 : 2500,
+    spawnAtCityHall: DEV_MODE,
     allowInstantCylSwap: DEV_MODE,
     allowExteriorOrbit: DEV_MODE,
     allowSpeedCheat: DEV_MODE,

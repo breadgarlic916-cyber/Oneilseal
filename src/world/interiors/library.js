@@ -20,6 +20,26 @@
 
 import { createInteriorBuilder } from './builder.js';
 import { addLibraryColumn, buildLibraryTerraceExterior } from './libraryTerrace.js';
+import {
+    buildLibraryArchitectureWingGeometry,
+    attachLibraryArchitectureWingDisplays
+} from './libraryArchitectureWing.js';
+import {
+    buildLibraryTodoWingGeometry,
+    attachLibraryTodoWingDisplays
+} from './libraryTodoWing.js';
+import {
+    buildLibraryProposalWingGeometry,
+    attachLibraryProposalWingDisplays
+} from './libraryProposalWing.js';
+import {
+    buildLibraryPlanWingGeometry,
+    attachLibraryPlanWingDisplays
+} from './libraryPlanWing.js';
+import {
+    buildLibraryStudyHall1DGeometry,
+    attachLibraryStudyHall1DDisplays
+} from './libraryStudyHall1D.js';
 
 const BOOK_ACCENTS = ['#7c2d12', '#1e3a5f', '#14532d', '#581c87', '#78350f', '#1e293b'];
 
@@ -261,9 +281,28 @@ export function buildLibraryInterior(bldg) {
                 label: `Subject Hall Rear Access (F${fl + 1})`, color: '#6b4c32'
             });
 
-            // Furnish both Front & Rear Subject Galleries on this wing
-            furnishSubjectGallery(B, { side, isFront: true,  fy, inX0, inX1, inZ0, inZ1, wingX, divZ, rearWallZ, flIdx: fl });
-            furnishSubjectGallery(B, { side, isFront: false, fy, inX0, inX1, inZ0, inZ1, wingX, divZ, rearWallZ, flIdx: fl });
+            // Furnish both Front & Rear Subject Galleries on this wing:
+            // Floor 1 Front-West (Hall 1A): Implementation Plans / Plan Visualizer room (empty when idle!)
+            // Floor 1 Rear-West  (Hall 1B): Proposal Room (unlabeled bookshelves opening full proposal browser!)
+            // Floor 1 Front-East (Hall 1C): Project To-Do List room
+            // Floor 1 Rear-East  (Hall 1D): Study Hall — Introduction to Architecture
+            // Floor 2 Front-West (Hall 2A): Project Creation Notes archive room (readable bookshelves!)
+            if (fl === 0 && side < 0) {
+                buildLibraryPlanWingGeometry(B, { fy, inX0, wingX, divZ, inZ1 });
+            } else if (fl === 0 && side > 0) {
+                buildLibraryTodoWingGeometry(B, { fy, wingX, inX1, divZ, inZ1 });
+            } else if (fl === 1 && side < 0) {
+                buildLibraryArchitectureWingGeometry(B, { fy, inX0, wingX, divZ, inZ1 });
+            } else {
+                furnishSubjectGallery(B, { side, isFront: true, fy, inX0, inX1, inZ0, inZ1, wingX, divZ, rearWallZ, flIdx: fl });
+            }
+            if (fl === 0 && side < 0) {
+                buildLibraryProposalWingGeometry(B, { fy, inX0, wingX, divZ, rearWallZ });
+            } else if (fl === 0 && side > 0) {
+                buildLibraryStudyHall1DGeometry(B, { fy, wingX, inX1, divZ, rearWallZ });
+            } else {
+                furnishSubjectGallery(B, { side, isFront: false, fy, inX0, inX1, inZ0, inZ1, wingX, divZ, rearWallZ, flIdx: fl });
+            }
         }
 
         // 6. Ceiling Light Panels (4 Subject Galleries + Front & Rear Rotunda Promenades)
@@ -375,13 +414,71 @@ export function buildLibraryInterior(bldg) {
         ]
     };
 
+    if (bldg._blueprintMode) {
+        return {
+            compiled,
+            elevator: libraryElevator,
+            elevators: [libraryElevator],
+            interactables: [],
+            updaters: [],
+            onUnload: [],
+            stairwell: null,
+            mirror: 1,
+            activeFloor: 0
+        };
+    }
+
+    const arch = attachLibraryArchitectureWingDisplays(B, compiled.grp, {
+        fy: y1 + fH,
+        wingX,
+        inX0,
+        divZ,
+        inZ1
+    });
+    const todo = attachLibraryTodoWingDisplays(B, compiled.grp, {
+        fy: y1,
+        wingX,
+        inX1,
+        divZ,
+        inZ1
+    });
+    const planWing = attachLibraryPlanWingDisplays(B, compiled.grp, {
+        fy: y1,
+        wingX,
+        inX0,
+        divZ,
+        inZ1
+    });
+    const proposal = attachLibraryProposalWingDisplays(B, compiled.grp, {
+        fy: y1,
+        wingX
+    });
+    const study1D = attachLibraryStudyHall1DDisplays(B, compiled.grp, {
+        fy: y1,
+        wingX,
+        inX1,
+        divZ
+    });
+
     return {
         compiled,
         elevator: libraryElevator,
         elevators: [libraryElevator],
-        interactables: [],
-        updaters: [],
-        onUnload: [],
+        interactables: [
+            ...arch.interactables,
+            ...todo.interactables,
+            ...planWing.interactables,
+            ...proposal.interactables,
+            ...study1D.interactables
+        ],
+        updaters: [...(study1D.updaters || [])],
+        onUnload: [
+            ...arch.disposers,
+            ...todo.disposers,
+            ...planWing.disposers,
+            ...proposal.disposers,
+            ...study1D.disposers
+        ],
         stairwell: null,
         mirror: 1,
         activeFloor: 0

@@ -51,7 +51,7 @@ function getYardSignResources() {
     const edgeMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.55, metalness: 0.25 });
     const sale80Mat = makeBoardMat('FOR SALE', '80,000 AERO', '1-STORY • [E] INSPECT', '#f8fafc', '#10b981');
     const sale240Mat = makeBoardMat('FOR SALE', '240,000 AERO', '2-STORY • [E] INSPECT', '#f8fafc', '#059669');
-    const ownedMat = makeBoardMat('OWNED', 'YOUR HOME', '[E] MANAGE / SELL', '#f0f9ff', '#0284c7');
+    const ownedMat = makeBoardMat('OWNED', 'YOUR HOME', '[E] BLUEPRINT / SELL', '#f0f9ff', '#0284c7');
 
     const postGeo = new THREE.BoxGeometry(0.11, 1.55, 0.11);
     const armGeo = new THREE.BoxGeometry(1.18, 0.09, 0.09);

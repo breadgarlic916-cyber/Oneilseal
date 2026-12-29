@@ -21,6 +21,7 @@ import {
     leaseStorageTier,
     cancelStorageLease
 } from './ownership.js';
+import { openPlotBlueprintUI } from './cityHall/masterArchitect/plotBlueprintUI.js';
 
 let clickablesBound = false;
 
@@ -49,9 +50,11 @@ export function openHouseSignUI(bldg) {
                 ? '<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/25 text-emerald-200 border border-emerald-400/50">FOR SALE</span>'
                 : '<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-700 text-slate-300 border border-slate-600">PRIVATE</span>';
 
-        const floorsText = bldg.floors >= 2
-            ? '2-Story Residence + Attached Garage (2 Bedrooms, Downstairs Study, Full Bath)'
-            : '1-Story Residence + Attached Garage (1 Bedroom, Living, Kitchen & Bath)';
+        const floorsText = bldg.customPlan
+            ? `${bldg.customPlan.blueprintName || `${bldg.floors}-Story Blueprint`} (${bldg.customPlan.houseW}×${bldg.customPlan.houseD}m • ${bldg.customPlan.roofStyle === 'modern_parapet' ? 'Modern Roof' : 'Pitched Roof'}${bldg.customPlan.hasBasement ? ' + Basement' : ''})`
+            : bldg.floors >= 2
+                ? '2-Story Residence + Attached Garage (2 Bedrooms, Downstairs Study, Full Bath)'
+                : '1-Story Residence + Attached Garage (1 Bedroom, Living, Kitchen & Bath)';
 
         let noticeHtml = '';
         if (!owned && forSale) {
@@ -96,6 +99,10 @@ export function openHouseSignUI(bldg) {
                 `">${canAfford ? `Purchase Residence (${price.toLocaleString()} Aero)` : `Insufficient Funds (Need ${price.toLocaleString()} Aero)`}</button>`;
         }
 
+        const architectBtnHtml = (bldg.blkKey && bldg.c)
+            ? `<button type="button" data-open-plot-architect class="w-full py-2.5 rounded-xl text-xs font-bold bg-gradient-to-r from-cyan-500/25 to-sky-500/25 hover:from-cyan-500/40 hover:to-sky-500/40 text-cyan-100 border border-cyan-400/50 transition cursor-pointer">Master Architect — Choose House Blueprint</button>`
+            : '';
+
         bodyEl.innerHTML =
             `<div class="bg-slate-900/75 rounded-xl p-3.5 border border-slate-700/70 space-y-2.5">` +
             `<div class="flex items-center justify-between gap-2">` +
@@ -109,7 +116,12 @@ export function openHouseSignUI(bldg) {
             `</div>` +
             `</div>` +
             noticeHtml +
-            actionHtml;
+            `<div class="space-y-2">${architectBtnHtml}${actionHtml}</div>`;
+
+        const archBtn = bodyEl.querySelector('[data-open-plot-architect]');
+        if (archBtn) {
+            archBtn.addEventListener('click', () => openPlotBlueprintUI(bldg));
+        }
 
         const buyBtn = bodyEl.querySelector('[data-buy-house]');
         if (buyBtn) {

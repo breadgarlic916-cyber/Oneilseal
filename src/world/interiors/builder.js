@@ -138,6 +138,12 @@ export function createInteriorBuilder(target, mirror = 1) {
         );
     }
 
+    function addCollider(ux, y0, uz, sx, sy, sz) {
+        if (isBlueprint) return;
+        const [lx, lz] = toLocal(ux, uz);
+        pushColliderLocal(lx, lz, Math.abs(sx), Math.abs(sz), y0, y0 + Math.abs(sy));
+    }
+
     function addBox(ux, y0, uz, sx, sy, sz, col, collide = true, isMetal = false) {
         const ax = Math.abs(sx);
         const ay = Math.abs(sy);
@@ -272,7 +278,7 @@ export function createInteriorBuilder(target, mirror = 1) {
         toLocal,
         furniture,
         planLedger,
-        addBox, addCyl, addGlass, addCurtainGlass, addLightPanel, addExitSign,
+        addBox, addCyl, addGlass, addCurtainGlass, addLightPanel, addExitSign, addCollider,
         ...openings,
         ...arch,
         buildGroup: () => isBlueprint

@@ -2,7 +2,7 @@
  * File: src/world/cityStyles/styleSwitcher.js
  * Live City Layout Style Switcher with Exact City-Hall-Relative Player Coordinate Preservation
  *
- * Called from City Hall's Floor 2 Municipal Planning Office:
+ * Called from City Hall's Floor 1 Municipal Planning Office:
  *  1. Snapshots the player's exact canonical `(ux, relY, uz)` position & look direction relative
  *     to the current City Hall before tearing down the city.
  *  2. Switches `c.layoutStyle`, re-plans districts/streets/elevation/canal treatment, and rebuilds
@@ -15,9 +15,9 @@ import { CONFIG } from '../../config.js';
 import { player, home, activeCylGroup } from '../../state.js';
 import { wrapAngle, groundAt } from '../../math.js';
 import { planCityBlocks } from '../cityPlan.js';
-import { buildCity, disposeCity } from '../cities.js';
+import { buildCity, disposeCity, refreshCityYardSigns } from '../cities.js';
 import { preloadBuildingInterior } from '../interiors.js';
-import { assignStarterApartment } from '../ownership.js';
+import { assignStarterApartment, reconcileOwnedHomesForCity } from '../ownership.js';
 import { getCityStyle } from './registry.js';
 import { showToast } from '../../ui/hud.js';
 
@@ -97,6 +97,74 @@ function restoreRelativeToCityHall(c, newHall, snap) {
 }
 
 /**
+ * Rebuild city `c` live in place while keeping the player cleanly anchored:
+ *  - `preserveMode === 'city_hall'` (default): preserves exact City-Hall-relative coordinates
+ *    and preloads the rebuilt City Hall interior immediately.
+ *  - `preserveMode === 'world'`: preserves the player's exact world standing spot & facing
+ *    (used when customizing a house blueprint directly from its front-yard sign in-world!).
+ */
+export function rebuildCityPreservingPlayer(c, { rePlan = false, beforeRebuild = null, toastMessage = null, preserveMode = 'city_hall' } = {}) {
+    if (!c) return false;
+    const oldHall = preserveMode === 'city_hall' && c.buildings ? c.buildings.find(b => b.type === 'city_hall') : null;
+    const snap = oldHall ? snapshotRelativeToCityHall(c, oldHall) : null;
+    const worldSnap = preserveMode === 'world' ? {
+        theta: player.theta,
+        z: player.z,
+        absElev: groundAt(player.theta, player.z) + player.h,
+        yaw: player.yaw,
+        pitch: player.pitch
+    } : null;
+    const parent = (c.built && c.built.parent) || activeCylGroup();
+
+    // 1. Dispose old city geometry, decals & loaded interiors
+    if (c.built) {
+        disposeCity(c);
+    }
+
+    // 2. Apply mutation (and optionally re-plan districts/streets when switching layout styles)
+    if (beforeRebuild) beforeRebuild(c);
+    if (rePlan) {
+        planCityBlocks(c);
+    }
+
+    // 3. Rebuild city 3D shells, elevation-following decals, canal bridges, quays & colliders
+    buildCity(c, parent);
+
+    // 3B. Preserve player house ownership on edited blocks & retarget the Home Sky-Beacon cleanly!
+    if (reconcileOwnedHomesForCity(c)) {
+        refreshCityYardSigns(c);
+    }
+
+    // 4. Restore player position smoothly
+    if (preserveMode === 'world' && worldSnap) {
+        player.theta = worldSnap.theta;
+        player.z = worldSnap.z;
+        const newG = groundAt(player.theta, player.z);
+        player.h = Math.max(0, worldSnap.absElev - newG);
+        player.vh = 0;
+        player.onGround = true;
+        player.yaw = worldSnap.yaw;
+        player.pitch = worldSnap.pitch;
+    } else {
+        const newHall = c.buildings ? c.buildings.find(b => b.type === 'city_hall') : null;
+        if (newHall) {
+            preloadBuildingInterior(newHall);
+            if (snap) {
+                restoreRelativeToCityHall(c, newHall, snap);
+            }
+        }
+    }
+
+    // 5. Keep starter apartment pointer valid if it lives inside this rebuilt city
+    if (home.starterApt && home.starterApt.citySeed === c.seed && home.starterApt.cyl === c.cyl) {
+        assignStarterApartment(c);
+    }
+
+    if (toastMessage) showToast(toastMessage);
+    return true;
+}
+
+/**
  * Redesign city `c` live into `styleId`, keeping the player at the exact same relative coordinates
  * and facing inside City Hall (and preloading the new City Hall interior immediately).
  */
@@ -109,36 +177,13 @@ export function applyCityLayoutStyle(c, styleId) {
         return false;
     }
 
-    const oldHall = c.buildings ? c.buildings.find(b => b.type === 'city_hall') : null;
-    const snap = snapshotRelativeToCityHall(c, oldHall);
-    const parent = (c.built && c.built.parent) || activeCylGroup();
-
-    // 1. Dispose old city geometry, decals & loaded interiors
-    if (c.built) {
-        disposeCity(c);
-    }
-
-    // 2. Apply new style & deterministically re-plan blocks, road paths, elevation pads & canal treatment
-    c.layoutStyle = style.id;
-    planCityBlocks(c);
-
-    // 3. Rebuild city 3D shells, elevation-following decals, canal bridges, quays & colliders
-    buildCity(c, parent);
-
-    // 4. Immediately preload the new City Hall interior and place player in exact same relative spot
-    const newHall = c.buildings ? c.buildings.find(b => b.type === 'city_hall') : null;
-    if (newHall) {
-        preloadBuildingInterior(newHall);
-        if (snap) {
-            restoreRelativeToCityHall(c, newHall, snap);
-        }
-    }
-
-    // 5. Keep starter apartment pointer valid if it lives inside this redesigned city
-    if (home.starterApt && home.starterApt.citySeed === c.seed && home.starterApt.cyl === c.cyl) {
-        assignStarterApartment(c);
-    }
-
-    showToast(`City redesigned to ${style.name}!`);
-    return true;
+    return rebuildCityPreservingPlayer(c, {
+        rePlan: true,
+        beforeRebuild: (city) => {
+            city.layoutStyle = style.id;
+            city.blockPlotOverrides = {};
+            city.plotDesigns = {};
+        },
+        toastMessage: `City redesigned to ${style.name}!`
+    });
 }

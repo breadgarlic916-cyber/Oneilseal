@@ -34,6 +34,8 @@ import { initHomeBeaconUI, toggleHomeBeacon } from '../world/homeBeacon.js';
 import { initEquipmentUI, toggleEquipmentUI } from '../player/equipmentUI.js';
 import { interactInterior, unloadActiveInterior, toggleAutoInteriors } from '../world/interiors.js';
 import { initCursorMode, toggleCursorMode, exitCursorMode, closeDevicePanel } from './cursorMode.js';
+import { holodeck } from '../world/holodeck/holodeckState.js';
+import { handleHolodeckInteractKey } from '../world/holodeck/holodeckEngine.js';
 
 function shouldShowReticle() {
     if (!uiState.isPointerLocked || uiState.cursorMode || uiState.isExteriorView) return false;
@@ -113,6 +115,19 @@ export function setupEvents() {
                 closeDevicePanel(true);
             } else {
                 exitCursorMode();
+            }
+            return;
+        }
+
+        // While inside the Sensory Pod Holodeck, only allow walking, jumping, [E] interact & [Tab]/[Esc] cursor!
+        if (holodeck.active) {
+            keys[e.code] = true;
+            if (e.code === 'KeyE') {
+                handleHolodeckInteractKey();
+            }
+            if (e.code === 'Space' && holodeck.player.onGround && !uiState.cursorMode) {
+                holodeck.player.vy = CONFIG.JUMP_VELOCITY;
+                holodeck.player.onGround = false;
             }
             return;
         }
@@ -209,6 +224,12 @@ export function setupEvents() {
 
     document.addEventListener('pointerlockchange', () => {
         uiState.isPointerLocked = document.pointerLockElement === world.renderer.domElement;
+        // Never cover an active Holodeck course with "Enter Habitat" — keep Exit Course clickable!
+        if (holodeck.active && !uiState.isPointerLocked) {
+            dom.overlay.style.display = 'none';
+            dom.reticle.style.display = 'none';
+            return;
+        }
         // Only show "Enter Habitat" pause overlay when NOT intentionally in Free Mouse / Cursor Mode
         dom.overlay.style.display = (uiState.isPointerLocked || uiState.cursorMode) ? 'none' : 'flex';
         dom.reticle.style.display = shouldShowReticle() ? 'block' : 'none';
@@ -217,6 +238,15 @@ export function setupEvents() {
     document.addEventListener('mousemove', (e) => {
         if (!uiState.isPointerLocked || uiState.cursorMode) return;
         const sensitivity = 0.0022;
+
+        if (holodeck.active) {
+            holodeck.player.yaw += e.movementX * sensitivity;
+            holodeck.player.pitch = Math.max(
+                -Math.PI / 2 + 0.05,
+                Math.min(Math.PI / 2 - 0.05, holodeck.player.pitch - e.movementY * sensitivity)
+            );
+            return;
+        }
 
         if (uiState.isExteriorView) {
             extCam.angleX -= e.movementX * sensitivity * 1.4;

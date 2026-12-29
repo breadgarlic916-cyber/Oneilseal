@@ -32,8 +32,12 @@ import {
 import { syncStorageBoxesInGroup, openStorageTransferUI } from '../../property/storageBoxes.js';
 import { createShopInteractable } from './mallShops/registry.js';
 import { toLocalRoomBounds, addResidentialBed } from './residentialShared.js';
+import { buildCustomHouseInterior } from './customHouseBuilder.js';
 
 export function buildHouseInterior(bldg) {
+    if (bldg && bldg.customPlan) {
+        return buildCustomHouseInterior(bldg);
+    }
     const rnd = mulberry(bldg.seed * 29 + 101);
     const hasGarage = Boolean(bldg.garage);
     // Align canonical +X directly to the garage/driveway side painted in `cities.js`
@@ -71,9 +75,12 @@ export function buildHouseInterior(bldg) {
     const stairLeftX = stairX - stairW * 0.5 - 0.06;
     const stairZ0 = -2.2;
     const stairZ1 = 2.4;
-    const bStairZ0 = floors >= 2 ? stairZ0 : -2.35;
-    const bStairZ1 = floors >= 2 ? stairZ1 : 0.85;
-    const bHoleZ1  = floors >= 2 ? 1.65 : bStairZ1;
+    // 2-Story Basement Stair: full open Floor-1 cutout past bottom step (`bHoleZ1 = 1.38 > bStairZ1 = 1.30`)
+    // so rear-heel support lag (`0.42 m`) + front head reach (`0.45 m`) NEVER clips the Floor-1 slab,
+    // while leaving a solid 1.02 m Floor-1 landing (`+1.38 .. +2.40`) for the 2F stair entry!
+    const bStairZ0 = -2.35;
+    const bStairZ1 = floors >= 2 ? 1.30 : 0.85;
+    const bHoleZ1  = floors >= 2 ? 1.38 : 0.92;
     const rearRoomZ = -3.65;
 
     // Front Porch Slab & Roof Overhang
@@ -229,16 +236,16 @@ export function buildHouseInterior(bldg) {
 
     // Ground-Floor Bedroom (1-Story) OR Stacked 2F Staircase (2-Story — flush to exterior wall)
     if (floors === 1) {
-        const brZ = 0.90;
+        const brZ = 1.22; // Strictly clear of Basement Stair railing (`bHoleZ1 = 0.85`)
         const brFrontZ = Math.min(hd - 2.30, gDoorZ - 0.72);
         const brMidZ = (brZ + brFrontZ) * 0.5;
         B.addWallX(1.05, hw - extT, brZ, yG, innerH1, 0.14, intWall, [
-            { uCenter: 2.1, width: 1.10, yBottom: 0, yTop: 2.20, glass: false }
+            { uCenter: 1.68, width: 1.04, yBottom: 0, yTop: 2.20, glass: false }
         ]);
         B.addWallX(1.05, hw - extT, brFrontZ, yG, innerH1, 0.14, intWall, []);
         B.addWallZ(brZ, brFrontZ, 1.05, yG, innerH1, 0.14, intWall, []);
         B.addDoor({
-            ux: 2.1, y0: yG, uz: brZ, width: 1.10, height: 2.20, wallThick: 0.14, alongX: true,
+            ux: 1.68, y0: yG, uz: brZ, width: 1.04, height: 2.20, wallThick: 0.14, alongX: true,
             label: 'Master Bedroom', color: '#9c7a54'
         });
         // Bed anchored flush against the right exterior wall with nightstand, rug & dresser
@@ -265,10 +272,10 @@ export function buildHouseInterior(bldg) {
     // Walkable Basement Staircase descending smoothly from Floor 1 (`bStairZ0`) down to Basement (`bStairZ1`)
     B.addStaircaseZ(stairX, bStairZ0, bStairZ1, yG, yB, stairW, '#6b533b', -1, false);
 
-    // Structural Center Timber Support Beam & Steel Lally Columns
-    B.addBox(0, yG - 0.34, 0, 0.24, 0.26, inD - 0.2, '#5a3e28', false);
+    // Structural Center Timber Support Beam (hung cleanly BELOW the 0.34 m Floor-1 slab -> zero z-clipping!)
+    B.addBox(0, yG - 0.34 - 0.26 - 0.006, 0, 0.24, 0.26, inD - 0.2, '#5a3e28', false);
     for (const cz of [-2.4, 2.4]) {
-        B.addCyl(0, yB, cz, 0.11, bInnerH, '#475569', true);
+        B.addCyl(0, yB, cz, 0.11, (yG - 0.34 - 0.26 - 0.006) - yB, '#475569', true);
     }
 
     // Utility Corner (Rear-Right): Cylindrical Water Heater, HVAC Furnace + Duct & Electrical Breaker Panel
@@ -311,9 +318,10 @@ export function buildHouseInterior(bldg) {
             y1: yG - 0.15
         }
     });
-    B.addLightPanel(-1.65, yG - 0.28, 2.6, 1.3, 1.3, false, 'house_b1');
-    B.addLightPanel(-1.65, yG - 0.28, -2.8, 1.3, 1.3, false, 'house_b1');
-    B.addLightPanel(1.95, yG - 0.28, -2.8, 1.1, 1.1, false, 'house_b1');
+    // Ceiling lights cleanly below the 0.34 m Floor-1 slab underside (`yG - 0.34 = -0.08`) -> 100% visible!
+    B.addLightPanel(-1.65, yG - 0.37, 2.6, 1.3, 1.3, false, 'house_b1');
+    B.addLightPanel(-1.65, yG - 0.37, -2.8, 1.3, 1.3, false, 'house_b1');
+    B.addLightPanel(1.95, yG - 0.37, -2.8, 1.1, 1.1, false, 'house_b1');
 
     // SINGLE Ground-Floor LumaStat (padded roomBounds so standing near any wall never flips exterior!)
     B.addLumaStat({

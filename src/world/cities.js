@@ -38,6 +38,10 @@ import { isHouseForSale, ownsBuilding, getBuildingKey } from './ownership.js';
 import { getCityElevationAt } from './cityStyles/registry.js';
 import { pointInPolygon } from './cityStyles/planarGraph.js';
 import { subdivideCurbFrontageLots } from './cityStyles/parcelSubdivision.js';
+import {
+    getBlockPlotOverride,
+    planResidentialBlockPlots
+} from './cityHall/masterArchitect/plotPlanner.js';
 
 export { buildSpawn, refreshCityYardSigns };
 
@@ -279,24 +283,57 @@ export function buildCity(c, parent) {
         const toCity = (dx, dy) => [bx + dx * cb - dy * sb, by + dx * sb + dy * cb];
         const zoneIdx = zone === 'downtown' ? 0 : zone === 'midrise' ? 1 : 2;
 
-        // Planar Road-Graph Cities: True Curb-Frontage Subdivision along every bounding street edge
-        // of `blk.curbPts` so every house faces its own road and every driveway joins the curb 0.00 m flush!
-        if (c.planarGraph && blk.curbPts && blk.curbPts.length >= 3) {
-            const lots = subdivideCurbFrontageLots(blk, { zoneIdx, bRnd, rv, nearHw, terraceR });
+        // Planar Road-Graph Cities & ALL Residential Blocks (Single Source of Truth with Master Architect!):
+        // Routing every residential block through `planResidentialBlockPlots` guarantees 0 plot-count,
+        // plot-index, or house-position drift before and after designing custom houses across all 5 styles!
+        const hasPlanarCurb = Boolean(c.planarGraph && blk.curbPts && blk.curbPts.length >= 3);
+        const plotOverride = zoneIdx === 2 ? getBlockPlotOverride(c, blk.key) : null;
+        if (hasPlanarCurb || zoneIdx === 2) {
+            const resPlan = zoneIdx === 2
+                ? planResidentialBlockPlots(c, blk, {
+                    targetPlotCount: plotOverride ? plotOverride.plotCount : null,
+                    clearance: { rv, nearHw, terraceR, isPlanar: hasPlanarCurb }
+                })
+                : null;
+            const lots = resPlan
+                ? resPlan.lots
+                : subdivideCurbFrontageLots(blk, { zoneIdx, bRnd, rv, nearHw, terraceR });
+            if (zoneIdx === 2) blk.plotCount = lots.length;
             const blockDriveways = [];
+            const alleyCut = (!hasPlanarCurb && resPlan && resPlan.alleyCut != null) ? resPlan.alleyCut : -1;
+            const gridCw = hasPlanarCurb
+                ? undefined
+                : (alleyCut >= 0 && resPlan && resPlan.defaultCw
+                    ? resPlan.defaultCw
+                    : (blkW - 7) / Math.max(1, Math.ceil(lots.length / 2)));
             blockPaintList.push({
-                kind: 'zone', zoneIdx, bx, by, bw: blkW, bh: blkH, rotOff: 0,
-                curbFrontage: true,
+                kind: 'zone', zoneIdx, bx, by, bw: blkW, bh: blkH,
+                rotOff: hasPlanarCurb ? 0 : rotOff,
+                curbFrontage: hasPlanarCurb,
+                cw: gridCw,
+                cut: alleyCut,
                 driveways: blockDriveways,
-                curbPts: blk.curbPts
+                localEdges: blk.localEdges || null,
+                curbPts: blk.curbPts || null
             });
+            if (alleyCut >= 0 && gridCw) {
+                const cxLocal = -(blkW - 7) / 2 + (alleyCut + 0.5) * gridCw;
+                for (let t = 0; t < 6; t++) {
+                    for (const sd of [-1, 1]) {
+                        if (t !== 2 && t !== 3) {
+                            const [tx, ty] = toCity(cxLocal + sd * (gridCw / 2 - 2.5), (t - 2.5) * 17);
+                            addTree(tx, ty, 5 + bRnd() * 3, 0, 4);
+                        }
+                    }
+                }
+            }
 
             for (let li = 0; li < lots.length; li++) {
                 const lot = lots[li];
                 const f = lot.facing;
                 const lRot = lot.rotOff;
                 const col = PAL[zoneIdx][bRnd() * PAL[zoneIdx].length | 0];
-                const bSeed = Math.abs((c.seed * 193) ^ (i * 73856093) ^ (lot.edgeIdx * 19349663) ^ (lot.q * 83492791) ^ (li * 1337));
+                const bSeed = Math.abs((c.seed * 193) ^ (i * 73856093) ^ (j * 2654435761) ^ (lot.edgeIdx * 19349663) ^ (lot.q * 83492791) ^ (li * 1337));
                 const mBStart = bld.length;
                 const mTStart = towerBld.length;
                 const mSStart = specials.length;
@@ -324,26 +361,42 @@ export function buildCity(c, parent) {
                 } else {
                     type = 'house';
                     floorH = 3.2;
-                    floors = bRnd() < 0.55 ? 2 : 1;
-                    h = floors * floorH + 0.1;
+                    // Draw default floor & roof randoms unconditionally so customizing 1 plot
+                    // never shifts PRNG state or flips neighboring houses' floor counts/roofs!
+                    const defFloors = bRnd() < 0.55 ? 2 : 1;
                     roofCol = ROOFS[bRnd() * ROOFS.length | 0];
-                    label = floors === 2 ? '2-Story House' : '1-Story House';
+                    const defRh = 2.2 + bRnd() * 1.3;
+                    floors = lot.customPlan ? lot.customPlan.floors : defFloors;
+                    h = floors * floorH + 0.1;
+                    label = lot.customPlan
+                        ? `Custom ${floors}-Story House`
+                        : (floors === 2 ? '2-Story House' : '1-Story House');
 
                     pushBoxCol(lot.lx, lot.ly, lot.w, lot.dd, 0, h, lRot, bElevOff);
-                    const rh = 2.2 + bRnd() * 1.3;
-                    roofs.push([lot.lx, lot.ly, lot.w + 0.9, lot.dd + 0.9, rh, h + bElevOff, roofCol, lRot]);
-                    pushBoxCol(lot.lx, lot.ly, lot.w * 0.65, lot.dd * 0.65, h, h + rh * 0.55, lRot, bElevOff);
+                    // Classic blueprints & default houses get a real pitched hip roof pyramid;
+                    // Modern stepped blueprints (`roofStyle === 'modern_parapet'`) emit clean modern parapet caps!
+                    if (!(lot.customPlan && lot.customPlan.roofStyle === 'modern_parapet')) {
+                        roofs.push([lot.lx, lot.ly, lot.w + 0.9, lot.dd + 0.9, defRh, h + bElevOff, roofCol, lRot]);
+                        pushBoxCol(lot.lx, lot.ly, lot.w * 0.65, lot.dd * 0.65, h, h + defRh * 0.55, lRot, bElevOff);
+                    }
                     pushBoxCol(lot.gx, lot.gy, lot.gW, lot.gD, 0, lot.gH + 0.24, lRot, bElevOff);
 
                     garageMeta = { side: lot.gSide, w: lot.gW, d: lot.gD, h: lot.gH, frontProud: 0.30 };
                     if (lot.driveway) blockDriveways.push(lot.driveway);
-                    houseBasementCuts.push({ lx: lot.lx, ly: lot.ly, w: lot.w - 0.72, d: lot.dd - 0.72, rotOff: lRot });
+                    if (!lot.customPlan || lot.customPlan.hasBasement) {
+                        // Cut decal strictly 0.08 m inside outer `0.24 m` wall (`w - 0.16`) so
+                        // outside grass stays flush to the exterior wall with ZERO green bleed inside the basement!
+                        houseBasementCuts.push({ lx: lot.lx, ly: lot.ly, w: lot.w - 0.16, d: lot.dd - 0.16, rotOff: lRot });
+                    }
                 }
 
                 const bMeta = registerBuilding({
                     seed: bSeed,
                     type,
                     label,
+                    blkKey: blk.key,
+                    plotIndex: li,
+                    customPlan: lot.customPlan || null,
                     lx: lot.lx, ly: lot.ly,
                     w: lot.w, d: lot.dd, h,
                     floors, floorH,
@@ -376,10 +429,11 @@ export function buildCity(c, parent) {
                         });
                     }
                 }
+                const lotTreeH = (zoneIdx === 1 ? 6 : 5) + bRnd() * 4;
                 if (lot.treeSpot) {
                     const [tx, ty] = lot.treeSpot;
-                    if (pointInPolygon(tx, ty, blk.curbPts)) {
-                        addTree(tx, ty, (zoneIdx === 1 ? 6 : 5) + bRnd() * 4, 0, 4);
+                    if (!hasPlanarCurb || pointInPolygon(tx, ty, blk.curbPts)) {
+                        addTree(tx, ty, lotTreeH, 0, 4);
                     }
                 }
             }
@@ -411,6 +465,7 @@ export function buildCity(c, parent) {
             }
         }
 
+        let gridHouseCount = 0;
         for (let r2 = 0; r2 < 2; r2++) {
             for (let q = 0; q < nx; q++) {
                 const lotDX = -(blkW - 7) / 2 + (q + 0.5) * cw;
@@ -520,10 +575,13 @@ export function buildCity(c, parent) {
                     }
                 }
 
+                if (type === 'house') gridHouseCount++;
                 const bMeta = registerBuilding({
                     seed: bSeed,
                     type,
                     label,
+                    blkKey: blk.key,
+                    plotIndex: type === 'house' ? gridHouseCount - 1 : undefined,
                     lx, ly,
                     w, d: dd, h,
                     floors, floorH,
@@ -572,6 +630,7 @@ export function buildCity(c, parent) {
                 }
             }
         }
+        if (zoneIdx === 2) blk.plotCount = gridHouseCount;
     }
 
     // Grand Central Park botanical groves (for `terraced_amphitheater`)
@@ -589,6 +648,32 @@ export function buildCity(c, parent) {
             const pine = cpRnd() < 0.32;
             addTree(tx, ty, pine ? 7 + cpRnd() * 7 : 5 + cpRnd() * 7, pine ? 1 : 0, 3);
         }
+    }
+
+    // Site-clearance guarantee: prune any yard/park tree whose trunk or canopy would intrude
+    // into any building, porch, or attached garage footprint (prevents trees inside custom houses!)
+    for (let ti = trees.length - 1; ti >= 0; ti--) {
+        const tx = trees[ti][0];
+        const ty = trees[ti][1];
+        let clipped = false;
+        for (let bi = 0; bi < buildings.length; bi++) {
+            const bm = buildings[bi];
+            const dx = tx - bm.lx;
+            const dy = ty - bm.ly;
+            const cr = Math.cos(-(bm.rotOff || 0));
+            const sr = Math.sin(-(bm.rotOff || 0));
+            const lx = dx * cr - dy * sr;
+            const ly = dx * sr + dy * cr;
+            const extraW = bm.garage ? (bm.garage.w || 3.7) : 0;
+            const porchPad = bm.type === 'house' ? 2.8 : 1.6;
+            const halfW = (bm.w || 8) * 0.5 + extraW + 1.8;
+            const halfD = (bm.d || 10) * 0.5 + porchPad;
+            if (Math.abs(lx) < halfW && Math.abs(ly) < halfD) {
+                clipped = true;
+                break;
+            }
+        }
+        if (clipped) trees.splice(ti, 1);
     }
 
     // LAST-PASS IN-CITY HOVERBIKE RECHARGE STATION PLACEMENT:

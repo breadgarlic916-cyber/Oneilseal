@@ -27,8 +27,7 @@ export function getBuildingKey(bldg) {
 
 export function isHouseForSale(bldg) {
     if (!bldg || bldg.type !== 'house') return false;
-    const rnd = mulberry((bldg.seed * 2654435761) >>> 0);
-    return rnd() < 0.30;
+    return !ownsBuilding(getBuildingKey(bldg));
 }
 
 export function getHousePrice(bldg) {

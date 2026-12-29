@@ -14,8 +14,12 @@
 import { DISTRICT_META, BUILDING_STYLE, getPlayerInCityLocal } from './cityMapData.js';
 import { pointInPolygon } from '../cityStyles/planarGraph.js';
 
-export function createCityMapController(canvas, mapData, { onSelect, onHover } = {}) {
+export function createCityMapController(canvas, mapData, { onSelect, onHover, blockPicker = null } = {}) {
     const ctx = canvas.getContext('2d');
+    const allowedBlockZones = blockPicker && blockPicker.allowedZones
+        ? new Set(blockPicker.allowedZones)
+        : null;
+    const isBlockAllowed = (blk) => Boolean(allowedBlockZones && blk && allowedBlockZones.has(blk.zone));
 
     const state = {
         zoom: 1.0,
@@ -66,17 +70,35 @@ export function createCityMapController(canvas, mapData, { onSelect, onHover } =
 
     function hitTestEntity(cxCity, cyCity) {
         const hitRect = (it, pad = 0) => {
-            const dx = cxCity - it.x;
-            const dy = cyCity - it.y;
+            const cx0 = it.x != null ? it.x : it.bx;
+            const cy0 = it.y != null ? it.y : it.by;
+            const rw = it.w;
+            const rd = it.d != null ? it.d : it.h;
+            const dx = cxCity - cx0;
+            const dy = cyCity - cy0;
             if (!it.rotOff) {
-                return Math.abs(dx) <= it.w * 0.5 + pad && Math.abs(dy) <= it.d * 0.5 + pad;
+                return Math.abs(dx) <= rw * 0.5 + pad && Math.abs(dy) <= rd * 0.5 + pad;
             }
             const cr = Math.cos(-it.rotOff);
             const sr = Math.sin(-it.rotOff);
             const lx = dx * cr - dy * sr;
             const ly = dx * sr + dy * cr;
-            return Math.abs(lx) <= it.w * 0.5 + pad && Math.abs(ly) <= it.d * 0.5 + pad;
+            return Math.abs(lx) <= rw * 0.5 + pad && Math.abs(ly) <= rd * 0.5 + pad;
         };
+
+        // Block-Picker Mode (Master Architect): ONLY hit-test eligible blocks (e.g. Residential)!
+        if (blockPicker) {
+            for (let i = 0; i < mapData.blocks.length; i++) {
+                const blk = mapData.blocks[i];
+                if (!isBlockAllowed(blk)) continue;
+                const hit = blk.curbPts && blk.curbPts.length >= 3
+                    ? pointInPolygon(cxCity, cyCity, blk.curbPts)
+                    : hitRect(blk, 0);
+                if (hit) return blk;
+            }
+            return null;
+        }
+
         // 1. Check built structures first (highest precision)
         if (state.layers.buildings) {
             const pad = Math.max(2.0, 6.0 / state.zoom);
@@ -279,27 +301,42 @@ export function createCityMapController(canvas, mapData, { onSelect, onHover } =
 
         // 2. District Zoning Blocks (exact polygonal curbs for planar styles, or rotated rect!)
         if (state.layers.districts) {
+            const overrides = (blockPicker && blockPicker.overrides) || null;
+            const ownedBlocks = (blockPicker && blockPicker.ownedBlocks) || null;
             for (let i = 0; i < mapData.blocks.length; i++) {
                 const blk = mapData.blocks[i];
                 if (blk.zone === 'park' && !state.layers.parks) continue;
                 const dm = DISTRICT_META[blk.district] || DISTRICT_META.residential;
+                const selectable = !blockPicker || isBlockAllowed(blk);
+                const isSel = Boolean(blockPicker && blk.id === state.selectedId);
+                const isHov = Boolean(blockPicker && blk.id === state.hoveredId);
+                const isOwned = Boolean(ownedBlocks && ownedBlocks.has(blk.key));
+                const isEdited = Boolean(overrides && overrides[blk.key]);
+
                 ctx.save();
+                const fillAlpha = !selectable ? 0.22 : (isSel || isOwned ? 0.94 : isHov ? 0.85 : (blockPicker ? 0.72 : 1.0));
+                const strokeCol = isSel ? '#fde047' : isOwned ? '#fbbf24' : isHov ? '#67e8f9' : isEdited ? '#38bdf8' : dm.stroke;
+                const strokeAlpha = !selectable ? 0.14 : (isSel || isOwned || isHov ? 1.0 : isEdited ? 0.92 : (blockPicker ? 0.65 : 0.30));
+                const strokeW = (isSel || isOwned ? 3.0 : isHov ? 2.4 : isEdited ? 2.1 : 1.2) / scale;
+
                 if (blk.curbPts && blk.curbPts.length >= 3) {
                     tracePoly(blk.curbPts);
-                    ctx.fillStyle = dm.fill;
+                    ctx.globalAlpha = fillAlpha;
+                    ctx.fillStyle = isOwned ? '#245c3f' : isSel ? '#1d4d38' : isHov ? '#1e4a38' : dm.fill;
                     ctx.fill();
-                    ctx.strokeStyle = dm.stroke;
-                    ctx.globalAlpha = 0.30;
-                    ctx.lineWidth = 1.2 / scale;
+                    ctx.strokeStyle = strokeCol;
+                    ctx.globalAlpha = strokeAlpha;
+                    ctx.lineWidth = strokeW;
                     ctx.stroke();
                 } else {
                     ctx.translate(blk.bx, blk.by);
                     if (blk.rotOff) ctx.rotate(blk.rotOff);
-                    ctx.fillStyle = dm.fill;
+                    ctx.globalAlpha = fillAlpha;
+                    ctx.fillStyle = isOwned ? '#245c3f' : isSel ? '#1d4d38' : isHov ? '#1e4a38' : dm.fill;
                     ctx.fillRect(-blk.w * 0.5, -blk.h * 0.5, blk.w, blk.h);
-                    ctx.strokeStyle = dm.stroke;
-                    ctx.globalAlpha = 0.25;
-                    ctx.lineWidth = 1.2 / scale;
+                    ctx.strokeStyle = strokeCol;
+                    ctx.globalAlpha = strokeAlpha;
+                    ctx.lineWidth = strokeW;
                     ctx.strokeRect(-blk.w * 0.5, -blk.h * 0.5, blk.w, blk.h);
                 }
                 ctx.restore();
@@ -444,16 +481,17 @@ export function createCityMapController(canvas, mapData, { onSelect, onHover } =
             for (let i = 0; i < mapData.buildings.length; i++) {
                 const b = mapData.buildings[i];
                 const st = BUILDING_STYLE[b.type] || { fill: '#94a3b8', stroke: '#f8fafc' };
-                const isSel = b.id === state.selectedId;
-                const isHov = b.id === state.hoveredId;
+                const isSel = !blockPicker && b.id === state.selectedId;
+                const isHov = !blockPicker && b.id === state.hoveredId;
+                const muted = Boolean(blockPicker && b.type !== 'house');
 
                 ctx.save();
                 ctx.translate(b.x, b.y);
                 if (b.rotOff) ctx.rotate(b.rotOff);
                 ctx.fillStyle = isSel ? '#fde047' : isHov ? '#ffffff' : st.fill;
-                ctx.globalAlpha = isSel || isHov ? 0.95 : 0.84;
+                ctx.globalAlpha = muted ? 0.25 : (isSel || isHov ? 0.95 : 0.84);
                 ctx.fillRect(-b.w * 0.5, -b.d * 0.5, b.w, b.d);
-                ctx.globalAlpha = 1.0;
+                ctx.globalAlpha = muted ? 0.25 : 1.0;
 
                 ctx.strokeStyle = isSel ? '#ffffff' : st.stroke;
                 ctx.lineWidth = (isSel || isHov ? 2.2 : 0.9) / scale;
@@ -502,6 +540,24 @@ export function createCityMapController(canvas, mapData, { onSelect, onHover } =
                 ctx.lineWidth = 1;
                 ctx.strokeRect(sx - tw * 0.5, sy - 8, tw, 16);
                 ctx.fillStyle = b.type === 'library' ? '#99f6e4' : isCivic ? '#67e8f9' : '#fde68a';
+                ctx.fillText(text, sx, sy + 0.5);
+            }
+        }
+
+        // Owned House Block Callout Pills (Master Architect Block Picker)
+        if (blockPicker && blockPicker.ownedBlocks && blockPicker.ownedBlocks.size) {
+            for (let i = 0; i < mapData.blocks.length; i++) {
+                const blk = mapData.blocks[i];
+                if (!blockPicker.ownedBlocks.has(blk.key)) continue;
+                const { sx, sy } = cityToScreen(blk.bx, blk.by);
+                const text = 'YOUR HOME';
+                const tw = ctx.measureText(text).width + 12;
+                ctx.fillStyle = 'rgba(6, 78, 59, 0.94)';
+                ctx.fillRect(sx - tw * 0.5, sy - 9, tw, 18);
+                ctx.strokeStyle = '#fbbf24';
+                ctx.lineWidth = 1.5;
+                ctx.strokeRect(sx - tw * 0.5, sy - 9, tw, 18);
+                ctx.fillStyle = '#fef08a';
                 ctx.fillText(text, sx, sy + 0.5);
             }
         }
@@ -624,12 +680,22 @@ export function createCityMapController(canvas, mapData, { onSelect, onHover } =
         setSelected(id, centerOnEntity = false) {
             state.selectedId = id;
             if (centerOnEntity && id) {
-                const all = [...mapData.buildings, ...mapData.parks, ...mapData.plots];
-                const found = all.find(it => it.id === id);
-                if (found) {
-                    state.panX = found.x;
-                    state.panY = found.y;
-                    state.zoom = Math.max(state.zoom, 2.4);
+                if (blockPicker) {
+                    const found = mapData.blocks.find(b => b.id === id || b.key === id);
+                    if (found) {
+                        state.selectedId = found.id;
+                        state.panX = found.bx;
+                        state.panY = found.by;
+                        state.zoom = Math.max(state.zoom, 2.4);
+                    }
+                } else {
+                    const all = [...mapData.buildings, ...mapData.parks, ...mapData.plots];
+                    const found = all.find(it => it.id === id);
+                    if (found) {
+                        state.panX = found.x;
+                        state.panY = found.y;
+                        state.zoom = Math.max(state.zoom, 2.4);
+                    }
                 }
             }
             render();

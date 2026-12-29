@@ -8,6 +8,7 @@
 
 import * as THREE from 'three';
 import { CONFIG, SPEED_MODES, CLOUD_COROT } from './config.js';
+import { DEV_CONFIG } from './devMode.js';
 import {
     world,
     player,
@@ -62,6 +63,8 @@ import { updateInteriors, preloadBuildingInterior } from './world/interiors.js';
 import { updateHydrology } from './world/hydrology.js';
 import { updateDCOps } from './logistics/dcOps.js';
 import { updateCursorMode } from './ui/cursorMode.js';
+import { holodeck } from './world/holodeck/holodeckState.js';
+import { updateHolodeck } from './world/holodeck/holodeckEngine.js';
 
 let lastTime = performance.now();
 let truckDeckElev = 0;
@@ -109,6 +112,44 @@ function spawnPlayerInCityApartment() {
     }
 
     const apt = assignStarterApartment(startCity);
+
+    // Dev Mode convenience: spawn directly on City Hall's front civic plaza facing the grand portico!
+    const cityHall = DEV_CONFIG.spawnAtCityHall && startCity.buildings
+        ? startCity.buildings.find(b => b.type === 'city_hall')
+        : null;
+    if (cityHall) {
+        const ca = Math.cos(startCity.a);
+        const sa = Math.sin(startCity.a);
+        const originS = cityHall.originS != null ? cityHall.originS : (startCity.sc + cityHall.lx * ca - cityHall.ly * sa);
+        const originZ = cityHall.originZ != null ? cityHall.originZ : (startCity.zc + cityHall.lx * sa + cityHall.ly * ca);
+        const rot = startCity.a + (cityHall.rotOff || 0);
+        const facing = cityHall.facing || 1;
+        const rc = Math.cos(rot);
+        const rs = Math.sin(rot);
+        const frontDist = 40.0; // Clear travertine forecourt between twin reflecting pools, facing grand stairs
+        const lz = frontDist * facing;
+        const spawnS = originS - lz * rs;
+        const spawnZ = originZ + lz * rc;
+
+        player.cylinder = startCity.cyl;
+        player.theta = startCity.thv + spawnS / CONFIG.RADIUS;
+        player.z = spawnZ;
+        // Look directly back toward City Hall's entrance `(dux = 0, duz = -1)`
+        const dlz = -facing;
+        player.yaw = Math.atan2(-dlz * rs, dlz * rc);
+        player.pitch = 0.04;
+        player.vh = 0;
+        player.onGround = true;
+
+        const baseH = (startCity.baseH || 0) + (cityHall.elevOff || 0);
+        const supH = getSupportHeight(player.theta, player.z, baseH + 1.0, 0.42);
+        const gAt = groundAt(player.theta, player.z);
+        player.h = Math.max(0, supH - gAt);
+
+        showToast('DEV SPAWN • City Hall Civic Plaza (Library & Civic District nearby)');
+        return;
+    }
+
     if (apt) {
         player.cylinder = apt.cyl;
         player.theta = apt.theta;
@@ -248,6 +289,14 @@ function animate() {
     const dt = Math.min((now - lastTime) / 1000, 0.05);
     lastTime = now;
 
+    // Isolated Sensory Deprivation Pod Holodeck Simulation Loop
+    if (holodeck.active && holodeck.scene) {
+        updateCursorMode();
+        updateHolodeck(dt);
+        world.renderer.render(holodeck.scene, world.camera);
+        return;
+    }
+
     // Counter-rotate twin O'Neill cylinders
     world.cylAGroup.rotation.z += CONFIG.OMEGA * dt;
     world.cylBGroup.rotation.z -= CONFIG.OMEGA * dt;
@@ -262,7 +311,7 @@ function animate() {
     updateInterCylinderShuttles(dt);
 
     let moveSpeed = SPEED_MODES[uiState.speedModeIndex].speed;
-    if (keys['ShiftLeft'] || keys['ShiftRight']) moveSpeed *= 4.0;
+    if (keys['ShiftLeft'] || keys['ShiftRight']) moveSpeed *= 1.8;
 
     if (!uiState.isExteriorView) {
         updateWorldStreaming();
@@ -336,18 +385,26 @@ function animate() {
                         right /= mag;
                         const cosY = Math.cos(player.yaw);
                         const sinY = Math.sin(player.yaw);
-                        const dz = (forward * cosY + right * sinY) * moveSpeed * dt;
-                        const ds = (-forward * sinY + right * cosY) * moveSpeed * dt;
-                        const nz = Math.max(-CONFIG.LENGTH / 2 + 40, Math.min(CONFIG.LENGTH / 2 - 40, player.z + dz));
-                        const nt = player.theta - ds / CONFIG.RADIUS;
+                        const totalDz = (forward * cosY + right * sinY) * moveSpeed * dt;
+                        const totalDs = (-forward * sinY + right * cosY) * moveSpeed * dt;
+                        const moveDist = Math.hypot(totalDz, totalDs);
+                        const substeps = moveSpeed > 40 ? 1 : Math.max(1, Math.min(12, Math.ceil(moveDist / 0.35)));
+                        const stepDz = totalDz / substeps;
+                        const stepDs = totalDs / substeps;
 
-                        if (moveSpeed > 40 || !isBlocked3D(nt, nz, prevAbsElev, 0.45, 1.75)) {
-                            player.z = nz;
-                            player.theta = nt;
-                        } else if (!isBlocked3D(player.theta, nz, prevAbsElev, 0.45, 1.75)) {
-                            player.z = nz;
-                        } else if (!isBlocked3D(nt, player.z, prevAbsElev, 0.45, 1.75)) {
-                            player.theta = nt;
+                        for (let si = 0; si < substeps; si++) {
+                            const curStepElev = groundAt(player.theta, player.z) + player.h;
+                            const nz = Math.max(-CONFIG.LENGTH / 2 + 40, Math.min(CONFIG.LENGTH / 2 - 40, player.z + stepDz));
+                            const nt = player.theta - stepDs / CONFIG.RADIUS;
+
+                            if (moveSpeed > 40 || !isBlocked3D(nt, nz, curStepElev, 0.45, 1.75)) {
+                                player.z = nz;
+                                player.theta = nt;
+                            } else if (!isBlocked3D(player.theta, nz, curStepElev, 0.45, 1.75)) {
+                                player.z = nz;
+                            } else if (!isBlocked3D(nt, player.z, curStepElev, 0.45, 1.75)) {
+                                player.theta = nt;
+                            }
                         }
                     }
 

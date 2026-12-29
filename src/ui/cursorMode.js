@@ -240,11 +240,11 @@ export function openDevicePanel({ id, title, subtitle = '', widthClass = 'max-w-
 
     const card = document.createElement('div');
     card.className =
-        `hud-panel rounded-2xl p-5 w-full ${widthClass} border border-sky-400/40 ` +
+        `hud-panel rounded-2xl p-5 w-full ${widthClass} max-h-[88vh] flex flex-col border border-sky-400/40 ` +
         'pointer-events-auto shadow-2xl text-slate-100';
 
     const header = document.createElement('div');
-    header.className = 'flex items-start justify-between gap-3 pb-3 mb-4 border-b border-slate-700/70';
+    header.className = 'flex items-start justify-between gap-3 pb-3 mb-3 border-b border-slate-700/70 shrink-0';
     header.innerHTML =
         '<div class="min-w-0">' +
         `<div class="text-sm font-bold tracking-wide text-sky-200 truncate">${title}</div>` +
@@ -255,10 +255,10 @@ export function openDevicePanel({ id, title, subtitle = '', widthClass = 'max-w-
         'text-sm font-bold transition cursor-pointer shrink-0">&times;</button>';
 
     const body = document.createElement('div');
-    body.className = 'space-y-4';
+    body.className = 'space-y-4 flex-1 min-h-0 overflow-y-auto pr-0.5';
 
     const footer = document.createElement('div');
-    footer.className = 'mt-5 pt-3 border-t border-slate-700/70 flex items-center justify-between gap-2';
+    footer.className = 'mt-4 pt-3 border-t border-slate-700/70 flex items-center justify-between gap-2 shrink-0';
     footer.innerHTML =
         '<button type="button" data-keep-cursor class="px-3 py-1.5 rounded-lg bg-slate-800/80 ' +
         'hover:bg-slate-700 text-xs font-semibold text-slate-200 border border-slate-600/60 ' +

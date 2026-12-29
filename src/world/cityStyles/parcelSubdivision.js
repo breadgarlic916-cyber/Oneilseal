@@ -18,7 +18,7 @@ import { pointInPolygon } from './planarGraph.js';
  * Exact 2D Separating Axis Theorem (SAT) overlap test between two Oriented Bounding Boxes
  * `{ cx, cy, hw, hd, cb, sb }` expanded by `pad` meters on each side.
  */
-function obbOverlaps(a, b, pad = 0) {
+export function obbOverlaps(a, b, pad = 0) {
     const dx = b.cx - a.cx;
     const dy = b.cy - a.cy;
     const axes = [
@@ -53,7 +53,7 @@ function distToSeg(px, py, a, b) {
  * Verify every corner of an OBB (expanded slightly by `insetMargin`) lies inside `curbPts` and
  * stays at least `otherEdgeClear` meters away from every curb edge OTHER than its own front edge.
  */
-function obbFitsCurbPolygon(obb, curbPts, frontEdgeIdx, otherEdgeClear = 3.2) {
+export function obbFitsCurbPolygon(obb, curbPts, frontEdgeIdx, otherEdgeClear = 3.2) {
     const corners = [
         [obb.cx + obb.hw * obb.cb - obb.hd * obb.sb, obb.cy + obb.hw * obb.sb + obb.hd * obb.cb],
         [obb.cx - obb.hw * obb.cb - obb.hd * obb.sb, obb.cy - obb.hw * obb.sb + obb.hd * obb.cb],

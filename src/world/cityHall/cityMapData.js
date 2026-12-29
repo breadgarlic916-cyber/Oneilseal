@@ -98,6 +98,7 @@ export function buildCityCartographyData(c) {
         districtCounts[distKey] = (districtCounts[distKey] || 0) + 1;
 
         blocks.push({
+            id: `block:${blk.key}`,
             key: blk.key,
             i: blk.i,
             j: blk.j,
@@ -111,7 +112,9 @@ export function buildCityCartographyData(c) {
             zone: blk.zone,
             district: distKey,
             parkStyle: blk.parkStyle || 'oval',
-            plot: blk.plot || null
+            plot: blk.plot || null,
+            plotCount: blk.plotCount || 0,
+            rawBlock: blk
         });
 
         if (blk.zone === 'park') {
