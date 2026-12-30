@@ -613,8 +613,7 @@ export function planGreenwayTrail32km(V) {
         }
     }
 
-    // Detect exact Cedar Arch River-Crossing Bridge locations + Dual-Side Screening metadata!
-    const bridges = [];
+    // Detect Dual-Side Screening metadata + curved-trail arc-length `cum`!
     const pts = [];
     let cum = 0;
     for (let i = 0; i < rawPts.length; i++) {
@@ -635,25 +634,72 @@ export function planGreenwayTrail32km(V) {
         }
 
         pts.push({ s, z, cum, screenWest, screenEast });
+    }
 
-        if (i > 0) {
-            const prev = rawPts[i - 1];
-            const d0 = prev[0] - riverS(prev[1], V.rs);
-            const d1 = s - riverS(z, V.rs);
-            if ((d0 <= 0 && d1 >= 0) || (d0 >= 0 && d1 <= 0)) {
-                const frac = Math.abs(d0) / (Math.abs(d0) + Math.abs(d1) || 1);
-                const bs = prev[0] + (s - prev[0]) * frac;
-                const bz = prev[1] + (z - prev[1]) * frac;
-                const bHead = Math.atan2(z - prev[1], s - prev[0]);
-                if (!bridges.length || Math.abs(bz - bridges[bridges.length - 1].z) > 600) {
-                    bridges.push({
-                        id: `GWB-${V.cyl}-${V.v + 1}-${bridges.length + 1}`,
-                        s: bs,
-                        z: bz,
-                        head: bHead,
-                        spanLen: 72
-                    });
+    // Exact piecewise-linear sampler along `pts` by arc-length `cum`
+    const samplePtsAtCum = (targetCum) => {
+        if (!pts.length) return { s: 0, z: 0 };
+        if (targetCum <= pts[0].cum) return { s: pts[0].s, z: pts[0].z };
+        const last = pts[pts.length - 1];
+        if (targetCum >= last.cum) return { s: last.s, z: last.z };
+        let lo = 0, hi = pts.length - 1;
+        while (lo + 1 < hi) {
+            const mid = (lo + hi) >> 1;
+            if (pts[mid].cum <= targetCum) lo = mid; else hi = mid;
+        }
+        const a = pts[lo], b = pts[hi];
+        const span = Math.max(1e-5, b.cum - a.cum);
+        const f = (targetCum - a.cum) / span;
+        return { s: a.s + (b.s - a.s) * f, z: a.z + (b.z - a.z) * f };
+    };
+
+    // Detect exact curved-trail River-Crossing Bridges strictly along `pts` arc-length `cum`!
+    const bridges = [];
+    for (let i = 1; i < pts.length; i++) {
+        const prev = pts[i - 1];
+        const cur = pts[i];
+        const d0 = prev.s - riverS(prev.z, V.rs);
+        const d1 = cur.s - riverS(cur.z, V.rs);
+        if ((d0 <= 0 && d1 >= 0) || (d0 >= 0 && d1 <= 0)) {
+            const frac = Math.abs(d0) / (Math.abs(d0) + Math.abs(d1) || 1);
+            const crossCum = prev.cum + (cur.cum - prev.cum) * frac;
+            const bz = prev.z + (cur.z - prev.z) * frac;
+            if (!bridges.length || Math.abs(bz - bridges[bridges.length - 1].z) > 600) {
+                // Walk outward along the ACTUAL curved trail `pts` until clearing the water channel
+                // & immediate shoreline (`|s - riverS| >= 30.0 m`) on both banks!
+                const findBankCum = (dir) => {
+                    for (let du = 16; du <= 150; du += 2) {
+                        const p = samplePtsAtCum(crossCum + dir * du);
+                        if (Math.abs(p.s - riverS(p.z, V.rs)) >= 30.0) return crossCum + dir * du;
+                    }
+                    return crossCum + dir * 75;
+                };
+                let cumStart = findBankCum(-1) - 4.0;
+                let cumEnd = findBankCum(1) + 4.0;
+                const rawSpan = cumEnd - cumStart;
+                if (rawSpan < 68) {
+                    const pad = (68 - rawSpan) * 0.5;
+                    cumStart -= pad;
+                    cumEnd += pad;
+                } else if (rawSpan > 180) {
+                    const midC = (cumStart + cumEnd) * 0.5;
+                    cumStart = midC - 90;
+                    cumEnd = midC + 90;
                 }
+                const cumMid = (cumStart + cumEnd) * 0.5;
+                const midPt = samplePtsAtCum(cumMid);
+                const pA = samplePtsAtCum(cumMid - 4);
+                const pB = samplePtsAtCum(cumMid + 4);
+                bridges.push({
+                    id: `GWB-${V.cyl}-${V.v + 1}-${bridges.length + 1}`,
+                    s: midPt.s,
+                    z: midPt.z,
+                    head: Math.atan2(pB.z - pA.z, pB.s - pA.s),
+                    cumStart,
+                    cumEnd,
+                    cumMid,
+                    spanLen: cumEnd - cumStart
+                });
             }
         }
     }
@@ -667,12 +713,14 @@ export function planGreenwayTrail32km(V) {
         const mid = sub[Math.floor(sub.length * 0.5)];
         const zStart = sub[0].z;
         const zEnd = sub[sub.length - 1].z;
+        const cumStartCh = sub[0].cum;
+        const cumEndCh = sub[sub.length - 1].cum;
         const isStartChunk = i === 0;
         const isLastChunk = end >= pts.length - 1;
-        // Half-open ownership `[zStart, zEnd)` guarantees ZERO duplicate bridges at chunk seams!
-        const chunkBridges = bridges.filter(b => b.z >= zStart && (isLastChunk ? b.z <= zEnd : b.z < zEnd));
+        // Half-open ownership by `cumMid` guarantees ZERO duplicate bridges at chunk seams!
+        const chunkBridges = bridges.filter(b => b.cumMid >= cumStartCh && (isLastChunk ? b.cumMid <= cumEndCh : b.cumMid < cumEndCh));
         // Wider proximity list so adjacent chunks smoothly lift their path ribbons onto seam-border bridges
-        const approachBridges = bridges.filter(b => b.z >= zStart - 95 && b.z <= zEnd + 95);
+        const approachBridges = bridges.filter(b => b.cumEnd + 45 >= cumStartCh && b.cumStart - 45 <= cumEndCh);
         chunks.push({
             id: `GW-${V.cyl}-${V.v + 1}-${chunks.length}`,
             cyl: V.cyl,

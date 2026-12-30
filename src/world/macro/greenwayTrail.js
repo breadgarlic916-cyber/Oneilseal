@@ -19,30 +19,64 @@ import { getCityAssets, placeAt, positionOnCylinder, mkInst, mkLamps, addTrees }
 import { createParkChargerGroup, getParkChargerSharedAssets } from '../cityBlocks/parkChargers.js';
 import { buildTrailheadPlaza } from '../spawnPlaza.js';
 
-const BRIDGE_APPROACH_LEN = 36.0;
-const BRIDGE_LIFT = 2.10; // Smoothly rises +2.10 m above valley floor (+5.10 m abs -> ~6 m over river!)
+const BRIDGE_APPROACH_LEN = 28.0;
+const BRIDGE_LIFT = 2.00; // Smoothly rises +2.00 m above valley floor (+5.00 m abs -> ~6 m over river!)
 
-function getBridgeArchBoost(chunk, s, z) {
+/**
+ * Exact arc-length (`cum`) bridge elevation boost following the ACTUAL curved 32 km trail!
+ */
+function getBridgeLiftByCum(chunk, cum) {
     const list = (chunk.approachBridges && chunk.approachBridges.length) ? chunk.approachBridges : chunk.bridges;
-    if (!list || !list.length) return 0;
+    if (!list || !list.length || cum == null) return 0;
     let best = 0;
     for (let i = 0; i < list.length; i++) {
         const br = list[i];
-        const dx = s - br.s;
-        const dz = z - br.z;
-        const cs = Math.cos(br.head);
-        const sn = Math.sin(br.head);
-        const uAlong = Math.abs(dx * cs + dz * sn);
-        const uCross = Math.abs(-dx * sn + dz * cs);
-        const halfSpan = br.spanLen * 0.5;
-        const halfTotal = halfSpan + BRIDGE_APPROACH_LEN;
-        if (uAlong < halfTotal && uCross < 22.0) {
-            const lift = 1 - sstep(halfSpan, halfTotal, uAlong);
-            const hBoost = lift * BRIDGE_LIFT;
-            if (hBoost > best) best = hBoost;
+        let lift = 0;
+        if (cum >= br.cumStart && cum <= br.cumEnd) {
+            lift = 1.0;
+        } else if (cum >= br.cumStart - BRIDGE_APPROACH_LEN && cum < br.cumStart) {
+            lift = sstep(br.cumStart - BRIDGE_APPROACH_LEN, br.cumStart, cum);
+        } else if (cum > br.cumEnd && cum <= br.cumEnd + BRIDGE_APPROACH_LEN) {
+            lift = 1 - sstep(br.cumEnd, br.cumEnd + BRIDGE_APPROACH_LEN, cum);
         }
+        if (lift > best) best = lift;
     }
     return best;
+}
+
+function getBridgeArchBoost(chunk, cum) {
+    return getBridgeLiftByCum(chunk, cum) * BRIDGE_LIFT;
+}
+
+/**
+ * Sample exact `(s, z)` and smooth unit perpendicular `(nx, nz)` along `V.greenway.pts` at arc-length `targetCum`.
+ * Uses the exact same piecewise-linear centerline as `buildTrackRibbon` so curved bridges align to 0.000 m!
+ */
+function sampleGreenwayTrailAtCum(V, targetCum) {
+    const pts = V && V.greenway && V.greenway.pts;
+    if (!pts || !pts.length) return { s: 0, z: 0, ds: 0, dz: 1, nx: 1, nz: 0, head: Math.PI * 0.5 };
+    const evalPos = (c) => {
+        if (c <= pts[0].cum) return { s: pts[0].s, z: pts[0].z };
+        const last = pts[pts.length - 1];
+        if (c >= last.cum) return { s: last.s, z: last.z };
+        let lo = 0, hi = pts.length - 1;
+        while (lo + 1 < hi) {
+            const mid = (lo + hi) >> 1;
+            if (pts[mid].cum <= c) lo = mid; else hi = mid;
+        }
+        const a = pts[lo], b = pts[hi];
+        const span = Math.max(1e-5, b.cum - a.cum);
+        const f = (c - a.cum) / span;
+        return { s: a.s + (b.s - a.s) * f, z: a.z + (b.z - a.z) * f };
+    };
+    const p = evalPos(targetCum);
+    const p0 = evalPos(targetCum - 3.5);
+    const p1 = evalPos(targetCum + 3.5);
+    const ds = p1.s - p0.s;
+    const dz = p1.z - p0.z;
+    const len = Math.hypot(ds, dz) || 1;
+    // Matches `buildTrackRibbon`: `+lat` uses `(nx = dz/len, nz = -ds/len)`
+    return { s: p.s, z: p.z, ds: ds / len, dz: dz / len, nx: dz / len, nz: -ds / len, head: Math.atan2(dz, ds) };
 }
 
 function buildTrackRibbon(grp, thv, pts, lat0, lat1, mat, vScale, hFn, yOffFn = 0.16) {
@@ -67,7 +101,7 @@ function buildTrackRibbon(grp, thv, pts, lat0, lat1, mat, vScale, hFn, yOffFn = 
 
         const s0 = cur.s + nx * lat0, z0 = cur.z + nz * lat0;
         const s1 = cur.s + nx * lat1, z1 = cur.z + nz * lat1;
-        const hSec = Math.max(hFn(s0, z0), hFn(cur.s, cur.z), hFn(s1, z1));
+        const hSec = Math.max(hFn(s0, z0, cur.cum), hFn(cur.s, cur.z, cur.cum), hFn(s1, z1, cur.cum));
         const yOff = typeof yOffFn === 'function' ? yOffFn(cur, s0, z0, s1, z1) : yOffFn;
         const rr = R - (hSec + yOff);
 
@@ -132,9 +166,11 @@ export function buildGreenwayChunk(chunk, parent) {
         const segMidS = (a.s + b.s) * 0.5;
         const segMidZ = (a.z + b.z) * 0.5;
         const brList = (chunk.approachBridges && chunk.approachBridges.length) ? chunk.approachBridges : chunk.bridges;
-        const nearBr = brList && brList.some(br =>
-            Math.hypot(segMidS - br.s, segMidZ - br.z) < br.spanLen * 0.5 + BRIDGE_APPROACH_LEN + 85
-        );
+        const segCumMid = ((a.cum || 0) + (b.cum || 0)) * 0.5;
+        const nearBr = (brList && brList.some(br =>
+            segCumMid >= br.cumStart - BRIDGE_APPROACH_LEN - 70 &&
+            segCumMid <= br.cumEnd + BRIDGE_APPROACH_LEN + 70
+        )) || Math.abs(segMidS - riverS(segMidZ, V.rs)) < 85;
         const nearHw = hwDistAt(segMidS, segMidZ) < 95;
         const steps = (nearBr || nearHw) ? 25 : 5;
         for (let k = 0; k < steps; k++) {
@@ -195,10 +231,10 @@ export function buildGreenwayChunk(chunk, parent) {
         });
     }
 
-    const hAt = (s, z) => {
+    const hAt = (s, z, cum = null) => {
         const gH = renderedTerrainH(V, s, z);
-        const boost = getBridgeArchBoost(chunk, s, z);
-        if (boost > 0.05) {
+        const boost = getBridgeArchBoost(chunk, cum);
+        if (boost > 0.02) {
             return Math.max(gH, DATUM.VALLEY_H + boost);
         }
         return Math.max(DATUM.VALLEY_H - 0.1, gH);
@@ -255,7 +291,7 @@ export function buildGreenwayChunk(chunk, parent) {
                 if (ci <= 2 || ci >= dense.length - 3) continue;
                 const pt = dense[ci];
                 const rvD = Math.abs(pt.s - riverS(pt.z, V.rs));
-                if (rvD > 78 && pt.hwD > 42 && getBridgeArchBoost(chunk, pt.s, pt.z) < 0.05) {
+                if (rvD > 78 && pt.hwD > 42 && getBridgeArchBoost(chunk, pt.cum) < 0.05) {
                     chargerIdx = ci;
                     break;
                 }
@@ -293,7 +329,7 @@ export function buildGreenwayChunk(chunk, parent) {
         const cCum = cur.cum || 0;
 
         const rvD = Math.abs(cur.s - riverS(cur.z, V.rs));
-        const overRiver = cur.nearBr || rvD < 48 || getBridgeArchBoost(chunk, cur.s, cur.z) > 0.05;
+        const overRiver = cur.nearBr || rvD < 48 || getBridgeArchBoost(chunk, cur.cum) > 0.05;
         const inHighway = cur.hwD < 30;
         const inPlaza = nearPlazaDist(cur.s, cur.z) < 42;
         if (overRiver || inHighway || inPlaza) {
@@ -428,7 +464,9 @@ export function buildGreenwayChunk(chunk, parent) {
         });
     }
 
-    // 3. Signature Cedar & Smooth Continuous Steel Arch River-Crossing Bridges + Solid Walkable Approach Ramps!
+    // 3. Horizontally-Curved Cedar & Steel Arch River-Crossing Bridges following the EXACT 32 km Trail!
+    //    Every cross-section (cedar deck, approach stone, arch ribs, guardrails & colliders) bends
+    //    strictly along `sampleGreenwayTrailAtCum(V, cum)` -> ZERO trail drift, ZERO misaligned rails!
     const R = CONFIG.RADIUS;
     const cylVtx = (s, z, h) => {
         const th = thv + s / R;
@@ -460,6 +498,7 @@ export function buildGreenwayChunk(chunk, parent) {
         }
     };
 
+    const cedarDeckVerts = [];
     const archSteelVerts = [];
     const approachStoneVerts = [];
     const approachRailVerts = [];
@@ -467,157 +506,316 @@ export function buildGreenwayChunk(chunk, parent) {
 
     for (let bi = 0; bi < chunk.bridges.length; bi++) {
         const br = chunk.bridges[bi];
-        const deckY = DATUM.VALLEY_H + BRIDGE_LIFT; // +5.10 m abs (~6–8 m clear above river surface!)
-        const cs = Math.cos(br.head);
-        const sn = Math.sin(br.head);
-        const nx = -sn;
-        const nz = cs;
-        const span = br.spanLen;
-        const halfSpan = span * 0.5;
-        const halfTotal = halfSpan + BRIDGE_APPROACH_LEN;
-        const ptOnBr = (uAlong, lat, h) => cylVtx(br.s + cs * uAlong + nx * lat, br.z + sn * uAlong + nz * lat, h);
+        const deckY = DATUM.VALLEY_H + BRIDGE_LIFT;
+        const span = Math.max(40, br.cumEnd - br.cumStart);
+        const ptAtCum = (cVal, lat, h) => {
+            const tr = sampleGreenwayTrailAtCum(V, cVal);
+            return cylVtx(tr.s + tr.nx * lat, tr.z + tr.nz * lat, h);
+        };
 
-        // Main Center Cedar Bridge Deck & Structural Stringers (top strictly below +0.18 path ribbons!)
-        boxes.push([br.s, br.z, span + 0.6, 0.52, 12.2, deckY - 0.44, br.head, '#b48a60']);
-        // Walkable/rideable main deck collider matching approach ramp colliders (`deckY + 0.16`) seamlessly!
-        boxCols.push(br.s, br.z, halfSpan + 0.3, 6.05, deckY - 0.55, deckY + 0.16, cs, sn);
+        // 3A. Continuous Horizontally-Curved Cedar Main Bridge Deck (`br.cumStart .. br.cumEnd`)
+        const N_MAIN = Math.max(18, Math.ceil(span / 3.2));
+        const cedarRings = [];
+        const mainRailL = [];
+        const mainRailR = [];
+        const mainCapL = [];
+        const mainCapR = [];
+        let prevMainTr = null;
 
-        // Twin Smooth Continuous Curved Steel Arch Ribs (28 tangent-aligned segments -> zero stepping!)
+        for (let k = 0; k <= N_MAIN; k++) {
+            const f = k / N_MAIN;
+            const cVal = br.cumStart + span * f;
+            const tr = sampleGreenwayTrailAtCum(V, cVal);
+            const pAt = (lat, h) => cylVtx(tr.s + tr.nx * lat, tr.z + tr.nz * lat, h);
+
+            // Solid curved cedar bridge box (`y = deckY - 0.50 .. deckY + 0.08`, strictly below +0.18 path ribbons!)
+            cedarRings.push([
+                pAt(-6.18, deckY - 0.50),
+                pAt( 6.18, deckY - 0.50),
+                pAt( 6.18, deckY + 0.14),
+                pAt( 5.82, deckY + 0.14),
+                pAt( 5.82, deckY + 0.06),
+                pAt(-5.82, deckY + 0.06),
+                pAt(-5.82, deckY + 0.14),
+                pAt(-6.18, deckY + 0.14)
+            ]);
+
+            // Clean curved steel side guardrails hugging the exact outer trail edges (`±5.84..±6.08`)
+            for (const [rArr, cArr, l0, l1] of [
+                [mainRailL, mainCapL, -6.08, -5.84],
+                [mainRailR, mainCapR,  5.84,  6.08]
+            ]) {
+                rArr.push([pAt(l0, deckY + 0.04), pAt(l1, deckY + 0.04), pAt(l1, deckY + 1.06), pAt(l0, deckY + 1.06)]);
+                cArr.push([pAt(l0 - 0.03, deckY + 1.06), pAt(l1 + 0.03, deckY + 1.06), pAt(l1 + 0.03, deckY + 1.16), pAt(l0 - 0.03, deckY + 1.16)]);
+            }
+
+            if (prevMainTr) {
+                const ds = tr.s - prevMainTr.s;
+                const dz = tr.z - prevMainTr.z;
+                const segL = Math.hypot(ds, dz);
+                if (segL > 0.05) {
+                    const cs = ds / segL, sn = dz / segL;
+                    const ms = (tr.s + prevMainTr.s) * 0.5;
+                    const mz = (tr.z + prevMainTr.z) * 0.5;
+                    boxCols.push(ms, mz, segL * 0.5 + 0.35, 6.08, deckY - 0.55, deckY + 0.16, cs, sn);
+                    const rnx = sn, rnz = -cs;
+                    for (const side of [-1, 1]) {
+                        boxCols.push(ms + rnx * (side * 5.96), mz + rnz * (side * 5.96), segL * 0.5 + 0.30, 0.22, deckY, deckY + 1.16, cs, sn);
+                    }
+                }
+            }
+            prevMainTr = tr;
+        }
+        addExtrudedTube(cedarDeckVerts, cedarRings);
+        addExtrudedTube(approachRailVerts, mainRailL);
+        addExtrudedTube(approachRailVerts, mainRailR);
+        addExtrudedTube(approachCapVerts, mainCapL);
+        addExtrudedTube(approachCapVerts, mainCapR);
+
+        // 3B. Twin Horizontally-Curved Steel Arch Ribs, Suspender Rods & Bank Abutments (`±5.96 m`)
+        const ARCH_SEGS = 28;
+        const ARCH_PEAK = Math.min(6.4, Math.max(4.6, span * 0.055));
         for (const side of [-1, 1]) {
-            const latRail = side * 5.95;
-            const rs = br.s + nx * latRail;
-            const rz = br.z + nz * latRail;
-            // Main span bridge side guardrails & collider
-            metals.push([rs, rz, span + 0.4, 1.02, 0.24, deckY + 0.04, br.head, '#475569']);
-            metals.push([rs, rz, span + 0.4, 0.10, 0.30, deckY + 1.06, br.head, '#cbd5e1']);
-            boxCols.push(rs, rz, halfSpan + 0.2, 0.22, deckY, deckY + 1.14, cs, sn);
-
-            // Continuous 28-segment smooth parabolic/cosine arch rib tube (`0.46 m` tall × `0.44 m` wide)
-            const ARCH_SEGS = 28;
-            const ARCH_PEAK = 5.6;
+            const latRail = side * 5.96;
             const halfTubeH = 0.24;
             const halfTubeW = 0.22;
             const archRings = [];
             for (let k = 0; k <= ARCH_SEGS; k++) {
                 const u = -0.5 + k / ARCH_SEGS;
-                const uAlong = u * span;
+                const cVal = br.cumMid + u * span;
                 const yMid = deckY + Math.cos(u * Math.PI) * ARCH_PEAK + 0.22;
                 const dyDu = -(Math.PI * ARCH_PEAK / span) * Math.sin(u * Math.PI);
                 const tLen = Math.hypot(1, dyDu) || 1;
-                // In-plane unit normal perpendicular to the smooth arch curve
                 const nu = -dyDu / tLen;
                 const ny = 1 / tLen;
-
-                const uBot = uAlong - nu * halfTubeH, yBot = yMid - ny * halfTubeH;
-                const uTop = uAlong + nu * halfTubeH, yTop = yMid + ny * halfTubeH;
+                const cBot = cVal - nu * halfTubeH, yBot = yMid - ny * halfTubeH;
+                const cTop = cVal + nu * halfTubeH, yTop = yMid + ny * halfTubeH;
                 archRings.push([
-                    ptOnBr(uBot, latRail - halfTubeW, yBot),
-                    ptOnBr(uBot, latRail + halfTubeW, yBot),
-                    ptOnBr(uTop, latRail + halfTubeW, yTop),
-                    ptOnBr(uTop, latRail - halfTubeW, yTop)
+                    ptAtCum(cBot, latRail - halfTubeW, yBot),
+                    ptAtCum(cBot, latRail + halfTubeW, yBot),
+                    ptAtCum(cTop, latRail + halfTubeW, yTop),
+                    ptAtCum(cTop, latRail - halfTubeW, yTop)
                 ]);
             }
             addExtrudedTube(archSteelVerts, archRings);
 
-            // Clean vertical steel suspender hanger rods meeting the exact smooth arch curve
+            // Vertical suspender hanger rods strictly following the curved bridge rail
             for (let hi = -4; hi <= 4; hi++) {
                 const u = hi * 0.1;
-                const uAlong = u * span;
+                const cVal = br.cumMid + u * span;
+                const tr = sampleGreenwayTrailAtCum(V, cVal);
                 const yArch = deckY + Math.cos(u * Math.PI) * ARCH_PEAK + 0.12;
                 const rodH = Math.max(0.4, yArch - deckY);
-                const hs = rs + cs * uAlong;
-                const hz = rz + sn * uAlong;
-                metals.push([hs, hz, 0.12, rodH, 0.12, deckY + 0.04, br.head, '#94a3b8']);
+                metals.push([tr.s + tr.nx * latRail, tr.z + tr.nz * latRail, 0.12, rodH, 0.12, deckY + 0.04, tr.head, '#94a3b8']);
             }
 
-            // Anchored riverbank concrete abutments
-            for (const end of [-1, 1]) {
-                const abS = rs + cs * (end * (halfSpan - 1.2));
-                const abZ = rz + sn * (end * (halfSpan - 1.2));
-                boxes.push([abS, abZ, 3.8, (deckY + 0.06) - (-7.0), 2.4, -7.0, br.head, '#64748b']);
+            // Anchored riverbank concrete abutments cleanly at `br.cumStart` & `br.cumEnd`
+            for (const endCum of [br.cumStart + 1.2, br.cumEnd - 1.2]) {
+                const tr = sampleGreenwayTrailAtCum(V, endCum);
+                boxes.push([tr.s + tr.nx * latRail, tr.z + tr.nz * latRail, 3.6, (deckY + 0.06) - (-7.0), 2.2, -7.0, tr.head, '#64748b']);
             }
         }
 
-        // Solid Continuous Sloped Approach Ramps & Walkable/Rideable Colliders on BOTH ends (`dir = -1, +1`)
+        // 3C. Short, Clean, Curved Stone Approach Ramps (`28 m` each end) following the EXACT curved trail!
+        //     Guardrails taper cleanly to 0 halfway down the ramp (`lift = 0.28..0.85`) -> ZERO sloppy rails on flat grass!
         for (const dir of [-1, 1]) {
-            const N_RAMP = 14;
-            const u0 = dir < 0 ? -halfTotal : halfSpan;
-            const u1 = dir < 0 ? -halfSpan : halfTotal;
+            const N_RAMP = 12;
+            const c0 = dir < 0 ? (br.cumStart - BRIDGE_APPROACH_LEN) : br.cumEnd;
+            const c1 = dir < 0 ? br.cumStart : (br.cumEnd + BRIDGE_APPROACH_LEN);
             const rampBodyRings = [];
-            const railRingsL = [];
-            const railRingsR = [];
-            const capRingsL = [];
-            const capRingsR = [];
-
-            const evalApproachAt = (u) => {
-                const pS = br.s + cs * u;
-                const pZ = br.z + sn * u;
-                const gH = renderedTerrainH(V, pS, pZ);
-                const lift = 1 - sstep(halfSpan, halfTotal, Math.abs(u));
-                const hDeck = Math.max(gH, DATUM.VALLEY_H + lift * BRIDGE_LIFT);
-                const hBot = Math.min(DATUM.VALLEY_H - 1.6, gH - 2.0);
-                return { pS, pZ, gH, lift, hDeck, hBot };
-            };
+            const railL = [];
+            const railR = [];
+            const capL = [];
+            const capR = [];
+            let prevRamp = null;
 
             for (let k = 0; k <= N_RAMP; k++) {
                 const f = k / N_RAMP;
-                const u = u0 + (u1 - u0) * f;
-                const st = evalApproachAt(u);
-                // Solid grounded stone-concrete embankment & recessed under-deck (`hDeck - 0.10` strictly below ribbons!)
+                const cVal = c0 + (c1 - c0) * f;
+                const tr = sampleGreenwayTrailAtCum(V, cVal);
+                const gH = renderedTerrainH(V, tr.s, tr.z);
+                const lift = dir < 0 ? sstep(c0, c1, cVal) : (1 - sstep(c0, c1, cVal));
+                const hDeck = Math.max(gH, DATUM.VALLEY_H + lift * BRIDGE_LIFT);
+                const hBot = Math.min(DATUM.VALLEY_H - 2.2, gH - 2.5);
+                const pAt = (lat, h) => cylVtx(tr.s + tr.nx * lat, tr.z + tr.nz * lat, h);
+
                 rampBodyRings.push([
-                    ptOnBr(u, -6.18, st.hBot),
-                    ptOnBr(u,  6.18, st.hBot),
-                    ptOnBr(u,  6.18, st.hDeck + 0.14),
-                    ptOnBr(u,  5.82, st.hDeck + 0.14),
-                    ptOnBr(u,  5.82, st.hDeck - 0.10),
-                    ptOnBr(u, -5.82, st.hDeck - 0.10),
-                    ptOnBr(u, -5.82, st.hDeck + 0.14),
-                    ptOnBr(u, -6.18, st.hDeck + 0.14)
+                    pAt(-6.18, hBot),
+                    pAt( 6.18, hBot),
+                    pAt( 6.18, hDeck + 0.14),
+                    pAt( 5.82, hDeck + 0.14),
+                    pAt( 5.82, hDeck + 0.06),
+                    pAt(-5.82, hDeck + 0.06),
+                    pAt(-5.82, hDeck + 0.14),
+                    pAt(-6.18, hDeck + 0.14)
                 ]);
 
-                // Smoothly tapering continuous sloped steel approach guardrails on both edges
-                const rBlend = sstep(0.06, 0.35, st.lift);
-                const rH = 1.02 * rBlend;
-                for (const [rArr, cArr, lat0, lat1] of [
-                    [railRingsL, capRingsL, -6.10, -5.84],
-                    [railRingsR, capRingsR,  5.84,  6.10]
-                ]) {
-                    rArr.push([
-                        ptOnBr(u, lat0, st.hDeck + 0.04),
-                        ptOnBr(u, lat1, st.hDeck + 0.04),
-                        ptOnBr(u, lat1, st.hDeck + 0.04 + rH),
-                        ptOnBr(u, lat0, st.hDeck + 0.04 + rH)
-                    ]);
-                    cArr.push([
-                        ptOnBr(u, lat0 - 0.03, st.hDeck + 0.04 + rH),
-                        ptOnBr(u, lat1 + 0.03, st.hDeck + 0.04 + rH),
-                        ptOnBr(u, lat1 + 0.03, st.hDeck + 0.14 + rH),
-                        ptOnBr(u, lat0 - 0.03, st.hDeck + 0.14 + rH)
-                    ]);
-                }
-            }
-            addExtrudedTube(approachStoneVerts, rampBodyRings);
-            addExtrudedTube(approachRailVerts, railRingsL);
-            addExtrudedTube(approachRailVerts, railRingsR);
-            addExtrudedTube(approachCapVerts, capRingsL);
-            addExtrudedTube(approachCapVerts, capRingsR);
-
-            // Fine 2.5 m walkable & hoverbike-rideable deck & guardrail colliders (max step ~0.20 m!)
-            const N_COL = 15;
-            const du = (u1 - u0) / N_COL;
-            for (let k = 0; k < N_COL; k++) {
-                const um = u0 + (k + 0.5) * du;
-                const st = evalApproachAt(um);
-                const halfL = Math.abs(du) * 0.5 + 0.25;
-                boxCols.push(st.pS, st.pZ, halfL, 6.05, st.hBot, st.hDeck + 0.16, cs, sn);
-                if (st.lift > 0.18) {
-                    for (const side of [-1, 1]) {
-                        const rS = st.pS + nx * (side * 5.95);
-                        const rZ = st.pZ + nz * (side * 5.95);
-                        boxCols.push(rS, rZ, halfL, 0.22, st.hDeck, st.hDeck + 1.12, cs, sn);
+                // Guardrail ONLY on upper ramp (tapers cleanly to 0 before reaching flat ground!)
+                if (lift >= 0.25) {
+                    const rH = 1.02 * sstep(0.25, 0.72, lift);
+                    for (const [rArr, cArr, l0, l1] of [
+                        [railL, capL, -6.08, -5.84],
+                        [railR, capR,  5.84,  6.08]
+                    ]) {
+                        rArr.push([pAt(l0, hDeck + 0.04), pAt(l1, hDeck + 0.04), pAt(l1, hDeck + 0.04 + rH), pAt(l0, hDeck + 0.04 + rH)]);
+                        cArr.push([pAt(l0 - 0.03, hDeck + 0.04 + rH), pAt(l1 + 0.03, hDeck + 0.04 + rH), pAt(l1 + 0.03, hDeck + 0.14 + rH), pAt(l0 - 0.03, hDeck + 0.14 + rH)]);
                     }
                 }
+
+                if (prevRamp) {
+                    const ds = tr.s - prevRamp.s;
+                    const dz = tr.z - prevRamp.z;
+                    const segL = Math.hypot(ds, dz);
+                    if (segL > 0.05) {
+                        const cs = ds / segL, sn = dz / segL;
+                        const ms = (tr.s + prevRamp.s) * 0.5;
+                        const mz = (tr.z + prevRamp.z) * 0.5;
+                        const mTop = Math.max(hDeck, prevRamp.hDeck) + 0.16;
+                        const mBot = Math.min(hBot, prevRamp.hBot);
+                        boxCols.push(ms, mz, segL * 0.5 + 0.35, 6.08, mBot, mTop, cs, sn);
+                        if (Math.max(lift, prevRamp.lift) > 0.45) {
+                            const rnx = sn, rnz = -cs;
+                            for (const side of [-1, 1]) {
+                                boxCols.push(ms + rnx * (side * 5.96), mz + rnz * (side * 5.96), segL * 0.5 + 0.30, 0.22, mTop - 0.16, mTop + 0.98, cs, sn);
+                            }
+                        }
+                    }
+                }
+                prevRamp = { s: tr.s, z: tr.z, hDeck, hBot, lift };
             }
+            addExtrudedTube(approachStoneVerts, rampBodyRings);
+            if (railL.length >= 2) {
+                addExtrudedTube(approachRailVerts, railL);
+                addExtrudedTube(approachRailVerts, railR);
+                addExtrudedTube(approachCapVerts, capL);
+                addExtrudedTube(approachCapVerts, capR);
+            }
+        }
+    }
+
+    // 3D. Universal Solid Grounded Stone Embankment Safety Pass over remaining `ribbonPts`:
+    //     Welds face-to-face (`0.000 m` gap!) onto any adjacent bridge approach endpoint so no
+    //     slit or water gap can EVER appear between a bridge approach ramp and a stone causeway!
+    const allBr = (chunk.approachBridges && chunk.approachBridges.length) ? chunk.approachBridges : (chunk.bridges || []);
+    const findCoveringBridge = (cumVal) => {
+        for (let bi = 0; bi < allBr.length; bi++) {
+            const br = allBr[bi];
+            if (cumVal > br.cumStart - BRIDGE_APPROACH_LEN && cumVal < br.cumEnd + BRIDGE_APPROACH_LEN) {
+                return br;
+            }
+        }
+        return null;
+    };
+    const makeCausewayNodeAtCum = (cVal) => {
+        const tr = sampleGreenwayTrailAtCum(V, cVal);
+        const gL = renderedTerrainH(V, tr.s - tr.nx * 5.8, tr.z - tr.nz * 5.8);
+        const gC = renderedTerrainH(V, tr.s, tr.z);
+        const gR = renderedTerrainH(V, tr.s + tr.nx * 5.8, tr.z + tr.nz * 5.8);
+        const gMin = Math.min(gL, gC, gR);
+        const hDeck = Math.max(gC, DATUM.VALLEY_H + getBridgeArchBoost(chunk, cVal));
+        return {
+            s: tr.s,
+            z: tr.z,
+            nx: tr.nx,
+            nz: tr.nz,
+            hDeck,
+            hBot: Math.min(DATUM.VALLEY_H - 2.2, gMin - 2.5)
+        };
+    };
+
+    const flushCausewayRun = (run) => {
+        if (run.length < 2) return;
+        const bodyRings = [];
+        for (let k = 0; k < run.length; k++) {
+            const st = run[k];
+            const pAt = (lat, h) => cylVtx(st.s + st.nx * lat, st.z + st.nz * lat, h);
+            bodyRings.push([
+                pAt(-6.18, st.hBot),
+                pAt( 6.18, st.hBot),
+                pAt( 6.18, st.hDeck + 0.14),
+                pAt( 5.82, st.hDeck + 0.14),
+                pAt( 5.82, st.hDeck + 0.06),
+                pAt(-5.82, st.hDeck + 0.06),
+                pAt(-5.82, st.hDeck + 0.14),
+                pAt(-6.18, st.hDeck + 0.14)
+            ]);
+            if (k > 0) {
+                const prev = run[k - 1];
+                const ds = st.s - prev.s;
+                const dz = st.z - prev.z;
+                const segL = Math.hypot(ds, dz);
+                if (segL > 0.05) {
+                    const cs = ds / segL;
+                    const sn = dz / segL;
+                    const ms = (st.s + prev.s) * 0.5;
+                    const mz = (st.z + prev.z) * 0.5;
+                    const mTop = Math.max(st.hDeck, prev.hDeck) + 0.16;
+                    const mBot = Math.min(st.hBot, prev.hBot);
+                    boxCols.push(ms, mz, segL * 0.5 + 0.35, 6.08, mBot, mTop, cs, sn);
+                }
+            }
+        }
+        addExtrudedTube(approachStoneVerts, bodyRings);
+    };
+
+    if (ribbonPts.length >= 2) {
+        let activeRun = [];
+        for (let i = 0; i < ribbonPts.length; i++) {
+            const cur = ribbonPts[i];
+            const trCur = sampleGreenwayTrailAtCum(V, cur.cum);
+            const nx = trCur.nx;
+            const nz = trCur.nz;
+
+            const sL = cur.s - nx * 5.8, zL = cur.z - nz * 5.8;
+            const sR = cur.s + nx * 5.8, zR = cur.z + nz * 5.8;
+            const gL = renderedTerrainH(V, sL, zL);
+            const gC = renderedTerrainH(V, cur.s, cur.z);
+            const gR = renderedTerrainH(V, sR, zR);
+            const gMin = Math.min(gL, gC, gR);
+            const hDeck = Math.max(hAt(sL, zL, cur.cum), hAt(cur.s, cur.z, cur.cum), hAt(sR, zR, cur.cum));
+            const drop = hDeck - gMin;
+            const coverBr = findCoveringBridge(cur.cum);
+            const needsBacking = drop > 0.25 && !coverBr;
+
+            if (needsBacking) {
+                if (activeRun.length === 0) {
+                    if (i > 0) {
+                        const pr = ribbonPts[i - 1];
+                        const prevBr = findCoveringBridge(pr.cum);
+                        if (prevBr) {
+                            // Weld flush (`0.000 m` gap!) directly onto the bridge approach ramp's exact exit face!
+                            activeRun.push(makeCausewayNodeAtCum(prevBr.cumEnd + BRIDGE_APPROACH_LEN));
+                        } else {
+                            activeRun.push(makeCausewayNodeAtCum(pr.cum));
+                        }
+                    } else {
+                        const justAfterBr = allBr.find(b => {
+                            const gap = cur.cum - (b.cumEnd + BRIDGE_APPROACH_LEN);
+                            return gap >= -0.05 && gap <= 6.0;
+                        });
+                        if (justAfterBr) activeRun.push(makeCausewayNodeAtCum(justAfterBr.cumEnd + BRIDGE_APPROACH_LEN));
+                    }
+                }
+                activeRun.push({ s: cur.s, z: cur.z, nx, nz, hDeck, hBot: Math.min(DATUM.VALLEY_H - 2.2, gMin - 2.5) });
+            } else if (activeRun.length > 0) {
+                if (coverBr) {
+                    // Weld flush (`0.000 m` gap!) directly onto the bridge approach ramp's exact entry face!
+                    activeRun.push(makeCausewayNodeAtCum(coverBr.cumStart - BRIDGE_APPROACH_LEN));
+                } else {
+                    activeRun.push(makeCausewayNodeAtCum(cur.cum));
+                }
+                flushCausewayRun(activeRun);
+                activeRun = [];
+            }
+        }
+        if (activeRun.length > 0) {
+            const lastCum = ribbonPts[ribbonPts.length - 1].cum;
+            const justBeforeBr = allBr.find(b => {
+                const gap = (b.cumStart - BRIDGE_APPROACH_LEN) - lastCum;
+                return gap >= -0.05 && gap <= 6.0;
+            });
+            if (justBeforeBr) activeRun.push(makeCausewayNodeAtCum(justBeforeBr.cumStart - BRIDGE_APPROACH_LEN));
+            flushCausewayRun(activeRun);
         }
     }
 
@@ -631,6 +829,7 @@ export function buildGreenwayChunk(chunk, parent) {
         mesh.frustumCulled = false;
         grp.add(mesh);
     };
+    addBridgeSmoothMesh(cedarDeckVerts, 0xb48a60, 0.84, 0.04);
     addBridgeSmoothMesh(archSteelVerts, 0xcbd5e1, 0.35, 0.72);
     addBridgeSmoothMesh(approachStoneVerts, 0x8a93a0, 0.90, 0.05);
     addBridgeSmoothMesh(approachRailVerts, 0x475569, 0.42, 0.65);
