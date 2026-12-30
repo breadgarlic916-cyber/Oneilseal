@@ -29,11 +29,12 @@ export function buildCityTerrace(c, grp, vxs, hys, boxCols, lamps) {
         }
     };
 
-    // 1. Automatic 3D City Street Bridges across any river canal inside this city
-    const canalBridges = buildCityCanalBridges(c, vxs, hys, terraceR, baseH, pushBox, lamps);
-
-    // 2. Concrete Riverfront Canal Quay Seawalls, Recessed Quay Outfalls & Trimmed Railings
-    buildCityCanalQuays(c, terraceR, baseH, canalBridges, pushBox, boxCols, lamps);
+    // 1 & 2. Open Urban River Canal Bridges & Quay Seawalls
+    //        Skipped in `overwalk_city` where the river flows underground inside a covered sub-road culvert!
+    if (c.layoutStyle !== 'overwalk_city') {
+        const canalBridges = buildCityCanalBridges(c, vxs, hys, terraceR, baseH, pushBox, lamps);
+        buildCityCanalQuays(c, terraceR, baseH, canalBridges, pushBox, boxCols, lamps);
+    }
 
     // 3. Circular Full-Height Perimeter Retaining Wall, Parapet & Spawn Trail Gateway
     buildCityPerimeterWall(c, terraceR, baseH, pushBox);

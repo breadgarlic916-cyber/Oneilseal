@@ -108,8 +108,8 @@ export function openMunicipalStyleUI(city) {
 
     openDevicePanel({
         id: 'municipal_city_style',
-        title: 'Municipal Planning Office — City Layout Style Studio',
-        subtitle: 'Preview Streets, Urban Elevation, Parks & River Canal Concept Before Applying',
+        title: 'City Hall Room 1B — City Selection Studio',
+        subtitle: 'Preview & Switch Live Between Default Starting City and The Overwalk City',
         widthClass: 'max-w-5xl',
         buildBody: (container) => {
             statusEl = document.createElement('div');

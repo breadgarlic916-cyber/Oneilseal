@@ -21,6 +21,7 @@ import {
     buildDCWarehouseInterior
 } from './facilitiesInteriors.js';
 import { buildShuttleStationInterior } from './facilities/shuttleStation.js';
+import { buildOverwalkModuleInterior } from '../cityStyles/overwalk/overwalkModuleBridge.js';
 
 const INTERIOR_REGISTRY = new Map();
 
@@ -37,6 +38,7 @@ export function registerInteriorType(type, { weight = 3.0, build }) {
  */
 export function getTargetWeight(target) {
     if (!target || !target.type) return 3.0;
+    if (target.overwalkModuleId) return 5.5;
     const spec = INTERIOR_REGISTRY.get(target.type);
     if (!spec) return 3.0;
     return typeof spec.weight === 'function' ? spec.weight(target) : spec.weight;
@@ -47,6 +49,7 @@ export function getTargetWeight(target) {
  */
 export function buildInteriorByType(target) {
     if (!target || !target.type) return null;
+    if (target.overwalkModuleId) return buildOverwalkModuleInterior(target);
     const spec = INTERIOR_REGISTRY.get(target.type);
     if (!spec || typeof spec.build !== 'function') return null;
     return spec.build(target);

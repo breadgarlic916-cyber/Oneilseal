@@ -149,7 +149,14 @@ export function rebuildCityPreservingPlayer(c, { rePlan = false, beforeRebuild =
         const newHall = c.buildings ? c.buildings.find(b => b.type === 'city_hall') : null;
         if (newHall) {
             preloadBuildingInterior(newHall);
-            if (snap) {
+            const switchedArch = Boolean(oldHall?.overwalkModuleId) !== Boolean(newHall.overwalkModuleId);
+            if (switchedArch) {
+                // Place player cleanly inside Room 1B (City Selection Studio) of the newly active City Hall!
+                const targetSnap = newHall.overwalkModuleId
+                    ? { ux: 23.2, relY: 5.04, uz: 1.0, dux: 1, duz: 0 }
+                    : { ux: 22.0, relY: 1.42, uz: 5.25, dux: 1, duz: 0 };
+                restoreRelativeToCityHall(c, newHall, targetSnap);
+            } else if (snap) {
                 restoreRelativeToCityHall(c, newHall, snap);
             }
         }

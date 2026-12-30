@@ -13,6 +13,7 @@ import { CITY_GRID, planCityBlocks, streetLineY } from '../cityPlan.js';
 import { getCityElevationAt, DEFAULT_CITY_STYLE } from '../cityStyles/registry.js';
 import { computeCleanRoadMarkings } from '../cityStyles/roadMarkings.js';
 import { DISTRICT_META, worldToCityLocal } from './cityMapData.js';
+import { getCitySemiAxes } from '../macro/islandMacroGeometry.js';
 
 const PREVIEW_CACHE = new Map();
 
@@ -33,6 +34,8 @@ export function buildStylePreviewSnapshot(city, styleId) {
         tierRadii: city.tierRadii,
         terraceR: city.terraceR,
         maxTerraceR: city.maxTerraceR,
+        rx: city.rx,
+        ry: city.ry,
         zc: city.zc,
         sc: city.sc,
         a: city.a,
@@ -112,11 +115,14 @@ export function buildStylePreviewSnapshot(city, styleId) {
         if (Math.abs(hy) < terraceR) hys.push({ y: hy, width: j === -1 ? 17.2 : 14 });
     }
 
-    const parksCount = activeBlocks.filter(b => b.zone === 'park').length + (previewCity.centralPark ? 1 : 0);
+    const parksCount = activeBlocks.filter(b => b.zone === 'park' || b.zone === 'overwalk_park').length + (previewCity.centralPark ? 1 : 0);
+    const { rx, ry } = getCitySemiAxes(previewCity);
     const snap = {
         previewCity,
         styleId,
         terraceR,
+        rx,
+        ry,
         activeBlocks,
         cleanMarkings,
         riverPts,
@@ -142,7 +148,9 @@ export function renderStylePreviewCanvas(canvas, snap, { showElevation = true } 
     const w = canvas.width;
     const h = canvas.height;
     const R = snap.terraceR;
-    const scale = (Math.min(w, h) * 0.44) / (R || 800);
+    const rx = snap.rx || R;
+    const ry = snap.ry || R;
+    const scale = (Math.min(w, h) * 0.44) / Math.max(rx, ry, 800);
     const cx = w * 0.5;
     const cy = h * 0.5;
     const c = snap.previewCity;
@@ -167,8 +175,8 @@ export function renderStylePreviewCanvas(canvas, snap, { showElevation = true } 
     ctx.scale(scale, -scale);
 
     ctx.beginPath();
-    ctx.arc(0, 0, R, 0, Math.PI * 2);
-    ctx.fillStyle = '#0f1c2e';
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fillStyle = c.layoutStyle === 'overwalk_city' ? '#143325' : '#0f1c2e';
     ctx.fill();
     ctx.save();
     ctx.clip();
@@ -194,8 +202,38 @@ export function renderStylePreviewCanvas(canvas, snap, { showElevation = true } 
         ctx.closePath();
     };
 
-    // 2. Road Network (Planar Road-Graph single-pass OR Legacy / Classic Grid)
-    if (c.planarGraph && c.planarGraph.edges && c.planarGraph.edges.length) {
+    // 2. Road Network (Overwalk Tier L Grid, Planar Road-Graph OR Classic Grid)
+    if (c.layoutStyle === 'overwalk_city') {
+        // Curved Green Rim Collar perimeter collector loop + orthogonal 92×60 m Tier L roads
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 10;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx - 24, ry - 24, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        for (const gx of (c.overwalkGridX || [])) {
+            ctx.beginPath(); ctx.moveTo(gx, -ry); ctx.lineTo(gx, ry); ctx.stroke();
+        }
+        for (const gy of (c.overwalkGridY || [])) {
+            ctx.beginPath(); ctx.moveTo(-rx, gy); ctx.lineTo(rx, gy); ctx.stroke();
+        }
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.50)';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath(); ctx.moveTo(-rx, 0); ctx.lineTo(rx, 0); ctx.stroke();
+        // Glowing white Level 2 Pedestrian Sky-Bridge mesh connecting blocks
+        ctx.strokeStyle = 'rgba(248, 250, 252, 0.72)';
+        ctx.lineWidth = 4.2;
+        for (const br of (c.overwalkBridges || [])) {
+            ctx.beginPath();
+            if (br.axis === 'x') {
+                ctx.moveTo(br.cx - br.span * 0.5, br.cy);
+                ctx.lineTo(br.cx + br.span * 0.5, br.cy);
+            } else {
+                ctx.moveTo(br.cx, br.cy - br.span * 0.5);
+                ctx.lineTo(br.cx, br.cy + br.span * 0.5);
+            }
+            ctx.stroke();
+        }
+    } else if (c.planarGraph && c.planarGraph.edges && c.planarGraph.edges.length) {
         const { nodes, edges } = c.planarGraph;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
@@ -338,7 +376,7 @@ export function renderStylePreviewCanvas(canvas, snap, { showElevation = true } 
         const by = sb ? sb.cy : blk.by;
         const pbw = sb ? sb.superBW : (blk.bw || bw);
         const pbh = sb ? sb.superBH : (blk.bh || bh);
-        const distKey = blk.zone === 'park' ? 'park' : (blk.district || 'residential');
+        const distKey = (blk.zone === 'park' || blk.zone === 'overwalk_park') ? 'park' : (blk.district || 'residential');
         const dm = DISTRICT_META[distKey] || DISTRICT_META.residential;
         const isLandmark = Boolean(blk.landmark);
 

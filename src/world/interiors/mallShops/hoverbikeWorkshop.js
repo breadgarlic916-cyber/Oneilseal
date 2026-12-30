@@ -224,7 +224,7 @@ function getThemeClasses(theme) {
     };
 }
 
-function openHoverbikeWorkshopUI(initialModelId = 'kestrel_courier') {
+export function openHoverbikeWorkshopUI(initialModelId = 'kestrel_courier') {
     initPlayerEquipment();
     const occupiedBays = DISPLAY_BAYS.filter(b => Boolean(b.modelId));
     let selectedBay = occupiedBays.find(b => b.modelId === initialModelId) || occupiedBays[0];

@@ -155,9 +155,9 @@ export function openEngineeringStandardsUI(initialCategoryId = 'all') {
     };
 
     openDevicePanel({
-        id: 'cityhall-room1b-code-compliance',
+        id: 'cityhall-room2b-code-compliance',
         title: 'Code Compliance',
-        subtitle: 'City Hall Room 1B • Municipal Standards & Build Verification Registry',
+        subtitle: 'City Hall Room 2B • Municipal Standards & Build Verification Registry',
         widthClass: 'max-w-5xl',
         buildBody: (container) => {
             rootEl = document.createElement('div');
@@ -166,7 +166,7 @@ export function openEngineeringStandardsUI(initialCategoryId = 'all') {
                 `<div class="rounded-xl border border-slate-800 bg-slate-950/75 p-3 space-y-2.5 shrink-0">` +
                     `<div class="flex flex-wrap items-center justify-between gap-2">` +
                         `<div class="text-[11.5px] text-slate-300">` +
-                            `Reference <b class="text-emerald-300">Room 1B • Code Compliance</b> by category or rule code (e.g. <span class="mono text-cyan-300">SCOPE-01</span>, <span class="mono text-cyan-300">LAND-01</span>, <span class="mono text-cyan-300">CORR-03</span>) during planning or fix passes.` +
+                            `Reference <b class="text-emerald-300">Room 2B • Code Compliance</b> by category or rule code (e.g. <span class="mono text-cyan-300">SCOPE-01</span>, <span class="mono text-cyan-300">LAND-01</span>, <span class="mono text-cyan-300">CORR-03</span>) during planning or fix passes.` +
                         `</div>` +
                         `<span data-match-count class="text-[10.5px] mono text-slate-400 shrink-0"></span>` +
                     `</div>` +

@@ -383,7 +383,25 @@ export function groundAt(theta, z) {
             const c = V.cs[i];
             if (cityWorldSignedRimDist(c, s, z) <= 0) {
                 insideCity = true;
-                if (Math.abs(s - riverS(z, c.rs)) > 21.1) {
+                if (c.layoutStyle === 'overwalk_city') {
+                    // Overwalk City covers the river underground beneath Level 0 roads!
+                    // Drop terrain ONLY inside sunken Sanctuary Park interior basins (`overwalkParkBasins`).
+                    let inSunkenPark = false;
+                    if (c.overwalkParkBasins && c.overwalkParkBasins.length) {
+                        const ca = Math.cos(c.a), sa = Math.sin(c.a);
+                        const dx = s - c.sc, dz = z - c.zc;
+                        const lx = dx * ca + dz * sa;
+                        const ly = -dx * sa + dz * ca;
+                        for (let pk = 0; pk < c.overwalkParkBasins.length; pk++) {
+                            const pb = c.overwalkParkBasins[pk];
+                            if (Math.abs(lx - pb.bx) <= pb.hw && Math.abs(ly - pb.by) <= pb.hd) {
+                                inSunkenPark = true;
+                                break;
+                            }
+                        }
+                    }
+                    h = inSunkenPark ? Math.min(h, (c.baseH || 8.0) - 3.75) : Math.max(h, getCityElevationAt(c, s, z));
+                } else if (Math.abs(s - riverS(z, c.rs)) > 21.1) {
                     const cb = getCityElevationAt(c, s, z);
                     if (cb > h) h = cb;
                 }

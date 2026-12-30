@@ -1,10 +1,12 @@
 /**
  * File: src/world/interiors/plans/overwalkCityPlan.js
- * Hall 1A Active Implementation Plan — The Overwalk City (Elongated Oval Edition)
+ * Hall 1A Active Implementation Plan — The Overwalk City (v2: Complete 10-Module Production Blueprint)
  *
- * Bridges the completed Island Macro-Infrastructure overhaul (`2.76 × 1.72 km` Elongated Oval
- * cities) with our upcoming Overwalk City build and Concept Lab Sim 3 (Block & Structure
- * Predesign). Pure architectural & spatial plan — zero code details.
+ * Pure architectural, zoning, circulation, and rollout plan (zero code details) bridging:
+ *  - Concept Lab Sim 1 (The Overwalk Elevation, Semi Clearance, Roundabouts, River & Rim Rules)
+ *  - Concept Lab Sim 2 (Completed 2.76 × 1.72 km Elongated Oval Island Macro-Infrastructure)
+ *  - Concept Lab Sim 3 (All 10 Signed-Off 1:1 Tier L `92 × 60 m` Overwalk Block Modules)
+ *  - Planned Two-City World Lineup (Default Starting City + The Overwalk City) & City Hall 1B/2B Swap
  */
 
 function addSmoothCurve(B, cx, y0, cz, t0, t1, steps, xFn, zFn, radius, height, color) {
@@ -15,145 +17,191 @@ function addSmoothCurve(B, cx, y0, cz, t0, t1, steps, xFn, zFn, radius, height, 
 }
 
 export const OVERWALK_CITY_IMPLEMENTATION_PLAN = {
-    id: 'overwalk_city_oval_v1',
+    id: 'overwalk_city_oval_v2',
     title: 'The Overwalk — Elongated Oval City Plan',
-    subtitle: '2.76 × 1.72 km Oval Footprint • +5.0 m Mezzanine Overwalk • 4 Block Tiers • Sim 3 Predesign Prep',
-    bannerTitle: 'ACTIVE PLAN • THE OVERWALK CITY',
-    bannerSubtitle: '2.76 × 1.72 KM ELONGATED OVAL • +5.0 M MEZZANINE • BLOCK PREDESIGN PREP',
+    subtitle: '2-City Lineup • Unified 92 × 60 m Tier L Kit (10 Modules) • Green Rim Collar • City Hall 1B/2B Swap',
+    bannerTitle: 'ACTIVE PLAN • THE OVERWALK CITY (READY)',
+    bannerSubtitle: '10 LOCKED TIER L MODULES • 2-CITY LINEUP • GREEN RIM COLLAR • ROLLOUT BLUEPRINT',
     legend: [
         { color: '#e5ded0', label: 'Level 2 Overwalk Promenade (+5.0 m) & Sky-Bridges' },
-        { color: '#1e293b', label: 'Level 0 Sunken Roadways (4.52 m Semi Clearance)' },
-        { color: '#64748b', label: 'Level 1 Orthogonal Under-Block Parking Garages' },
-        { color: '#a855f7', label: 'Civic Core (City Hall, Library & Grassy Promenade)' },
-        { color: '#f59e0b', label: 'Commercial Spine, Mall Super-Block & Mezzanine Retail' },
-        { color: '#38bdf8', label: '5-Star Courtyard Apartments & Avenue Towers (Tier L)' },
-        { color: '#34d399', label: 'Residential Commons Blocks (Tier M) & Rim Parks' },
-        { color: '#0284c7', label: 'Sub-Road River Culvert & Terraced River Park' }
+        { color: '#1e293b', label: 'Level 0 Sunken Arterial Streets (4.52 m Semi Clear)' },
+        { color: '#64748b', label: 'Level 1 Under-Block Garages & 4-Deck Parking Blocks (M4)' },
+        { color: '#a855f7', label: 'Civic Core — City Hall (M8) & Central Library (M7)' },
+        { color: '#f59e0b', label: 'Commercial Hubs — Indoor Mall (M5) & Supermarkets (M9)' },
+        { color: '#38bdf8', label: 'Skyscraper Towers (M6) & Courtyard Apartments (M3)' },
+        { color: '#34d399', label: 'Residential Commons Blocks (M2)' },
+        { color: '#22c55e', label: 'Curved Rim Collar Pocket Parks & Overlook Balconies' },
+        { color: '#0284c7', label: 'Sub-Road River (-2.26 m) & Sunken Sanctuary Parks (M10)' }
     ],
     tabs: [
         {
-            label: 'Overview & Oval Fit',
-            heading: 'Adapting The Overwalk to Our 2.76 × 1.72 km Elongated Oval Cities',
+            label: 'Overview & City Lineup',
+            heading: 'Two-City World Lineup & Unified Tier L Overwalk Blueprint',
             accent: '#34d399',
-            summary: 'Now that our 4 island cities are locked into their true 2.76 × 1.72 km Elongated Oval footprint (3.73 km² terrace), we are staging the Overwalk City with full architectural discipline—starting by predesigning standardized block sizes and structure envelopes in Concept Lab Sim 3 before replacing any live city geometry.',
+            summary: 'All 10 Overwalk block archetypes are now signed off at full 1:1 scale in Concept Lab Sim 3. When we roll out the live Overwalk City, we will retire all experimental legacy city styles—keeping ONLY the Default Starting City and The Overwalk City—while moving Code Compliance upstairs to City Hall Room 2B so the streamlined City Selection Tool sits right off the entrance in Room 1B.',
             metrics: [
-                { k: 'Oval City Size', v: '2,760 × 1,720 m', color: '#e5ded0' },
-                { k: 'Overwalk Deck', v: '+5.00 m (+4.52 m Semi Clear)', color: '#38bdf8' },
-                { k: 'Block Tiers', v: '4 Sizes (S / M / L / XL)', color: '#f59e0b' },
-                { k: 'Predesign Lab', v: 'Concept Lab • Sim 3', color: '#34d399' }
+                { k: 'Live City Types', v: '2 (Default + Overwalk)', color: '#34d399' },
+                { k: 'Oval Terrace', v: '2,760 × 1,720 m (3.73 km²)', color: '#e5ded0' },
+                { k: 'Block Standard', v: 'Unified 92 × 60 m (Tier L)', color: '#38bdf8' },
+                { k: 'City Hall Swap', v: '1B Selector • 2B Compliance', color: '#f59e0b' }
             ],
-            barsTitle: 'Planned Elongated Oval District Share Inside the Overwalk City',
+            barsTitle: 'Planned Block Allocation Across ~245 Full Tier L Blocks + Green Rim Collar',
             bars: [
-                { label: 'Tier M Residential Commons & Townhouse Neighborhoods', value: '44% of Blocks', pct: 44, color: '#34d399' },
-                { label: 'Tier L Mixed-Use Avenues, 5-Star Courtyard Apartments & Towers', value: '24% of Blocks', pct: 24, color: '#38bdf8' },
-                { label: 'Tier XL Civic Core (City Hall, Library + Grassy Promenades) & Mall', value: '14% of Blocks', pct: 14, color: '#a855f7' },
-                { label: 'Tier S Compact Rim Infill, Corner Cafes & Rim Overlook Balconies', value: '10% of Blocks', pct: 10, color: '#f59e0b' },
-                { label: 'Terraced River Canal Parks & Utility/Logistics Flank', value: '8% of Blocks', pct: 8, color: '#0284c7' }
+                { label: 'Tier L Residential Commons Neighborhoods (Module 2)', value: '42% of Blocks', pct: 42, color: '#34d399' },
+                { label: 'Tier L 5-Star Courtyard Apartments (Module 3)', value: '20% of Blocks', pct: 20, color: '#38bdf8' },
+                { label: 'Commercial Spine: Indoor Mall (M5), Skyscrapers (M6) & Supermarkets (M9)', value: '15% of Blocks', pct: 15, color: '#f59e0b' },
+                { label: 'Dedicated 4-Deck Parking Garages (M4) Paired Beside Semi-Hub Blocks', value: '9% of Blocks', pct: 9, color: '#64748b' },
+                { label: 'Sunken Sanctuary River Parks (M10) & Green Rim Collar Overlooks', value: '10% of Area', pct: 10, color: '#22c55e' },
+                { label: 'Civic Core: Central Library (M7) & City Hall (M8) w/ Grassy Promenades', value: '4% of Blocks', pct: 4, color: '#a855f7' }
             ]
         },
         {
-            label: '4 Block Tiers (Sim 3)',
-            heading: 'Standardized Overwalk Block Sizes & Buildable Structure Envelopes',
-            accent: '#f59e0b',
-            summary: 'Every Overwalk block reserves a 4.1 m public pedestrian promenade around all 4 perimeter edges (8.2 m off gross width & depth) above its orthogonal under-block garage. Concept Lab Sim 3 • Module 1 lets you inspect all 4 tiers side-by-side and swap between Residential, Commercial, and Civic structure massings.',
+            label: '10-Module Tier L Kit',
+            heading: 'Complete Locked Architectural Kit (All 10 Sim 3 Modules Verified)',
+            accent: '#38bdf8',
+            summary: 'Every built block in the Overwalk City uses the exact same 92 × 60 m Tier L orthogonal footprint (83.8 × 51.8 m net buildable area inset inside a 4.10 m perimeter Overwalk promenade) so every block, street, sky-bridge, and semi dock snaps together seamlessly:',
             cards: [
                 {
-                    title: 'Tier S • Compact / Rim Block (44 × 36 m)',
-                    badge: '35.8 × 27.8 m Net (995 m²)',
-                    accent: '#f59e0b',
-                    body: 'Fits 2–3 boutique corner shops or cafés, 3 paired row townhouses with a rear patio, or a landscaped Rim Overlook Pavilion where the orthogonal grid meets the curved oval rim.'
-                },
-                {
-                    title: 'Tier M • Standard Block (64 × 48 m)',
-                    badge: '55.8 × 39.8 m Net (2,221 m²)',
+                    title: 'Residential & Living (Modules 2 & 3)',
+                    badge: 'Neighborhood Fabric',
                     accent: '#34d399',
-                    body: 'The primary neighborhood workhorse: fits 6 full-size detached homes (11 × 9 m) around a generous central car-free Commons with private stair bays below, OR 4 corner arcade storefronts around a market court.'
+                    body: 'Module 2 packs full multi-room 2-story detached homes around a lush car-free Commons with private stairways down to reserved garage bays. Module 3 wraps 5-star Courtyard Apartments around a botanical garden above a shared under-block parking deck.'
                 },
                 {
-                    title: 'Tier L • Avenue / Mixed-Use Block (92 × 60 m)',
-                    badge: '83.8 × 51.8 m Net (4,341 m²)',
-                    accent: '#38bdf8',
-                    body: 'Built for grand multi-wing architecture: fits a 5-star resort-style Courtyard Apartment Quadrangle wrapping a 44 × 22 m botanical garden, a Supermarket + Office Tower + Arcade row, or twin civic annexes.'
+                    title: 'Dedicated 4-Deck Parking Garage (Module 4)',
+                    badge: 'Visitor Parking Anchor',
+                    accent: '#64748b',
+                    body: 'Because the Mall, Skyscrapers, Supermarkets, and Civic buildings dedicate their under-block Level 1 to semi-truck freight & fleet access, dedicated 4-Deck Parking Garage blocks sit directly next door—connected across the street by Level 2 sky-bridges.'
                 },
                 {
-                    title: 'Tier XL • Civic & Anchor Super-Block (132 × 92 m)',
-                    badge: '123.8 × 83.8 m Net (10,375 m²)',
-                    accent: '#c084fc',
-                    body: 'Dedicated landmark scale: fits City Hall (68 × 56.5 m) or Central Library (64 × 56 m) with a full 28 m grassy civic promenade frontage, the Regional Shopping Mall (108 × 68 m), or a Terraced River Canal Park.'
+                    title: 'Mall, Skyscrapers & Supermarkets (Modules 5, 6 & 9)',
+                    badge: 'Semi-Truck Freight Hubs',
+                    accent: '#f59e0b',
+                    body: 'Module 5 (Indoor Mall) houses a 4-bay 53-ft semi dock below a 2-floor skylit galleria + Hoverbike flagship + 4 public restrooms. Module 6 (Skyscraper) pairs a 2-bay dock, wide mailroom & executive car stalls below Security Command & office suites. Module 9 (Supermarket) pairs a 3-bay refrigerated cold-chain dock + storage vaults below a high-bay market.'
+                },
+                {
+                    title: 'Civic Core & Sunken Sanctuary Parks (Modules 7, 8 & 10)',
+                    badge: 'Landmarks & Refuge',
+                    accent: '#a855f7',
+                    body: 'Modules 7 & 8 (Library & City Hall) sit behind grassy ceremonial promenades with entrance-relative Halls 1A–2D / Rooms 1A–2B. Module 10 (Sanctuary Park) removes parking completely: enclosed at street level for safety & prospect from Level 2, descending through two 17-step wall-hugging tiers to a -1.80 m river oasis with arched Quiet Chess Galleries & restrooms.'
                 }
             ]
         },
         {
-            label: 'Elevation, Parking & River',
-            heading: 'Locked Physical Standards From Concept Lab Sim 1',
-            accent: '#38bdf8',
-            summary: 'Every structure designed in Sim 3 inherits the exact vertical stack, semi-truck headroom, parking circulation, and river-respecting rules proven in Concept Lab Sim 1:',
+            label: 'Oval Zoning, River & Rim',
+            heading: 'District Placement, River Corridor & What Happens to Cut-Off Rim Blocks',
+            accent: '#22c55e',
+            summary: 'Orthogonal 92 × 60 m blocks never get sliced into awkward wedges or half-garages at the curved oval perimeter. Every partial edge cell is deliberately turned into a continuous Green Rim Collar framing the city:',
             cards: [
                 {
-                    title: 'Sunken Roadways & Sky-Bridge Headroom',
+                    title: 'Zero Sliced Blocks — The Full-Footprint Rule',
+                    badge: 'Clean Rectangular Garages',
+                    accent: '#38bdf8',
+                    body: 'A 92 × 60 m Tier L block is placed ONLY when all four corners of its building, Overwalk ring, curbwalk, and bounding Level 0 street fit cleanly inside the oval terrace (>= 20 m clear of the outer retaining wall). No clipped houses, no slanted parking stalls, and no overhanging overhangs.'
+                },
+                {
+                    title: 'Edge-Clipped Slivers → Green Rim Collar & Overlooks',
+                    badge: 'Safety + Panorama',
+                    accent: '#22c55e',
+                    body: 'Every leftover curved pocket around the oval perimeter becomes an intentional Rim Overlook Park: sculpted emerald lawns, cherry-blossom groves, shaded walking paths, and cantilevered Level 2 Rim Overlook Balconies (Concept Lab 1 Module 9) with glass railings looking out over the farms, valley spurs, and sister islands.'
+                },
+                {
+                    title: 'Terminating Streets & Utility Rim Aprons',
+                    badge: 'Zero Ugly Dead-End Stubs',
+                    accent: '#94a3b8',
+                    body: 'Sunken Level 0 streets approaching the oval edge curve cleanly into a smooth perimeter collector loop (or semi-safe turnaround), while highway-side rim slivers host Highway Slip-Ramp Aprons, Maglev Station forecourts, and EV Hoverbike charging plazas—never wasting an interior buildable block.'
+                },
+                {
+                    title: 'Sub-Road River (-2.26 m) & Chained Sanctuary Parks',
+                    badge: 'River-First Hierarchy',
+                    accent: '#0284c7',
+                    body: 'Where the meandering river passes through an Overwalk city, it stays flat at -2.26 m completely beneath Level 0 roads (+0.08 m) inside illuminated sub-road culverts—canceling under-block garages along its path and opening straight into Sunken Sanctuary Park Blocks (Module 10) right along the river spine.'
+                }
+            ]
+        },
+        {
+            label: 'Streets, Freight & City Hall',
+            heading: 'Three-Tier Movement, Roundabouts & Planned City Hall Room Swap',
+            accent: '#f59e0b',
+            summary: 'How traffic, pedestrians, freight deliveries, and in-world city switching work together cleanly once the Overwalk City goes live:',
+            cards: [
+                {
+                    title: 'Level 0 Semi Arterials & Convex Roundabouts',
                     badge: '4.52 m Clear Under Deck',
                     accent: '#38bdf8',
-                    body: 'Level 0 two-lane streets sit at +0.08 m with +0.32 m curbed roadside walkways. Sky-bridge girders clear +4.60 m so full 4.075 m semi-trucks pass cleanly beneath the +5.00 m Level 2 Overwalk deck.'
+                    body: 'Sunken two-lane streets (+0.08 m) and curbed roadside walkways (+0.32 m) carry cars and 4.08 m semi-trucks cleanly beneath +5.00 m Overwalk sky-bridges. Major arterial intersections use smooth Convex Two-Tier Roundabouts (Concept Lab 1 Module 2) with clear sightlines and concave stairs down to Level 1.'
                 },
                 {
-                    title: 'Rectangular Under-Block Garages & 90° Stairs',
-                    badge: '24 × 0.195 m Risers',
-                    accent: '#64748b',
-                    body: 'Every block rests on an orthogonal rectangular parking garage (even near curved oval edges, where leftover slivers become landscaped rim overlooks). Parallel 24-step stairs hug the retaining wall between Level 1 walkways and Level 2 promenades.'
+                    title: 'Continuous Car-Free +5.0 m Overwalk Network',
+                    badge: 'Walk End-to-End Safely',
+                    accent: '#e5ded0',
+                    body: 'Every block’s 4.10 m perimeter promenade links across sunken streets via wide pedestrian sky-bridges, while 24-step wall-hugging stairs connect down to street curbwalks. You can walk across the entire 2.76 km city—visiting Library, City Hall, Mall, Parks, and homes—without ever crossing a car lane.'
                 },
                 {
-                    title: 'Civic Grassy Promenades & Private Residential Bays',
-                    badge: 'Zero Crowded Entrances',
-                    accent: '#a855f7',
-                    body: 'Major civic buildings sit back behind lush grassy promenades on XL Super-Blocks. Detached homes in Tier M Commons blocks connect downward via sealed private stairways directly to reserved under-block parking bays.'
+                    title: 'City Hall Room 1B → City Selection Tool',
+                    badge: 'Fast 2-City Switch',
+                    accent: '#34d399',
+                    body: 'During rollout, the streamlined City Selection Tool moves right off the main Floor 1 entrance into City Hall Room 1B for instant switching between our two official cities: Default Starting City and The Overwalk City (retiring all legacy experimental layouts).'
                 },
                 {
-                    title: 'River-Respecting Culvert & Terraced River Parks',
-                    badge: 'Quiet Archway Chess Tunnels',
-                    accent: '#0284c7',
-                    body: 'Where the river cuts through the city, it flows cleanly through an illuminated sub-city channel (canceling garages along its footprint) and opens into 2-tier terraced riverfront parks with semicircular-arch chess rooms tucked beneath the upper promenade.'
+                    title: 'City Hall Room 2B → Code Compliance Hall',
+                    badge: 'Relocated Cleanly Upstairs',
+                    accent: '#c084fc',
+                    body: 'The complete City Hall Code Compliance registry moves intact from Room 1B upstairs to Room 2B, keeping one dedicated room per tool with zero duplicate terminals (SCOPE-01 / SCOPE-02).'
                 }
             ]
         },
         {
-            label: 'Sim 3 Predesign Roadmap',
-            heading: 'Step-by-Step Predesign Sequence Before Building the Live Overwalk City',
+            label: 'Phased Rollout Plan',
+            heading: '6-Phase Implementation Sequence (Zero Live Changes Until Approved)',
             accent: '#c084fc',
-            summary: 'We will predesign and sign off each architectural kit piece inside Concept Lab Sim 3 before touching live world generation—referencing City Hall Room 1B (Code Compliance) at every step:',
+            summary: 'How we will roll out the live Overwalk City step by step once you give the green light:',
             cards: [
                 {
-                    title: 'Module 1 • Block Size vs. Structure Scale Gallery',
-                    badge: 'LIVE IN SIM 3',
-                    accent: '#34d399',
-                    body: 'Compare all 4 Overwalk block sizes (S / M / L / XL) at shared 1:5 scale, toggle Residential / Commercial / Civic structure massings live with [E], and walk the 1:1 true-scale floor grid & +5.0 m Overwalk balcony.'
-                },
-                {
-                    title: 'Module 2 • Residential Block & Hotel-Grade Apartments',
-                    badge: 'UPCOMING',
-                    accent: '#38bdf8',
-                    body: 'Predesign Overwalk-native houses (Tier M Commons + private bay stairs) and 5-star courtyard apartment architecture (Tier L) with lobbies, balconies, and Level 2 storefronts.'
-                },
-                {
-                    title: 'Module 3 • Commercial Avenues, Retail & Mall Integration',
-                    badge: 'UPCOMING',
+                    title: 'Phase 1 • Retire Legacy Styles & Swap City Hall 1B ↔ 2B',
+                    badge: 'Clean Slate',
                     accent: '#f59e0b',
-                    body: 'Predesign mezzanine-level retail arcades, corner cafés, supermarket anchors, and how the Regional Mall integrates its Overwalk wrap and under-block freight docks.'
+                    body: 'Prune the unused legacy city styles so only Default Starting City and The Overwalk City remain; relocate Code Compliance to Room 2B and install the 2-City Selector in Room 1B.'
                 },
                 {
-                    title: 'Module 4 • Civic Super-Blocks, Roundabouts & Rim Overlooks',
-                    badge: 'UPCOMING',
+                    title: 'Phase 2 • Oval Terrace Grid, Roundabouts & Green Rim Collar',
+                    badge: 'City Skeleton',
+                    accent: '#22c55e',
+                    body: 'Lay down the 92 × 60 m orthogonal Level 0 road network, convex roundabouts, perimeter collector loops, -2.26 m sub-road river culvert channel, and the curved Green Rim Collar pocket parks & Overlook Balconies.'
+                },
+                {
+                    title: 'Phase 3 • Civic Core, Commercial Freight Hubs & Parking Garages',
+                    badge: 'City Anchors',
+                    accent: '#a855f7',
+                    body: 'Seat City Hall (M8) and Central Library (M7) in the central Civic Core, build the Indoor Mall (M5), Skyscrapers (M6), and Supermarkets (M9) along the freight spine, and pair adjacent 4-Deck Parking Garages (M4).'
+                },
+                {
+                    title: 'Phase 4 • Sunken Sanctuary Parks, Apartments & Commons',
+                    badge: 'Living Fabric',
+                    accent: '#34d399',
+                    body: 'Open Sunken Sanctuary Park Blocks (M10) along the river corridor, ring the core with Courtyard Apartments (M3), and fill outer neighborhoods with full multi-room Residential Commons Blocks (M2).'
+                },
+                {
+                    title: 'Phase 5 • Sky-Bridge Mesh, Wayfinding & Highway/Trail Links',
+                    badge: 'Connectivity',
+                    accent: '#38bdf8',
+                    body: 'Connect all Level 2 Overwalk promenades across streets with sky-bridges, add Rim Overlook staircases down to the 32 km Trail, and verify highway semi-truck slip-ramps straight into Mall/Supermarket docks.'
+                },
+                {
+                    title: 'Phase 6 • 5-Block LOD, Zone Culling & Full Code Compliance Gate',
+                    badge: 'Performance & QA',
                     accent: '#c084fc',
-                    body: 'Finalize City Hall / Library XL promenade layouts, convex two-tier roundabouts, and curved oval rim overlook parks so the entire 2.76 × 1.72 km Overwalk city snaps together cleanly.'
+                    body: 'Apply 5-block distance LOD proxies, vertical tier visibility culling, and fixed 4-slot dynamic lighting for smooth FPS across the full 2.76 km terrace—and verify every block against Room 2B Code Compliance.'
                 }
             ]
         }
     ],
 
     /**
-     * Build Hall 1A's Overwalk City Master Exhibition:
-     *  - Centerpiece Elongated Oval Overwalk City Diorama (`2.76 × 1.72 km` true proportion)
-     *  - Close-Up Pedestal A: 2-Tier Overwalk Cross-Section Cutaway (Road -> Garage -> Stairs -> Level 2)
-     *  - Close-Up Pedestal B: 4-Tier Overwalk Block-Size Hierarchy Mini-Matrix (S / M / L / XL)
+     * Build Hall 1A's Updated Production-Ready Overwalk City Exhibition:
+     *  - Centerpiece Elongated Oval Overwalk City Diorama (Uniform Tier L Blocks + Sunken River Parks + Green Rim Collar!)
+     *  - Close-Up Pedestal A: 3-Elevation Cutaway (Sub-Road River -2.26 m -> Semi Road +0.08 m -> Overwalk +5.0 m)
+     *  - Close-Up Pedestal B: Rim-Edge Strategy Diorama (Full 92 × 60 m Tier L Blocks + Curved Green Rim Collar & Overlook Balcony)
      *  - Entrance Master Implementation Blueprint Lectern
      */
     buildCustomHallGeometry(B, { cx, cz, floorY }) {
@@ -167,106 +215,118 @@ export const OVERWALK_CITY_IMPLEMENTATION_PLAN = {
         B.addBox(cx, floorY + tblH - 0.08, cz, 2.82, 0.08, 9.90, '#1e293b', true, true);
         B.addBox(cx, floorY + tblH, cz, 2.40, 0.04, 9.30, '#166534', false);
 
-        // Elongated Oval Terrace Base (`2.00 m` wide × `3.20 m` long? Scale cleanly inside `2.4 × 9.3` -> `2.04 m × 3.28 m`? Even bigger: `2.10 m × 7.60 m` oval stadium!)
-        // Exact 2.76 : 1.72 = 1.605 ratio -> `wX = 2.08 m` (1.72 km), `dZ = 3.34 m`? Let's make a grand `2.08 m × 3.34 m` Oval Centerpiece OR orient 2.76 km along Z at `3.60 m` (`wX = 2.24 m`) + Highway & River approaches North & South!
         const ovW = 2.16;
-        const ovMidL = 1.32; // total oval length = 1.32 + 2.16 = 3.48 m (exact 1.61:1 Elongated Oval ratio!)
-        // Valley floor river & highway approaching from North & South into the Oval Overwalk City
-        addSmoothCurve(B, cx, ty + 0.004, cz, -4.45, 4.45, 48, (z) => Math.sin(z * 0.65) * 0.24, (z) => z, 0.055, 0.012, '#0284c7');
-        B.addBox(cx - 0.72, ty + 0.006, cz, 0.09, 0.012, 8.90, '#94a3b8', false); // Highway spine
-        B.addBox(cx - 0.84, ty + 0.016, cz, 0.04, 0.014, 8.90, '#38bdf8', false); // Maglev track
-
-        // Sunken Level 0/1 Oval City Road Base (`#1e293b`)
-        B.addBox(cx, ty + 0.014, cz, ovW, 0.055, ovMidL, '#1e293b', false);
-        B.addCyl(cx, ty + 0.014, cz - ovMidL * 0.5, ovW * 0.5, 0.055, '#1e293b', false);
-        B.addCyl(cx, ty + 0.014, cz + ovMidL * 0.5, ovW * 0.5, 0.055, '#1e293b', false);
-
-        // Elevated +5.0 m Level 2 Overwalk Block Grid (orthogonal rectangular blocks inside the oval!)
-        const blockLayout = [
-            // Civic XL Super-Block (center) + Grassy Promenade
-            [0.0,   0.0,   0.54, 0.56, '#a855f7', 0.14],
-            // North & South Commercial / Mall & Avenue L Blocks
-            [0.0,  -0.78,  0.54, 0.44, '#f59e0b', 0.11],
-            [0.0,   0.78,  0.54, 0.44, '#f59e0b', 0.11],
-            // Avenue Tier L 5-Star Apartments & Towers flanking Civic Core
-            [-0.58, -0.42, 0.36, 0.44, '#38bdf8', 0.17],
-            [ 0.58, -0.42, 0.36, 0.44, '#38bdf8', 0.17],
-            [-0.58,  0.42, 0.36, 0.44, '#38bdf8', 0.17],
-            [ 0.58,  0.42, 0.36, 0.44, '#38bdf8', 0.17],
-            // Outer Residential Tier M Commons Blocks
-            [-0.58, -1.04, 0.34, 0.34, '#34d399', 0.08],
-            [ 0.58, -1.04, 0.34, 0.34, '#34d399', 0.08],
-            [-0.58,  1.04, 0.34, 0.34, '#34d399', 0.08],
-            [ 0.58,  1.04, 0.34, 0.34, '#34d399', 0.08],
-            // Endcap Rim Overlook Parks (North & South curved oval tips)
-            [ 0.0,  -1.36, 0.46, 0.28, '#22c55e', 0.05],
-            [ 0.0,   1.36, 0.46, 0.28, '#22c55e', 0.05]
-        ];
-        for (const [bx, bz, bw, bd, col, bh] of blockLayout) {
-            // Level 1 rectangular under-block garage podium
-            B.addBox(cx + bx, ty + 0.069, cz + bz, bw, 0.042, bd, '#64748b', false);
-            // Level 2 limestone Overwalk deck
-            B.addBox(cx + bx, ty + 0.111, cz + bz, bw + 0.04, 0.016, bd + 0.04, '#e5ded0', false);
-            // Structure massing envelope atop the deck
-            B.addBox(cx + bx, ty + 0.127, cz + bz, bw * 0.72, bh, bd * 0.72, col, false);
-        }
-        // Glowing Level 2 Sky-Bridge Spine linking blocks over sunken streets
-        for (const sz of [-0.42, 0.0, 0.42]) {
-            B.addBox(cx, ty + 0.113, cz + sz, 1.44, 0.012, 0.06, '#f8fafc', false);
-        }
-        for (const sx of [-0.58, 0.0, 0.58]) {
-            B.addBox(cx + sx, ty + 0.113, cz, 0.06, 0.012, 2.35, '#f8fafc', false);
-        }
-
-        // Flanking North & South Sunlit Valley Context (32 km Greenway Trail + Farms outside the oval)
-        B.addBox(cx + 0.78, ty + 0.008, cz, 0.09, 0.014, 8.90, '#22c55e', false);
-        B.addBox(cx + 0.78, ty + 0.022, cz, 0.028, 0.006, 8.90, '#f8fafc', false);
+        const ovMidL = 1.32; // Exact 1.61:1 Elongated Oval ratio!
+        // Valley river (-2.26 m sub-road), Highway/Maglev (West), 32 km Trail (East) & Farms
+        addSmoothCurve(B, cx, ty + 0.004, cz, -4.45, 4.45, 48, (z) => Math.sin(z * 0.65) * 0.22, (z) => z, 0.055, 0.012, '#0284c7');
+        B.addBox(cx - 0.78, ty + 0.006, cz, 0.09, 0.012, 8.90, '#94a3b8', false);
+        B.addBox(cx - 0.90, ty + 0.016, cz, 0.04, 0.014, 8.90, '#38bdf8', false);
+        B.addBox(cx + 0.82, ty + 0.008, cz, 0.09, 0.014, 8.90, '#22c55e', false);
+        B.addBox(cx + 0.82, ty + 0.022, cz, 0.028, 0.006, 8.90, '#f8fafc', false);
         for (const fz of [-3.35, 3.35]) {
             B.addBox(cx + 0.12, ty + 0.006, cz + fz, 1.05, 0.014, 1.25, '#ca8a04', false);
         }
 
+        // Green Curved Rim Collar Base (`#22c55e`) wrapping the entire oval perimeter — zero sliced blocks!
+        B.addBox(cx, ty + 0.014, cz, ovW, 0.050, ovMidL, '#22c55e', false);
+        B.addCyl(cx, ty + 0.014, cz - ovMidL * 0.5, ovW * 0.5, 0.050, '#22c55e', false);
+        B.addCyl(cx, ty + 0.014, cz + ovMidL * 0.5, ovW * 0.5, 0.050, '#22c55e', false);
+
+        // Sunken Level 0 Orthogonal Street Basin inset cleanly inside the Green Rim Collar (`#1e293b`)
+        B.addBox(cx, ty + 0.064, cz, 1.72, 0.014, 2.38, '#1e293b', false);
+
+        // Uniform Orthogonal 92 × 60 m Tier L Block Grid strictly inside the oval (all 10 Sim 3 archetypes!)
+        const tierLBlocks = [
+            // Central Spine (x = 0): Library (M7), City Hall (M8), Mall (M5), Supermarket (M9), Sanctuary Parks (M10)
+            [ 0.00, -0.94, 0.44, 0.30, '#0284c7', 0.02, true],  // North Sunken Sanctuary River Park (M10)
+            [ 0.00, -0.56, 0.44, 0.30, '#a855f7', 0.11, false], // Central Library (M7)
+            [ 0.00, -0.18, 0.44, 0.30, '#a855f7', 0.14, false], // City Hall w/ Dome (M8)
+            [ 0.00,  0.20, 0.44, 0.30, '#f59e0b', 0.12, false], // Indoor Mall & Semi Hub (M5)
+            [ 0.00,  0.58, 0.44, 0.30, '#f59e0b', 0.07, false], // Supermarket Cold-Chain Hub (M9)
+            [ 0.00,  0.96, 0.44, 0.30, '#0284c7', 0.02, true],  // South Sunken Sanctuary River Park (M10)
+            // West Flank (x = -0.54): Parking Garages (M4), Skyscrapers (M6), Courtyard Apts (M3), Commons (M2)
+            [-0.54, -0.94, 0.44, 0.30, '#34d399', 0.06, false], // Residential Commons (M2)
+            [-0.54, -0.56, 0.44, 0.30, '#64748b', 0.10, false], // 4-Deck Parking Garage (M4) beside Library
+            [-0.54, -0.18, 0.44, 0.30, '#38bdf8', 0.22, false], // Skyscraper Suite Tower (M6)
+            [-0.54,  0.20, 0.44, 0.30, '#64748b', 0.10, false], // 4-Deck Parking Garage (M4) beside Mall
+            [-0.54,  0.58, 0.44, 0.30, '#38bdf8', 0.13, false], // Courtyard Apartments (M3)
+            [-0.54,  0.96, 0.44, 0.30, '#34d399', 0.06, false], // Residential Commons (M2)
+            // East Flank (x = +0.54): Courtyard Apartments (M3), Skyscraper (M6) & Residential Commons (M2)
+            [ 0.54, -0.94, 0.44, 0.30, '#34d399', 0.06, false],
+            [ 0.54, -0.56, 0.44, 0.30, '#38bdf8', 0.13, false],
+            [ 0.54, -0.18, 0.44, 0.30, '#38bdf8', 0.20, false],
+            [ 0.54,  0.20, 0.44, 0.30, '#38bdf8', 0.13, false],
+            [ 0.54,  0.58, 0.44, 0.30, '#34d399', 0.06, false],
+            [ 0.54,  0.96, 0.44, 0.30, '#34d399', 0.06, false]
+        ];
+        for (const [bx, bz, bw, bd, col, bh, isPark] of tierLBlocks) {
+            if (isPark) {
+                // Sunken Sanctuary Park: outer +5.0 m Overwalk frame with glowing turquoise river basin recessed inside!
+                B.addBox(cx + bx, ty + 0.078, cz + bz, bw, 0.042, bd, '#64748b', false);
+                B.addBox(cx + bx, ty + 0.120, cz + bz, bw + 0.02, 0.014, bd + 0.02, '#e5ded0', false);
+                B.addBox(cx + bx, ty + 0.124, cz + bz, bw * 0.72, 0.016, bd * 0.64, '#0284c7', false);
+            } else {
+                B.addBox(cx + bx, ty + 0.078, cz + bz, bw, 0.042, bd, '#64748b', false);
+                B.addBox(cx + bx, ty + 0.120, cz + bz, bw + 0.02, 0.014, bd + 0.02, '#e5ded0', false);
+                B.addBox(cx + bx, ty + 0.134, cz + bz, bw * 0.76, bh, bd * 0.72, col, false);
+            }
+        }
+        // Continuous Level 2 Sky-Bridge Web + Cantilevered Rim Overlook Balconies reaching the oval rim!
+        for (const sz of [-0.56, -0.18, 0.20, 0.58]) {
+            B.addBox(cx, ty + 0.122, cz + sz, 1.88, 0.010, 0.05, '#f8fafc', false); // extends to Rim Overlooks!
+        }
+        for (const sx of [-0.54, 0.0, 0.54]) {
+            B.addBox(cx + sx, ty + 0.122, cz, 0.05, 0.010, 2.38, '#f8fafc', false);
+        }
+
         // =====================================================================
-        // 2. CLOSE-UP PEDESTAL A (SOUTH-WEST): 2-TIER OVERWALK CROSS-SECTION
+        // 2. CLOSE-UP PEDESTAL A (SOUTH-WEST): 3-ELEVATION OVERWALK + SUB-ROAD RIVER
         // =====================================================================
         const pxW = -24.85;
         const pzA = 11.30;
         B.addBox(pxW, floorY, pzA, 2.10, tblH - 0.08, 2.10, '#4a3423', true);
         B.addBox(pxW, floorY + tblH - 0.08, pzA, 2.34, 0.08, 2.34, '#1e293b', true, true);
-        B.addBox(pxW, floorY + tblH, pzA, 1.96, 0.04, 1.96, '#1e293b', false);
-        // Sunken central roadway + yellow centerline + semi-truck box
-        B.addBox(pxW, ty + 0.004, pzA, 0.44, 0.008, 1.90, '#0f172a', false);
-        B.addBox(pxW, ty + 0.012, pzA, 0.02, 0.006, 1.86, '#facc15', false);
-        B.addBox(pxW + 0.10, ty + 0.012, pzA + 0.25, 0.12, 0.18, 0.56, '#f8fafc', false);
-        // Flanking Level 1 curbwalks + Under-block garage podiums + Level 2 Overwalk decks & Storefronts!
+        B.addBox(pxW, floorY + tblH, pzA, 1.96, 0.04, 1.96, '#0f172a', false);
+        // Deep Sub-Road River Culvert (`y = ty + 0.004`, flowing BELOW the Level 0 road!)
+        B.addBox(pxW, ty + 0.006, pzA, 0.36, 0.030, 1.90, '#0284c7', false);
+        // Level 0 Sunken Arterial Road deck bridging cleanly OVER the river culvert + 53-ft Semi-Truck
+        B.addBox(pxW, ty + 0.068, pzA, 0.54, 0.016, 1.90, '#1e293b', false);
+        B.addBox(pxW, ty + 0.086, pzA, 0.02, 0.006, 1.86, '#facc15', false);
+        B.addBox(pxW + 0.10, ty + 0.086, pzA + 0.25, 0.12, 0.16, 0.54, '#f8fafc', false);
+        // Flanking Level 1 curbwalks, Under-block semi docks/garages, Level 2 Overwalk & Sky-Bridge!
         for (const side of [-1, 1]) {
-            B.addBox(pxW + side * 0.36, ty + 0.004, pzA, 0.26, 0.022, 1.90, '#cbd5e1', false);
-            B.addBox(pxW + side * 0.72, ty + 0.026, pzA, 0.50, 0.22, 1.86, '#64748b', false);
-            B.addBox(pxW + side * 0.68, ty + 0.246, pzA, 0.62, 0.024, 1.90, '#e5ded0', false);
-            B.addBox(pxW + side * 0.78, ty + 0.270, pzA, 0.36, 0.28, 1.72, side < 0 ? '#f59e0b' : '#38bdf8', false);
+            B.addBox(pxW + side * 0.40, ty + 0.068, pzA, 0.24, 0.022, 1.90, '#cbd5e1', false);
+            B.addBox(pxW + side * 0.74, ty + 0.090, pzA, 0.46, 0.20, 1.86, '#64748b', false);
+            B.addBox(pxW + side * 0.70, ty + 0.290, pzA, 0.58, 0.024, 1.90, '#e5ded0', false);
+            B.addBox(pxW + side * 0.78, ty + 0.314, pzA, 0.34, 0.26, 1.72, side < 0 ? '#f59e0b' : '#38bdf8', false);
         }
-        // Overhead Level 2 Pedestrian Sky-Bridge clearing the semi-truck below!
-        B.addBox(pxW, ty + 0.246, pzA - 0.35, 0.86, 0.026, 0.28, '#e5ded0', false);
-        B.addGlass(pxW, ty + 0.272, pzA - 0.48, 0.80, 0.07, 0.02, false);
-        B.addGlass(pxW, ty + 0.272, pzA - 0.22, 0.80, 0.07, 0.02, false);
+        B.addBox(pxW, ty + 0.290, pzA - 0.35, 0.86, 0.026, 0.28, '#e5ded0', false);
+        B.addGlass(pxW, ty + 0.316, pzA - 0.48, 0.80, 0.07, 0.02, false);
+        B.addGlass(pxW, ty + 0.316, pzA - 0.22, 0.80, 0.07, 0.02, false);
 
         // =====================================================================
-        // 3. CLOSE-UP PEDESTAL B (NORTH-WEST): 4-TIER BLOCK SIZE MINI-MATRIX
-        //    Previews Concept Lab Sim 3 • Module 1 (`S / M / L / XL`)
+        // 3. CLOSE-UP PEDESTAL B (NORTH-WEST): CURVED OVAL RIM COLLAR SOLUTION
+        //    Shows full 92 × 60 m orthogonal Tier L blocks stopping cleanly before the
+        //    curved terrace edge, while leftover slivers become Rim Overlook Parks!
         // =====================================================================
         const pzB = 17.95;
         B.addBox(pxW, floorY, pzB, 2.10, tblH - 0.08, 2.10, '#4a3423', true);
         B.addBox(pxW, floorY + tblH - 0.08, pzB, 2.34, 0.08, 2.34, '#1e293b', true, true);
-        B.addBox(pxW, floorY + tblH, pzB, 1.96, 0.04, 1.96, '#0f172a', false);
-        const miniTiers = [
-            [-0.54, -0.52, 0.36, 0.30, '#f59e0b', 0.10], // Tier S (44×36)
-            [ 0.34, -0.52, 0.52, 0.40, '#34d399', 0.12], // Tier M (64×48)
-            [-0.44,  0.34, 0.72, 0.48, '#38bdf8', 0.20], // Tier L (92×60)
-            [ 0.44,  0.36, 0.88, 0.62, '#a855f7', 0.24]  // Tier XL (132×92)
-        ];
-        for (const [mx, mz, mw, md, col, mh] of miniTiers) {
-            B.addBox(pxW + mx, ty + 0.006, pzB + mz, mw, 0.04, md, '#64748b', false);
-            B.addBox(pxW + mx, ty + 0.046, pzB + mz, mw + 0.03, 0.015, md + 0.03, '#e5ded0', false);
-            B.addBox(pxW + mx, ty + 0.061, pzB + mz, mw * 0.74, mh, md * 0.74, col, false);
+        B.addBox(pxW, floorY + tblH, pzB, 1.96, 0.04, 1.96, '#14532d', false);
+        // Curved terrace retaining wall arc & green Rim Collar lawn
+        B.addCyl(pxW - 0.35, ty + 0.006, pzB, 1.18, 0.055, '#22c55e', false);
+        // Two FULL untouched 92 × 60 m orthogonal Tier L blocks set cleanly inside the arc
+        for (const [mx, mz, col, mh] of [[-0.38, -0.34, '#34d399', 0.10], [-0.38, 0.34, '#38bdf8', 0.16]]) {
+            B.addBox(pxW + mx, ty + 0.061, pzB + mz, 0.68, 0.045, 0.46, '#64748b', false);
+            B.addBox(pxW + mx, ty + 0.106, pzB + mz, 0.72, 0.016, 0.50, '#e5ded0', false);
+            B.addBox(pxW + mx, ty + 0.122, pzB + mz, 0.56, mh, 0.36, col, false);
+        }
+        // Cantilevered Level 2 Rim Overlook Balcony projecting cleanly from the street out to the green oval edge!
+        B.addBox(pxW + 0.34, ty + 0.106, pzB, 0.78, 0.018, 0.24, '#e5ded0', false);
+        B.addGlass(pxW + 0.72, ty + 0.124, pzB, 0.02, 0.065, 0.24, false);
+        // Blossom trees & garden benches filling the curved rim sliver cleanly (zero sliced garages!)
+        for (const [tx, tz] of [[0.42, -0.46], [0.56, -0.26], [0.56, 0.26], [0.42, 0.46]]) {
+            B.addCyl(pxW + tx, ty + 0.061, pzB + tz, 0.09, 0.10, '#f9a8d4', false);
         }
 
         // =====================================================================
@@ -285,52 +345,52 @@ export const OVERWALK_CITY_IMPLEMENTATION_PLAN = {
             plaques: [
                 {
                     ux: cx + 1.44, y: floorY + 2.55, uz: cz, w: 5.8, h: 0.72, nx: 1, nz: 0,
-                    title: 'ACTIVE PLAN • THE OVERWALK CITY',
-                    subtitle: '2.76 × 1.72 KM OVAL • +5.0 M MEZZANINE • SIM 3 PREDESIGN',
+                    title: 'ACTIVE PLAN • THE OVERWALK CITY (READY)',
+                    subtitle: '10 TIER L MODULES • 2-CITY LINEUP • GREEN RIM COLLAR • 1B/2B SWAP',
                     accent: '#34d399'
                 },
                 {
                     ux: -15.68, y: floorY + 1.48, uz: 14.50, w: 1.55, h: 0.44, nx: 1, nz: 0,
-                    title: 'OVERWALK MASTER PLAN',
-                    subtitle: 'PRESS [E] TO INSPECT BLUEPRINT',
+                    title: 'OVERWALK ROLLOUT PLAN',
+                    subtitle: 'PRESS [E] TO INSPECT 6-PHASE PLAN',
                     accent: '#38bdf8'
                 },
                 {
                     ux: -23.65, y: floorY + 1.48, uz: 11.30, w: 2.15, h: 0.42, nx: 1, nz: 0,
-                    title: 'CLOSE-UP A • 2-TIER SECTION',
-                    subtitle: 'SEMI ROAD • GARAGE • +5 M OVERWALK',
+                    title: 'CLOSE-UP A • 3-TIER SECTION',
+                    subtitle: 'RIVER (-2.26 M) • SEMI ROAD • +5 M DECK',
                     accent: '#38bdf8'
                 },
                 {
                     ux: -23.65, y: floorY + 1.48, uz: 17.95, w: 2.15, h: 0.42, nx: 1, nz: 0,
-                    title: 'CLOSE-UP B • 4 BLOCK TIERS',
-                    subtitle: 'S / M / L / XL • SEE SIM 3 LAB',
-                    accent: '#f59e0b'
+                    title: 'CLOSE-UP B • RIM COLLAR RULE',
+                    subtitle: 'NO SLICED BLOCKS • OVERLOOK PARKS',
+                    accent: '#22c55e'
                 }
             ],
             stations: [
                 {
                     ux: -16.10, uz: 14.50, tabIdx: 0,
-                    label: 'Overwalk Master Plan Lectern',
-                    prompt: '[E] / [Tab]+Click: Read Overwalk City Implementation Plan',
+                    label: 'Overwalk Master Rollout Plan Lectern',
+                    prompt: '[E] / [Tab]+Click: Read Complete Overwalk City Implementation Plan',
                     radius: 2.8, hitSize: [1.2, 1.8, 1.4]
                 },
                 {
-                    ux: cx, uz: cz, tabIdx: 0,
+                    ux: cx, uz: cz, tabIdx: 1,
                     label: 'Elongated Oval Overwalk City Diorama',
-                    prompt: '[E] / [Tab]+Click: Inspect Oval Overwalk City Master Plan',
+                    prompt: '[E] / [Tab]+Click: Inspect 10-Module Tier L Overwalk Kit & Layout',
                     radius: 3.4, hitSize: [3.0, 1.6, 10.0]
                 },
                 {
-                    ux: -24.85, uz: 11.30, tabIdx: 2,
-                    label: 'Close-Up A: 2-Tier Overwalk Section',
-                    prompt: '[E] / [Tab]+Click: Inspect Elevation, Parking & River Standards',
+                    ux: -24.85, uz: 11.30, tabIdx: 3,
+                    label: 'Close-Up A: 3-Elevation Overwalk Section',
+                    prompt: '[E] / [Tab]+Click: Inspect Streets, Freight & City Hall 1B/2B Swap',
                     radius: 2.6, hitSize: [2.5, 1.6, 2.5]
                 },
                 {
-                    ux: -24.85, uz: 17.95, tabIdx: 1,
-                    label: 'Close-Up B: 4 Overwalk Block Tiers',
-                    prompt: '[E] / [Tab]+Click: Inspect 4 Block Sizes & Sim 3 Roadmap',
+                    ux: -24.85, uz: 17.95, tabIdx: 2,
+                    label: 'Close-Up B: Curved Oval Rim Collar Rule',
+                    prompt: '[E] / [Tab]+Click: Inspect Oval Zoning, River & Edge-Clipped Rim Rule',
                     radius: 2.6, hitSize: [2.5, 1.6, 2.5]
                 }
             ]

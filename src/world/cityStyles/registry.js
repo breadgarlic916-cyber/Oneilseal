@@ -128,13 +128,13 @@ export function computeRawCityElevOff(c, x, y) {
 }
 
 /* ============================================================================
- * BUILT-IN CITY LAYOUT STYLES
+ * BUILT-IN CITY LAYOUT STYLES (2-CITY LINEUP: DEFAULT STARTING + THE OVERWALK)
  * ============================================================================ */
 
 registerCityStyle('classic_grid', {
-    name: 'Classic Orbital Grid',
-    shortName: 'Classic Grid',
-    tagline: 'Orthogonal blocks, flat +8.0 m terrace, oval neighborhood parks & concrete canal quays.',
+    name: 'Default Starting City',
+    shortName: 'Default City',
+    tagline: 'Original flat +8.0 m orbital grid with classic blocks, neighborhood parks, central roundabout & concrete canal quays.',
     streetSummary: 'Orthogonal 104×128 m Grid',
     elevationSummary: 'Flat (+8.0 m)',
     parkSummary: 'Oval Neighborhood Parks',
@@ -144,54 +144,15 @@ registerCityStyle('classic_grid', {
     badgeClass: 'bg-sky-500/20 text-sky-200 border-sky-400/40'
 });
 
-registerCityStyle('radial_citadel', {
-    name: 'Radiant Citadel',
-    shortName: 'Radiant Citadel',
-    tagline: 'Concentric ring avenues, 8 radial boulevards, an elevated +5.0 m Civic Acropolis & sandstone canal esplanade.',
-    streetSummary: '3 Concentric Rings + 8 Radial Spokes',
-    elevationSummary: 'Stepped Terraces (+0 / +2.5 / +5.0 m)',
-    parkSummary: 'Formal Radial Plaza Parks',
-    canalSummary: 'Sandstone Esplanade & Radial/Ring Bridges',
+registerCityStyle('overwalk_city', {
+    name: 'The Overwalk City',
+    shortName: 'The Overwalk',
+    tagline: 'Full 2.76 × 1.72 km Elongated Oval multi-tier city: +5.0 m car-free pedestrian Overwalk & sky-bridges, 4.52 m semi-truck clearance, unified 92 × 60 m Tier L blocks, sunken river sanctuary parks & Green Rim Collar overlooks.',
+    streetSummary: '92×60 m Tier L Sunken Grid + Sky-Bridges',
+    elevationSummary: '3-Tier (-1.8 m Park / +0.08 m Road / +5.0 m Deck)',
+    parkSummary: 'Sunken Sanctuary River Parks & Rim Collar',
+    canalSummary: 'Sub-Road Culvert (-2.26 m) & Sanctuary Basins',
     canalStyle: 'esplanade',
-    accent: '#f59e0b',
-    badgeClass: 'bg-amber-500/20 text-amber-200 border-amber-400/40'
-});
-
-registerCityStyle('organic_garden', {
-    name: 'Meandering Riverpark',
-    shortName: 'Riverpark',
-    tagline: 'Curving S-wave avenues, rolling green hills, winding meadow parks & a continuous riverfront greenway canal.',
-    streetSummary: 'Organic Curved Boulevards & Loops',
-    elevationSummary: 'Rolling Hills (+0.0 m to +5.6 m)',
-    parkSummary: 'Riverfront Greenway & Meadow Ponds',
-    canalSummary: 'Timber-Stone Greenway & Curved Bridges',
-    canalStyle: 'greenway',
     accent: '#34d399',
-    badgeClass: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
-});
-
-registerCityStyle('terraced_amphitheater', {
-    name: 'Grand Central Parkland',
-    shortName: 'Central Parkland',
-    tagline: 'A sheltered Central Park botanical bowl ringed by a +2.4 m civic parkway collar & +6.0 m overlook residential ridges.',
-    streetSummary: 'Split Oval Parkway & Crescent Ridges',
-    elevationSummary: 'Park Bowl (+0) → Collar (+2.4) → Ridges (+6 m)',
-    parkSummary: 'Monumental Central Park & Hillside Groves',
-    canalSummary: 'Parkway Greenway & Sweeping Canal Bridges',
-    canalStyle: 'greenway',
-    accent: '#a78bfa',
-    badgeClass: 'bg-violet-500/20 text-violet-200 border-violet-400/40'
-});
-
-registerCityStyle('master_terraces', {
-    name: 'Cascading Terraces',
-    shortName: 'Master Terraces',
-    tagline: 'Rule-first recursive master plan with 3 dramatic stepped tiers (+0 / +4 / +8 m), buttressed retaining walls, monumental staircases & 5.7% vehicle ramp boulevards.',
-    streetSummary: 'Recursive River-Aware Terraced Grid + Ramps',
-    elevationSummary: '3 Stepped Tiers (+8 / +12 / +16 m) + Retaining Walls',
-    parkSummary: 'Overlook Plazas & Riverfront Greenway',
-    canalSummary: 'Sandstone Esplanade & Valley-Carved Terraces',
-    canalStyle: 'esplanade',
-    accent: '#f43f5e',
-    badgeClass: 'bg-rose-500/20 text-rose-200 border-rose-400/40'
+    badgeClass: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/45'
 });

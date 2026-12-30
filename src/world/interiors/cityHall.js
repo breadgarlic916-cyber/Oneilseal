@@ -147,7 +147,7 @@ export function buildCityHallInterior(bldg) {
     ]);
     B.addDoor({
         ux: 13.6, y0: y1, uz: rearWallZ, width: 1.6, height: 2.50, wallThick: 0.22, alongX: true,
-        label: 'Room 1B • Code Compliance (Rear Door)', color: '#475569'
+        label: 'Room 1B • City Selection (Rear Door)', color: '#475569'
     });
 
     // ---------- WEST WING (Floor 1): URBAN PLANNING & CARTOGRAPHY HALL (Self-Serve) ----------
@@ -183,13 +183,11 @@ export function buildCityHallInterior(bldg) {
     B.addPlant(-26.8, y1, 19.5);
     B.addPlant(-26.8, y1, -9.8);
 
-    // ---------- EAST WING (Floor 1 — Room 1B): CODE COMPLIANCE ----------
-    // Grounded Code Compliance Wall Console is placed on the solid East-Wall pier (`uz = 5.25`)
-    // via `cityHallRoomSignage.js`, paired with clean archive shelving, reading table & plants.
-    for (const sx of [17.5, 23.8]) {
-        B.addBox(sx, y1, -7.2, 4.2, 2.6, 0.75, '#475569', true, true);
-    }
+    // ---------- EAST WING (Floor 1 — Room 1B): CITY SELECTION STUDIO ----------
+    // Grounded City Selection Wall Console is placed on the solid East-Wall pier (`uz = 5.25`)
+    // via `cityHallRoomSignage.js`, paired with a sleek briefing table & seating.
     B.addTableAndChairs(wingCenterX, y1, 14.5, 3.6, 1.5, 4);
+    B.addBench(14.6, y1, -5.8, 3.2, false, { color: '#475569' });
     B.addPlant(26.8, y1, 19.5);
     B.addPlant(26.8, y1, -9.8);
 
@@ -278,7 +276,7 @@ export function buildCityHallInterior(bldg) {
     ]);
     B.addDoor({
         ux: wingX, y0: y2, uz: 4.0, width: 2.2, height: 2.6, wallThick: 0.20, alongX: false,
-        label: 'Room 2B • Reserved Suite', isSliding: true
+        label: 'Room 2B • Code Compliance', isSliding: true
     });
 
     // Rear Enclosing Walls for BOTH Floor 2 Rooms (`z = -11.5`)
@@ -295,7 +293,7 @@ export function buildCityHallInterior(bldg) {
     ]);
     B.addDoor({
         ux: 13.6, y0: y2, uz: rearWallZ, width: 1.6, height: 2.50, wallThick: 0.20, alongX: true,
-        label: 'Room 2B • Reserved Suite (Rear Door)', color: '#475569'
+        label: 'Room 2B • Code Compliance (Rear Door)', color: '#475569'
     });
 
     // City Council Chamber Interior (West Wing — Room 2A)
@@ -307,7 +305,11 @@ export function buildCityHallInterior(bldg) {
         B.addBench(rx, y2, 7.5, 4.2, false, { color: '#475569' });
     }
 
-    // Room 2B — Reserved Civic Suite (East Wing — Floor 2, clean open suite ready for future purpose)
+    // Room 2B — Code Compliance Hall (East Wing — Floor 2: archive shelving, reading table & wall console)
+    for (const sx of [17.5, 23.8]) {
+        B.addBox(sx, y2, -7.2, 4.2, 2.6, 0.75, '#475569', true, true);
+    }
+    B.addTableAndChairs(wingCenterX, y2, 14.5, 3.6, 1.5, 4);
     B.addPlant(26.8, y2, 19.5);
     B.addPlant(26.8, y2, -9.8);
 
@@ -394,8 +396,8 @@ export function buildCityHallInterior(bldg) {
     B.addBox(0, yRoof + skyH - 0.22, 0, rotH * 2 + 0.6, 0.26, 0.34, '#1e293b', false, true);
     B.addBox(0, yRoof + skyH - 0.22, 0, 0.34, 0.26, rotH * 2 + 0.6, '#1e293b', false, true);
 
-    // Room 1A / 1B / 2A / 2B Entrance Wayfinding Plaques & Room 1B Code Compliance Wall Console
-    const { ccUX, ccUZ } = buildCityHallSignageAndCodeComplianceGeometry(B, { y1, y2, wingX, inX1 });
+    // Room 1A / 1B / 2A / 2B Entrance Wayfinding Plaques, Room 1B City Selection & Room 2B Code Compliance Consoles
+    const { csUX, csUZ, ccUX, ccUZ } = buildCityHallSignageAndCodeComplianceGeometry(B, { y1, y2, wingX, inX1 });
 
     const compiled = B.buildGroup();
     const [elX, elZ] = B.toLocal(elev.ux, elev.uz);
@@ -410,8 +412,8 @@ export function buildCityHallInterior(bldg) {
         floorH: fH,
         baseY: y1,
         floorLabels: [
-            'Floor 1 • Rooms 1A–1B (Cartography & Code Compliance)',
-            'Floor 2 • Rooms 2A–2B (Council Chamber & Room 2B)'
+            'Floor 1 • Rooms 1A–1B (Cartography & City Selection)',
+            'Floor 2 • Rooms 2A–2B (Council Chamber & Code Compliance)'
         ]
     };
     if (bldg._blueprintMode) {
@@ -426,7 +428,7 @@ export function buildCityHallInterior(bldg) {
     }
 
     const roomSignage = attachCityHallRoomSignageAndCodeCompliance(B, compiled.grp, {
-        y1, y2, wingX, inX1, ccUX, ccUZ
+        city: bldg.c, y1, y2, wingX, inX1, csUX, csUZ, ccUX, ccUZ
     });
 
     const interactables = [

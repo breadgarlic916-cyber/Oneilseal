@@ -64,7 +64,7 @@ function addCityHallExteriorShell(H, yBase, innerH, floorH, isGroundFloor) {
             H.addBox(sx * 12.8 + sx * 0.75, yBase + 7.30, 12.5, 1.40, 0.85, 0.04, '#0284c7', false, { emissive: '#0284c7', emissiveIntensity: 0.45 });
         }
         H.addSign(0.0, yBase + innerH - 0.08, 13.54, 10.6, 0.68, 0, 1,
-            'OVERWALK CITY HALL • CIVIC BLOCK', '1A CARTOGRAPHY • 1B CODE COMPLIANCE • 2A COUNCIL • 2B RESERVED', '#38bdf8');
+            'OVERWALK CITY HALL • CIVIC BLOCK', '1A CARTOGRAPHY • 1B CITY SELECTION • 2A COUNCIL • 2B CODE COMPLIANCE', '#38bdf8');
     } else {
         addWallSpan(H, {
             axis: 'x', fixedCoord: 10.88, start: -27.0, end: 27.0, y0: yBase, h: innerH, t: extT, color: stone,
@@ -148,7 +148,7 @@ export function buildCivicCityHallFloor(H, { floorIdx, yBase, floorH }) {
         // City Hall Entrance Directory Kiosk (`x = -6.2, z = +8.8`, facing South `+Z`)
         H.addBox(-6.2, yBase + 0.03, 8.8, 2.4, 2.20, 0.24, '#0f172a', true);
         H.addSign(-6.2, yBase + 1.56, 8.97, 2.2, 0.92, 0, 1,
-            'CITY HALL DIRECTORY', '1A CARTOGRAPHY • 1B CODE • 2A COUNCIL • 2B RESERVED', '#38bdf8', '#0f172a');
+            'CITY HALL DIRECTORY', '1A CARTOGRAPHY • 1B CITY SELECT • 2A COUNCIL • 2B COMPLIANCE', '#38bdf8', '#0f172a');
     } else {
         addInteriorFloorFinish(H, { x0: -11.31, x1: 11.31, z0:   2.50, z1:  10.76, yBase, color: '#d8d2c6' });
         addInteriorFloorFinish(H, { x0: -11.31, x1: 11.31, z0: -16.41, z1:  -9.50, yBase, color: '#d8d2c6' });
@@ -170,9 +170,9 @@ export function buildCivicCityHallFloor(H, { floorIdx, yBase, floorH }) {
     // 3. WING PARTITION WALLS (`x = ±11.40`) & REAR ENCLOSING WALLS (`z = -16.50`) + ROOMS 1A, 1B, 2A, 2B!
     const roomMeta = isGround
         ? { left: { code: 'ROOM 1A', name: 'CARTOGRAPHY HALL', sub: 'URBAN PLANNING • 3D OVERWALK BASE MAP', col: '#38bdf8' },
-            right: { code: 'ROOM 1B', name: 'CODE COMPLIANCE', sub: 'CANONICAL ENGINEERING STANDARDS REGISTRY', col: '#10b981' } }
+            right: { code: 'ROOM 1B', name: 'CITY SELECTION', sub: 'LIVE 2-CITY LAYOUT STUDIO (DEFAULT / OVERWALK)', col: '#38bdf8' } }
         : { left: { code: 'ROOM 2A', name: 'CITY COUNCIL CHAMBER', sub: 'PUBLIC HEARINGS • MUNICIPAL GOVERNANCE', col: '#f59e0b' },
-            right: { code: 'ROOM 2B', name: 'RESERVED SUITE', sub: 'FUTURE MUNICIPAL USE • OPEN FLOORPLATE', col: '#38bdf8' } };
+            right: { code: 'ROOM 2B', name: 'CODE COMPLIANCE', sub: 'CANONICAL ENGINEERING STANDARDS REGISTRY', col: '#10b981' } };
 
     for (const [side, sx] of [['left', -1], ['right', 1]]) {
         const meta = roomMeta[side];
@@ -231,15 +231,11 @@ export function buildCivicCityHallFloor(H, { floorIdx, yBase, floorH }) {
         // Public Drafting Table (`z = +7.2`)
         H.addBox(-19.1, yBase + 0.03, 7.2, 3.6, 0.78, 1.5, '#64748b', true);
 
-        // --- ROOM 1B (EAST): CODE COMPLIANCE (SINGLE CANONICAL CONSOLE ON SOLID EAST PIER!) ---
+        // --- ROOM 1B (EAST): CITY SELECTION STUDIO (SINGLE CANONICAL CONSOLE ON SOLID EAST PIER!) ---
         H.addBox(26.34, yBase + 0.03, 1.00, 0.84, 0.94, 3.60, '#1e293b', true);
         H.addBox(26.34, yBase + 0.97, 1.00, 0.90, 0.06, 3.70, '#475569', false);
         H.addBox(26.69, yBase + 1.26, 1.00, 0.14, 1.60, 3.34, '#0f172a', true);
-        H.addSign(26.56, yBase + 2.06, 1.00, 3.04, 1.30, -1, 0, 'ROOM 1B • CODE COMPLIANCE', 'SCOPE • LAND • CORR • WATER • INT • HOUSE • PERF', '#10b981', '#0b1324');
-        // Standards Archive Shelving Banks & Public Review Table
-        for (const sx of [16.5, 22.0]) {
-            H.addBox(sx, yBase + 0.03, -12.0, 3.8, 2.40, 0.72, '#475569', true);
-        }
+        H.addSign(26.56, yBase + 2.06, 1.00, 3.04, 1.30, -1, 0, 'ROOM 1B • CITY SELECTION', 'DEFAULT STARTING CITY  •  THE OVERWALK CITY', '#38bdf8', '#081526');
         H.addBox(19.1, yBase + 0.03, 7.2, 3.6, 0.78, 1.5, '#64748b', true);
     } else {
         // --- ROOM 2A (WEST): CITY COUNCIL CHAMBER (STEPPED DAIS, COUNCIL BENCH, PODIUM & PUBLIC GALLERY!) ---
@@ -258,15 +254,21 @@ export function buildCivicCityHallFloor(H, { floorIdx, yBase, floorH }) {
             H.addBox(bx, yBase + 0.03,  3.8, 0.62, 0.48, 4.8, '#6b4c32', true);
         }
 
-        // --- ROOM 2B (EAST): RESERVED SUITE (OPEN CLEAN FLOORPLATE — ZERO DUPLICATE TERMINALS `SCOPE-01`!) ---
-        H.addBox(19.1, yBase + 0.03, 0.0, 3.6, 0.78, 1.6, '#64748b', true);
-        H.addBox(26.36, yBase + 0.03, -8.5, 0.80, 2.35, 5.2, '#475569', true);
+        // --- ROOM 2B (EAST): CODE COMPLIANCE (SINGLE CANONICAL CONSOLE ON SOLID EAST PIER!) ---
+        H.addBox(26.34, yBase + 0.03, 1.00, 0.84, 0.94, 3.60, '#1e293b', true);
+        H.addBox(26.34, yBase + 0.97, 1.00, 0.90, 0.06, 3.70, '#475569', false);
+        H.addBox(26.69, yBase + 1.26, 1.00, 0.14, 1.60, 3.34, '#0f172a', true);
+        H.addSign(26.56, yBase + 2.06, 1.00, 3.04, 1.30, -1, 0, 'ROOM 2B • CODE COMPLIANCE', 'SCOPE • LAND • CORR • WATER • INT • HOUSE • PERF', '#10b981', '#0b1324');
+        for (const sx of [16.5, 22.0]) {
+            H.addBox(sx, yBase + 0.03, -12.0, 3.8, 2.40, 0.72, '#475569', true);
+        }
+        H.addBox(19.1, yBase + 0.03, 7.2, 3.6, 0.78, 1.5, '#64748b', true);
     }
 
     // 5. REAR VERTICAL CORE: SWITCHBACK STAIRWELL, PANORAMIC GLASS ELEVATOR & DUAL PUBLIC RESTROOMS!
     if (isGround) {
         addCivicSwitchbackFlight(H, yBase, yBase + floorH, 12, false);
-        H.addSign(-14.94, yBase + 3.70, -23.02, 3.08, 0.46, 1, 0, 'CITY HALL STAIRS • 1F', 'UP TO 2A COUNCIL & 2B RESERVED', '#38bdf8', '#0f172a');
+        H.addSign(-14.94, yBase + 3.70, -23.02, 3.08, 0.46, 1, 0, 'CITY HALL STAIRS • 1F', 'UP TO 2A COUNCIL & 2B CODE COMPLIANCE', '#38bdf8', '#0f172a');
     } else {
         H.addBox(-18.00, yBase, -24.68, 6.00, innerH, 0.16, '#475569', true);
         H.addBox(-18.00, yBase, -21.36, 6.00, innerH, 0.16, '#475569', true);

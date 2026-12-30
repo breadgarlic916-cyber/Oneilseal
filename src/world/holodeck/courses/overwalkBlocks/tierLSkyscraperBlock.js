@@ -22,7 +22,7 @@ import { addGarageDisjointDeck } from './overwalkParkingDeckParts.js';
 import { addTowerStreetAndShell, buildTowerServiceBasementZone } from './overwalkTowerBase.js';
 import { buildTowerLobbyFloor, buildTowerOfficeSuiteFloor } from './overwalkTowerFloors.js';
 
-export function buildTierLSkyscraperBlockStage(api) {
+export function buildTierLSkyscraperBlockStage(api, opts = {}) {
     const H = createHolodeckBuilder();
     H.addHolodeckFloor(164, -0.35, '#070e1a', '#1e293b');
 
@@ -102,36 +102,148 @@ export function buildTierLSkyscraperBlockStage(api) {
     });
 
     // =========================================================================
-    // 7. SOARING UPPER ARCHITECTURAL TOWER SHAFT & ILLUMINATED CROWN (`y = 19.76..94.00 m`)
+    // 7. SOARING UPPER ARCHITECTURAL TOWER SHAFT, SKY-GARDEN SETBACK & ILLUMINATED CROWN
+    //    Supports organic skyline height variants (`mid` ~78 m, `standard` ~106 m, `supertall` ~127 m)
     // =========================================================================
+    const crownTier = opts.crownTier || 'standard';
+    const t1Stories = crownTier === 'mid' ? 5 : (crownTier === 'supertall' ? 11 : 8);
+    const t2Stories = crownTier === 'mid' ? 3 : (crownTier === 'supertall' ? 6 : 5);
+    const spireMastH = crownTier === 'supertall' ? 8.40 : 6.40;
+
     H.withZone('tower_crown', () => {
         // Solid Mechanical Transfer Roof Slab sealing Floor 3 (`y = 19.76..20.00`)
         H.addBox(0.0, 19.76, 0.0, 64.0, 0.24, 40.0, '#334155', true);
 
-        // Mid-Rise Glazed Curtainwall Shaft (`12` upper architectural stories: `y = 20.0..72.8 m`, `64 × 40 m`)
-        H.addBox(0.0, 20.0, 0.0, 63.4, 52.8, 39.4, '#1e293b', false);
-        H.addGlass(  0.0, 20.0, -19.85, 63.8, 52.8, 0.12, false, '#7dd3fc');
-        H.addGlass(  0.0, 20.0,  19.85, 63.8, 52.8, 0.12, false, '#7dd3fc');
-        H.addGlass(-31.85, 20.0,   0.0, 0.12, 52.8, 39.5, false, '#7dd3fc');
-        H.addGlass( 31.85, 20.0,   0.0, 0.12, 52.8, 39.5, false, '#7dd3fc');
-        // Horizontal spandrel floor bands every 4.4 m (strictly proud outside glass, zero coplanar z-fighting!)
-        for (let fy = 24.4; fy <= 72.8; fy += 4.4) {
-            H.addBox(  0.0, fy - 0.35, -20.02, 64.2, 0.70, 0.16, '#475569', false);
-            H.addBox(  0.0, fy - 0.35,  20.02, 64.2, 0.70, 0.16, '#475569', false);
-            H.addBox(-32.02, fy - 0.35,   0.0, 0.16, 0.70, 39.88, '#475569', false);
-            H.addBox( 32.02, fy - 0.35,   0.0, 0.16, 0.70, 39.88, '#475569', false);
+        // --- TIER 1: MAIN 4-SIDED CURTAIN-WALL TOWER SHAFT (`64 × 40 m`) ---
+        const yT1Base = 20.00;
+        const t1H = t1Stories * 4.40;
+        const yT1Top = yT1Base + t1H;
+        H.addBox(0.0, yT1Base, 0.0, 63.0, t1H, 39.0, '#1e293b', false);
+        H.addGlass(  0.0, yT1Base, -19.82, 63.52, t1H,  0.12, false, '#7dd3fc');
+        H.addGlass(  0.0, yT1Base,  19.82, 63.52, t1H,  0.12, false, '#7dd3fc');
+        H.addGlass(-31.82, yT1Base,   0.0,  0.12, t1H, 39.52, false, '#7dd3fc');
+        H.addGlass( 31.82, yT1Base,   0.0,  0.12, t1H, 39.52, false, '#7dd3fc');
+        for (const sx of [-1, 1]) {
+            for (const sz of [-1, 1]) {
+                H.addBox(sx * 31.82, yT1Base, sz * 19.82, 0.12, t1H, 0.12, '#334155', false);
+            }
         }
-        // Vertical Bronze Fin Ribs climbing the full tower shaft
-        for (const px of [-30.8, -16.0, -6.0, 6.0, 16.0, 30.8]) {
-            H.addBox(px, 20.0, -20.20, 0.44, 52.8, 0.18, '#334155', false);
-            H.addBox(px, 20.0,  20.20, 0.44, 52.8, 0.18, '#334155', false);
+        // Horizontal spandrel floor bands every 4.40 m (strictly proud outside glass, zero coplanar overlap!)
+        for (let si = 1; si <= t1Stories; si++) {
+            const fy = yT1Base + si * 4.40;
+            H.addBox(  0.0, fy - 0.56, -19.98, 64.16, 0.56,  0.20, '#475569', false);
+            H.addBox(  0.0, fy - 0.56,  19.98, 64.16, 0.56,  0.20, '#475569', false);
+            H.addBox(-31.98, fy - 0.56,   0.0,  0.20, 0.56, 39.76, '#475569', false);
+            H.addBox( 31.98, fy - 0.56,   0.0,  0.20, 0.56, 39.76, '#475569', false);
         }
-        // Stepped Setback Executive Crown (`y = 72.8..88.0 m`, `48 × 28 m`) + Glowing Golden Crown Lantern (`88..94 m`)
-        H.addBox(0.0, 72.8, 0.0, 48.0, 15.2, 28.0, '#334155', false);
-        H.addGlass(  0.0, 73.2, -14.12, 47.2, 14.2, 0.10, false, '#bae6fd');
-        H.addGlass(  0.0, 73.2,  14.12, 47.2, 14.2, 0.10, false, '#bae6fd');
-        H.addBox(0.0, 88.0, 0.0, 32.0,  6.0, 18.0, '#1e293b', false);
-        H.addBox(0.0, 93.2, 0.0, 32.4,  0.55, 18.4, '#f59e0b', false, { emissive: '#f59e0b', emissiveIntensity: 1.35 });
+        // Vertical Architectural Fin Ribs on ALL 4 sides (flush outside spandrels, zero corner clash!)
+        for (const px of [-31.4, -22.0, -13.0, -4.5, 4.5, 13.0, 22.0, 31.4]) {
+            H.addBox(px, yT1Base, -20.22, 0.48, t1H, 0.28, '#334155', false);
+            H.addBox(px, yT1Base,  20.22, 0.48, t1H, 0.28, '#334155', false);
+        }
+        for (const pz of [-19.4, -12.0, -4.5, 4.5, 12.0, 19.4]) {
+            H.addBox(-32.22, yT1Base, pz, 0.28, t1H, 0.48, '#334155', false);
+            H.addBox( 32.22, yT1Base, pz, 0.28, t1H, 0.48, '#334155', false);
+        }
+
+        // --- MID-TOWER SKY-GARDEN SETBACK TERRACE & ILLUMINATED ACCENT RING ---
+        H.addBox(0.0, yT1Top, 0.0, 64.16, 0.36, 40.16, '#94a3b8', false);
+        const yT2Base = yT1Top + 0.36;
+        // Glowing warm-amber setback accent band
+        H.addBox(  0.0, yT2Base, -19.96, 64.16, 0.26,  0.24, '#f59e0b', false, { emissive: '#f59e0b', emissiveIntensity: 1.15 });
+        H.addBox(  0.0, yT2Base,  19.96, 64.16, 0.26,  0.24, '#f59e0b', false, { emissive: '#f59e0b', emissiveIntensity: 1.15 });
+        H.addBox(-31.96, yT2Base,   0.0,  0.24, 0.26, 39.68, '#f59e0b', false, { emissive: '#f59e0b', emissiveIntensity: 1.15 });
+        H.addBox( 31.96, yT2Base,   0.0,  0.24, 0.26, 39.68, '#f59e0b', false, { emissive: '#f59e0b', emissiveIntensity: 1.15 });
+        // Perimeter Sky-Terrace Glass Parapet
+        H.addGlass(  0.0, yT2Base + 0.26, -19.96, 63.84, 1.00,  0.08, false, '#bae6fd');
+        H.addGlass(  0.0, yT2Base + 0.26,  19.96, 63.84, 1.00,  0.08, false, '#bae6fd');
+        H.addGlass(-31.96, yT2Base + 0.26,   0.0,  0.08, 1.00, 39.84, false, '#bae6fd');
+        H.addGlass( 31.96, yT2Base + 0.26,   0.0,  0.08, 1.00, 39.84, false, '#bae6fd');
+        for (const sx of [-1, 1]) {
+            for (const sz of [-1, 1]) {
+                H.addBox(sx * 31.96, yT2Base + 0.26, sz * 19.96, 0.08, 1.00, 0.08, '#475569', false);
+                // Corner sky-garden greenery planters strictly clear of Tier 2 fins & parapet
+                H.addBox(sx * 28.8, yT2Base,        sz * 17.8, 3.2, 0.56, 2.0, '#475569', false);
+                H.addBox(sx * 28.8, yT2Base + 0.56, sz * 17.8, 2.8, 0.54, 1.6, '#15803d', false);
+            }
+        }
+
+        // --- TIER 2: UPPER SETBACK CURTAIN-WALL SHAFT (`52 × 32 m`) ---
+        const t2H = t2Stories * 4.40;
+        const yT2Top = yT2Base + t2H;
+        H.addBox(0.0, yT2Base, 0.0, 51.0, t2H, 31.0, '#1e293b', false);
+        H.addGlass(  0.0, yT2Base, -15.82, 51.52, t2H,  0.12, false, '#93c5fd');
+        H.addGlass(  0.0, yT2Base,  15.82, 51.52, t2H,  0.12, false, '#93c5fd');
+        H.addGlass(-25.82, yT2Base,   0.0,  0.12, t2H, 31.52, false, '#93c5fd');
+        H.addGlass( 25.82, yT2Base,   0.0,  0.12, t2H, 31.52, false, '#93c5fd');
+        for (const sx of [-1, 1]) {
+            for (const sz of [-1, 1]) {
+                H.addBox(sx * 25.82, yT2Base, sz * 15.82, 0.12, t2H, 0.12, '#334155', false);
+            }
+        }
+        for (let si = 1; si <= t2Stories; si++) {
+            const fy = yT2Base + si * 4.40;
+            H.addBox(  0.0, fy - 0.54, -15.98, 52.16, 0.54,  0.20, '#475569', false);
+            H.addBox(  0.0, fy - 0.54,  15.98, 52.16, 0.54,  0.20, '#475569', false);
+            H.addBox(-25.98, fy - 0.54,   0.0,  0.20, 0.54, 31.76, '#475569', false);
+            H.addBox( 25.98, fy - 0.54,   0.0,  0.20, 0.54, 31.76, '#475569', false);
+        }
+        for (const px of [-25.2, -16.8, -8.4, 0.0, 8.4, 16.8, 25.2]) {
+            H.addBox(px, yT2Base, -16.20, 0.44, t2H, 0.24, '#334155', false);
+            H.addBox(px, yT2Base,  16.20, 0.44, t2H, 0.24, '#334155', false);
+        }
+        for (const pz of [-15.2, -7.6, 0.0, 7.6, 15.2]) {
+            H.addBox(-26.20, yT2Base, pz, 0.24, t2H, 0.44, '#334155', false);
+            H.addBox( 26.20, yT2Base, pz, 0.24, t2H, 0.44, '#334155', false);
+        }
+
+        // --- TIER 3: EXECUTIVE GLASS PENTHOUSE (`38 × 22 m`), LANTERN CROWN & SPIRE MAST ---
+        H.addBox(0.0, yT2Top, 0.0, 52.16, 0.36, 32.16, '#94a3b8', false);
+        const yT3Base = yT2Top + 0.36;
+        const t3H = 11.00;
+        const yT3Top = yT3Base + t3H;
+        H.addBox(0.0, yT3Base, 0.0, 37.0, t3H, 21.0, '#0f172a', false);
+        H.addGlass(  0.0, yT3Base, -10.82, 37.52, t3H,  0.12, false, '#bae6fd');
+        H.addGlass(  0.0, yT3Base,  10.82, 37.52, t3H,  0.12, false, '#bae6fd');
+        H.addGlass(-18.82, yT3Base,   0.0,  0.12, t3H, 21.52, false, '#bae6fd');
+        H.addGlass( 18.82, yT3Base,   0.0,  0.12, t3H, 21.52, false, '#bae6fd');
+        for (const sx of [-1, 1]) {
+            for (const sz of [-1, 1]) {
+                H.addBox(sx * 18.82, yT3Base, sz * 10.82, 0.12, t3H, 0.12, '#334155', false);
+            }
+        }
+        for (const fy of [yT3Base + 5.50, yT3Top]) {
+            H.addBox(  0.0, fy - 0.50, -10.98, 38.16, 0.50,  0.20, '#475569', false);
+            H.addBox(  0.0, fy - 0.50,  10.98, 38.16, 0.50,  0.20, '#475569', false);
+            H.addBox(-18.98, fy - 0.50,   0.0,  0.20, 0.50, 21.76, '#475569', false);
+            H.addBox( 18.98, fy - 0.50,   0.0,  0.20, 0.50, 21.76, '#475569', false);
+        }
+        for (const px of [-18.2, -9.1, 0.0, 9.1, 18.2]) {
+            H.addBox(px, yT3Base, -11.18, 0.42, t3H, 0.20, '#334155', false);
+            H.addBox(px, yT3Base,  11.18, 0.42, t3H, 0.20, '#334155', false);
+        }
+        for (const pz of [-10.0, 0.0, 10.0]) {
+            H.addBox(-19.18, yT3Base, pz, 0.20, t3H, 0.42, '#334155', false);
+            H.addBox( 19.18, yT3Base, pz, 0.20, t3H, 0.42, '#334155', false);
+        }
+
+        // Illuminated Architectural Lantern Crown (`26 × 14 m`) + Sleek Spire Mast & Beacon
+        H.addBox(0.0, yT3Top, 0.0, 38.40, 0.40, 22.40, '#334155', false);
+        const yLanternBase = yT3Top + 0.40;
+        const yLanternTop = yLanternBase + 4.68;
+        H.addBox(0.0, yLanternBase, 0.0, 26.0, 4.68, 14.0, '#1e293b', false);
+        // Glowing golden-amber crown light ribbon (4-sided flush wrap)
+        H.addBox(  0.0, yLanternTop - 1.20, -7.14, 26.56, 0.76,  0.28, '#f59e0b', false, { emissive: '#f59e0b', emissiveIntensity: 1.45 });
+        H.addBox(  0.0, yLanternTop - 1.20,  7.14, 26.56, 0.76,  0.28, '#f59e0b', false, { emissive: '#f59e0b', emissiveIntensity: 1.45 });
+        H.addBox(-13.14, yLanternTop - 1.20,  0.0,  0.28, 0.76, 14.00, '#f59e0b', false, { emissive: '#f59e0b', emissiveIntensity: 1.45 });
+        H.addBox( 13.14, yLanternTop - 1.20,  0.0,  0.28, 0.76, 14.00, '#f59e0b', false, { emissive: '#f59e0b', emissiveIntensity: 1.45 });
+        // Crown roof coping cap + Architectural Spire Mast & Cyan Beacon
+        H.addBox(0.0, yLanternTop, 0.0, 26.6, 0.36, 14.6, '#475569', false);
+        const ySpireBase = yLanternTop + 0.36;
+        H.addBox(0.0, ySpireBase, 0.0, 6.0, 1.40, 6.0, '#334155', false);
+        H.addCyl(0.0, ySpireBase + 1.40, 0.0, 0.44, spireMastH, '#cbd5e1', false, {}, 8);
+        H.addCyl(0.0, ySpireBase + 1.40 + spireMastH, 0.0, 0.16, 3.20, '#e2e8f0', false, {}, 8);
+        H.addBox(0.0, ySpireBase + 4.60 + spireMastH, 0.0, 0.48, 0.64, 0.48, '#38bdf8', false, { emissive: '#38bdf8', emissiveIntensity: 1.8 });
     });
 
     // Spawn-Side Next-Module Portal right beside spawn on Level 1 West Curbwalk (`z = +8.8`)

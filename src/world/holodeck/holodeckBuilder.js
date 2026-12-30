@@ -18,10 +18,13 @@ export function createHolodeckBuilder() {
     const group = new THREE.Group();
     const zones = new Map();
     let activeParent = group;
+    let activeZoneName = 'root';
+    let inPortalBuild = false;
     const colliders = [];
     const triggers = [];
     const disposables = [];
     const virtualLights = [];
+    const primitives = [];
     const matCache = new Map();
     let baseFloorY = 0;
 
@@ -39,11 +42,14 @@ export function createHolodeckBuilder() {
             zones.set(zoneName, zGroup);
         }
         const prev = activeParent;
+        const prevZone = activeZoneName;
         activeParent = zGroup;
+        activeZoneName = zoneName;
         try {
             fn(zGroup);
         } finally {
             activeParent = prev;
+            activeZoneName = prevZone;
         }
         return zGroup;
     };
@@ -125,6 +131,13 @@ export function createHolodeckBuilder() {
         if (solid) {
             mesh.userData.collider = addCollider(cx - w * 0.5, cx + w * 0.5, y0, y0 + h, cz - d * 0.5, cz + d * 0.5);
         }
+        if (!inPortalBuild && activeZoneName !== 'street_level') {
+            primitives.push({
+                kind: 'box', zone: activeZoneName, cx, y0, cz, w, h, d, color,
+                isGlass: Boolean(opts.opacity != null && opts.opacity < 1),
+                isEmissive: Boolean(opts.emissive && !(opts.opacity != null && opts.opacity < 1))
+            });
+        }
         return mesh;
     };
 
@@ -139,6 +152,13 @@ export function createHolodeckBuilder() {
         activeParent.add(mesh);
         if (solid) {
             addCollider(cx - radius, cx + radius, y0, y0 + h, cz - radius, cz + radius);
+        }
+        if (!inPortalBuild && activeZoneName !== 'street_level') {
+            primitives.push({
+                kind: 'cyl', zone: activeZoneName, cx, y0, cz, r: radius, h, color,
+                isGlass: Boolean(opts.opacity != null && opts.opacity < 1),
+                isEmissive: Boolean(opts.emissive && !(opts.opacity != null && opts.opacity < 1))
+            });
         }
         return mesh;
     };
@@ -322,11 +342,13 @@ export function createHolodeckBuilder() {
         const geo = trackGeo(new THREE.PlaneGeometry(size, size));
         const mat = getMat(bgCol, { rough: 0.85, metal: 0.1 });
         const floor = new THREE.Mesh(geo, mat);
+        floor.userData.isHolodeckFloor = true;
         floor.rotation.x = -Math.PI / 2;
         floor.position.y = y0;
         group.add(floor);
 
         const grid = new THREE.GridHelper(size, Math.round(size / 2), lineCol, '#1e3a5f');
+        grid.userData.isHolodeckFloor = true;
         grid.position.y = y0 + 0.008;
         if (grid.geometry) disposables.push(grid.geometry);
         if (Array.isArray(grid.material)) grid.material.forEach(m => disposables.push(m));
@@ -447,24 +469,35 @@ export function createHolodeckBuilder() {
      * Add a glowing holographic Module Transition Portal ring on the floor.
      */
     const addPortal = (cx, y0, cz, label, color = '#22d3ee', signNx = 0, signNz = 1) => {
-        addCyl(cx, y0, cz, 1.25, 0.06, '#0f172a', false, { rough: 0.4, metal: 0.5 });
-        const ringGeo = trackGeo(new THREE.TorusGeometry(1.12, 0.06, 12, 36));
-        const ringMat = getMat(color, { emissive: color, emissiveIntensity: 1.4, rough: 0.2 });
-        const ring = new THREE.Mesh(ringGeo, ringMat);
-        ring.rotation.x = Math.PI / 2;
-        ring.position.set(cx, y0 + 0.08, cz);
-        activeParent.add(ring);
+        const pGrp = new THREE.Group();
+        pGrp.userData.isHolodeckPortal = true;
+        activeParent.add(pGrp);
+        const prevParent = activeParent;
+        activeParent = pGrp;
+        inPortalBuild = true;
+        try {
+            addCyl(cx, y0, cz, 1.25, 0.06, '#0f172a', false, { rough: 0.4, metal: 0.5 });
+            const ringGeo = trackGeo(new THREE.TorusGeometry(1.12, 0.06, 12, 36));
+            const ringMat = getMat(color, { emissive: color, emissiveIntensity: 1.4, rough: 0.2 });
+            const ring = new THREE.Mesh(ringGeo, ringMat);
+            ring.rotation.x = Math.PI / 2;
+            ring.position.set(cx, y0 + 0.08, cz);
+            activeParent.add(ring);
 
-        // Translucent vertical shimmer beacon cylinder
-        addCyl(cx, y0 + 0.06, cz, 0.96, 2.5, color, false, {
-            emissive: color,
-            emissiveIntensity: 0.65,
-            opacity: 0.16,
-            rough: 0.2
-        }, 24);
+            // Translucent vertical shimmer beacon cylinder
+            addCyl(cx, y0 + 0.06, cz, 0.96, 2.5, color, false, {
+                emissive: color,
+                emissiveIntensity: 0.65,
+                opacity: 0.16,
+                rough: 0.2
+            }, 24);
 
-        if (label) {
-            addSign(cx, y0 + 2.85, cz, 2.5, 0.58, signNx, signNz, label, 'WALK IN TO CONTINUE', color);
+            if (label) {
+                addSign(cx, y0 + 2.85, cz, 2.5, 0.58, signNx, signNz, label, 'WALK IN TO CONTINUE', color);
+            }
+        } finally {
+            inPortalBuild = false;
+            activeParent = prevParent;
         }
     };
 
@@ -569,7 +602,9 @@ export function createHolodeckBuilder() {
                     merged.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
                     merged.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
                     if (withUv) merged.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+                    merged.computeBoundingSphere();
                     const batchMesh = new THREE.Mesh(merged, mat);
+                    batchMesh.frustumCulled = false;
                     parent.add(batchMesh);
                 }
             }
@@ -590,6 +625,7 @@ export function createHolodeckBuilder() {
         triggers,
         disposables,
         virtualLights,
+        primitives,
         addBox,
         addCyl,
         addGlass,

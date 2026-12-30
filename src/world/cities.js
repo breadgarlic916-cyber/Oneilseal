@@ -36,6 +36,7 @@ import {
 import { buildTowerExterior } from './cityBlocks/exteriors/tower.js';
 import { isHouseForSale, ownsBuilding, getBuildingKey } from './ownership.js';
 import { getCityElevationAt } from './cityStyles/registry.js';
+import { buildOverwalkCity3D } from './cityStyles/overwalk/overwalkBuilder.js';
 import { pointInPolygon } from './cityStyles/planarGraph.js';
 import { subdivideCurbFrontageLots } from './cityStyles/parcelSubdivision.js';
 import {
@@ -136,7 +137,15 @@ export function buildCity(c, parent) {
     // 1. Deterministic Block & 3D Building Generation from Persistent `c.blocks` Registry
     const activeBlocks = getActiveCityBlocks(c);
 
-    for (let bIdx = 0; bIdx < activeBlocks.length; bIdx++) {
+    if (c.layoutStyle === 'overwalk_city') {
+        buildOverwalkCity3D(c, {
+            ca, sa, baseH, terraceR, semiAxes: { rx, ry },
+            bld, specials, exitSigns, boxCols, lamps, blockPaintList, ext,
+            pushBoxCol, registerBuilding, rv, nearHw, addTree, getCityBlockHandler,
+            yardSignSpecs,
+            bRndFactory: (bi, bj) => mulberry(((c.seed * 73856093) ^ (bi * 19349663) ^ (bj * 83492791)) >>> 0)
+        });
+    } else for (let bIdx = 0; bIdx < activeBlocks.length; bIdx++) {
         const blk = activeBlocks[bIdx];
         const { i, j, bx, by, h0, zone } = blk;
         const bRnd = mulberry(((c.seed * 73856093) ^ (i * 19349663) ^ (j * 83492791)) >>> 0);
@@ -691,11 +700,17 @@ export function buildCity(c, parent) {
         activeBlocks, buildings, trees, terraceR, rv, nearHw, elevAtLocal, bw, bh
     });
 
-    // Street grid lines & crosswalks
+    // Street grid lines & crosswalks (use Overwalk Tier L grid lines for canal bridges when active!)
     const vxs = [];
     const hys = [];
-    for (let i = -n; i <= n + 1; i++) vxs.push(i * X);
-    for (let j = -m - 1; j <= m; j++) hys.push([streetLineY(j), j === -1 ? 17.2 : 14]);
+    if (c.layoutStyle === 'overwalk_city') {
+        for (let i = 0; i < (c.overwalkGridX || []).length; i++) vxs.push(c.overwalkGridX[i]);
+        for (let j = 0; j < (c.overwalkGridY || []).length; j++) hys.push([c.overwalkGridY[j], 8.4]);
+        if (!hys.some(h => Math.abs(h[0]) < 0.5)) hys.push([0, 8.4]);
+    } else {
+        for (let i = -n; i <= n + 1; i++) vxs.push(i * X);
+        for (let j = -m - 1; j <= m; j++) hys.push([streetLineY(j), j === -1 ? 17.2 : 14]);
+    }
 
     // 2. Crisp 2x2 Tiled Curved City Decals (delegated to `cityBlocks/decalPainter.js`)
     const grp = new THREE.Group();

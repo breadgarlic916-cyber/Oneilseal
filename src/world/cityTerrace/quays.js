@@ -298,7 +298,22 @@ export function buildCityPerimeterWall(c, terraceR, baseH, pushBox) {
         const d0 = rvAtAng(ang0);
         const dm = rvAtAng(midAng);
         const d1 = rvAtAng(ang1);
-        if (d0 < QUAY_WALL_DIST && dm < QUAY_WALL_DIST && d1 < QUAY_WALL_DIST) continue;
+        if (d0 < QUAY_WALL_DIST && dm < QUAY_WALL_DIST && d1 < QUAY_WALL_DIST) {
+            // In `overwalk_city`, span a massive Sub-Terrace River Culvert Portal header overhead
+            // so the valley river enters/exits cleanly UNDER the covered +8.0 m city road & Green Rim Collar!
+            if (c.layoutStyle === 'overwalk_city') {
+                const pA = ovalRimPoint(c, ang0);
+                const pB = ovalRimPoint(c, ang1);
+                const segL = Math.hypot(pB.s - pA.s, pB.z - pA.z) + 0.5;
+                const ms = (pA.s + pB.s) * 0.5;
+                const mz = (pA.z + pB.z) * 0.5;
+                const mHead = Math.atan2(pB.z - pA.z, pB.s - pA.s);
+                pushBox(ms, mz, segL, 2.8, 3.6, baseH - 2.60, mHead, '#475569', true);
+                pushBox(ms, mz, segL, 1.05, 0.55, baseH + 0.08, mHead, '#cbd5e1', true);
+                pushBox(ms, mz, segL, 4.6, 0.40, baseH - 7.20, mHead, '#09111f', false);
+            }
+            continue;
+        }
 
         let aStart = ang0;
         let aEnd = ang1;

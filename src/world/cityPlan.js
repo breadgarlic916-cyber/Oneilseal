@@ -20,6 +20,7 @@
 import { hash2, riverS } from '../math.js';
 import { planStyledCityBlocks } from './cityStyles/layouts.js';
 import { planMasterTerraceCity } from './cityStyles/masterPlanner/index.js';
+import { planOverwalkCity } from './cityStyles/overwalk/overwalkPlanner.js';
 import { DEFAULT_CITY_STYLE } from './cityStyles/registry.js';
 import { getCitySemiAxes, cityLocalInsideRim } from './macro/islandMacroGeometry.js';
 
@@ -70,6 +71,9 @@ export function streetLineY(j) {
  * Deterministically plan every block and district for a full Tier-3 city `c`.
  */
 export function planCityBlocks(c) {
+    if (c && c.layoutStyle === 'overwalk_city') {
+        return planOverwalkCity(c);
+    }
     if (c && c.layoutStyle === 'master_terraces') {
         return planMasterTerraceCity(c);
     }

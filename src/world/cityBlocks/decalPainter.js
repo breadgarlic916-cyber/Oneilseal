@@ -15,6 +15,7 @@ import { getCityBlockHandler } from './registry.js';
 import { paintParkChargerPad } from './parkChargers.js';
 import { getCityElevationAt, DEFAULT_CITY_STYLE } from '../cityStyles/registry.js';
 import { computeCleanRoadMarkings } from '../cityStyles/roadMarkings.js';
+import { paintOverwalkGroundDecal } from '../cityStyles/overwalk/overwalkDecals.js';
 import { getCitySemiAxes } from '../macro/islandMacroGeometry.js';
 
 /**
@@ -72,7 +73,7 @@ export function buildCityDecalTiles(c, grp, { blockPaintList, cityChargerPads = 
         ctx.clip();
 
         const isPlanar = Boolean(c.planarGraph && c.planarGraph.edges && c.planarGraph.edges.length);
-        const isStyled = isPlanar || Boolean(c.roadPaths && c.roadPaths.length);
+        const isStyled = isPlanar || Boolean(c.roadPaths && c.roadPaths.length) || c.layoutStyle === 'overwalk_city';
         ctx.fillStyle = isStyled ? '#548d4d' : '#5c9352';
         ctx.beginPath();
         ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
@@ -92,10 +93,10 @@ export function buildCityDecalTiles(c, grp, { blockPaintList, cityChargerPads = 
             ctx.closePath();
         };
 
-        // LAYER 1 & 2 (Planar Road-Graph Cities):
-        // Every road is a single unique edge `(u, v)` in `c.planarGraph` -> drawn ONCE with ONE
-        // centered dashed yellow line trimmed cleanly outside intersections & roundabouts!
-        if (isPlanar) {
+        // LAYER 0 (The Overwalk City): Dedicated Tier L Sunken Street Grid + Green Rim Collar
+        if (c.layoutStyle === 'overwalk_city') {
+            paintOverwalkGroundDecal(ctx, c, { rx, ry });
+        } else if (isPlanar) {
             if (c.canalStyle === 'greenway') {
                 base();
                 ctx.strokeStyle = '#488c4b';
@@ -286,7 +287,7 @@ export function buildCityDecalTiles(c, grp, { blockPaintList, cityChargerPads = 
             // eliminating merged double-road slabs and sliver triangles!
             ctx.lineCap = 'round';
             ctx.lineJoin = 'round';
-            for (let bIdx = 0; bIdx < blockPaintList.length; bIdx++) {
+            for (let bIdx = 0; c.layoutStyle !== 'overwalk_city' && bIdx < blockPaintList.length; bIdx++) {
                 const bp = blockPaintList[bIdx];
                 if (bp.localEdges) {
                     ctx.strokeStyle = TRK;
@@ -390,7 +391,7 @@ export function buildCityDecalTiles(c, grp, { blockPaintList, cityChargerPads = 
 
         const superBlocksToPaint = [];
 
-        for (let bIdx = 0; bIdx < blockPaintList.length; bIdx++) {
+        for (let bIdx = 0; c.layoutStyle !== 'overwalk_city' && bIdx < blockPaintList.length; bIdx++) {
             const bp = blockPaintList[bIdx];
             if (bp.isSuperBlock) {
                 superBlocksToPaint.push(bp);
@@ -714,9 +715,11 @@ export function buildCityDecalTiles(c, grp, { blockPaintList, cityChargerPads = 
         }
 
         // Architectural Roundabouts (`c.roundabouts` for styled cities, or central default for classic_grid)
-        const paintRoundabouts = (c.roundabouts && c.roundabouts.length)
-            ? c.roundabouts
-            : (c.hasRoundabout !== false ? [{ x: 0, y: 0, rOuter: 24.0, rIsland: 10.2, isMain: true }] : []);
+        const paintRoundabouts = c.layoutStyle === 'overwalk_city'
+            ? []
+            : ((c.roundabouts && c.roundabouts.length)
+                ? c.roundabouts
+                : (c.hasRoundabout !== false ? [{ x: 0, y: 0, rOuter: 24.0, rIsland: 10.2, isMain: true }] : []));
 
         for (let rbi = 0; rbi < paintRoundabouts.length; rbi++) {
             const rb = paintRoundabouts[rbi];
@@ -766,23 +769,39 @@ export function buildCityDecalTiles(c, grp, { blockPaintList, cityChargerPads = 
             ctx.restore();
         }
 
-        // Canal cutout
-        base();
-        ctx.globalCompositeOperation = 'destination-out';
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.lineWidth = 42.5;
-        ctx.beginPath();
-        for (let z = c.zc - hs; z <= c.zc + hs; z += 24) {
-            const s = riverS(z, c.rs);
-            z === c.zc - hs ? ctx.moveTo(s, z) : ctx.lineTo(s, z);
+        // Canal cutout:
+        //  - Classic cities: cut open +-21.25 m river canal trench through the decal.
+        //  - Overwalk City: river flows UNDERGROUND beneath solid Level 0 roads! Cut ONLY the interior
+        //    83.8 x 51.8 m basins of Sunken Sanctuary Park blocks so you look down into the -1.80 m oasis!
+        if (c.layoutStyle === 'overwalk_city') {
+            if (c.overwalkParkBasins && c.overwalkParkBasins.length) {
+                rot();
+                ctx.globalCompositeOperation = 'destination-out';
+                ctx.fillStyle = '#000';
+                for (let pk = 0; pk < c.overwalkParkBasins.length; pk++) {
+                    const pb = c.overwalkParkBasins[pk];
+                    ctx.fillRect(pb.bx - pb.hw, pb.by - pb.hd, pb.hw * 2, pb.hd * 2);
+                }
+                ctx.globalCompositeOperation = 'source-over';
+            }
+        } else {
+            base();
+            ctx.globalCompositeOperation = 'destination-out';
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.lineWidth = 42.5;
+            ctx.beginPath();
+            for (let z = c.zc - hs; z <= c.zc + hs; z += 24) {
+                const s = riverS(z, c.rs);
+                z === c.zc - hs ? ctx.moveTo(s, z) : ctx.lineTo(s, z);
+            }
+            ctx.stroke();
+            ctx.globalCompositeOperation = 'source-over';
         }
-        ctx.stroke();
-        ctx.globalCompositeOperation = 'source-over';
         ctx.restore();
     };
 
-    const hasElevProfile = Boolean(c.layoutStyle && c.layoutStyle !== DEFAULT_CITY_STYLE);
+    const hasElevProfile = Boolean(c.layoutStyle && c.layoutStyle !== DEFAULT_CITY_STYLE && c.layoutStyle !== 'overwalk_city');
     // Master Terraces uses 160x160 (`4.875 m` grid, `6.89 m` max diagonal < `7.2 m` analytical step inset)
     // so BOTH lower-tier ground and upper-crest roads stay mathematically 0.0000 m flat!
     const segsR = c.masterElevModel ? 160 : (hasElevProfile ? 96 : 40);
