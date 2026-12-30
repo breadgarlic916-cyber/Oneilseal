@@ -245,7 +245,8 @@ export function createCityExteriorBuilder(c) {
         const toLocal = (ux, uz) => [mirror * ux, f * uz];
 
         // Subtle 0.24 m concrete foundation footing below y = 0 (all graded blocks sit 100% flat!)
-        if (c.layoutStyle && c.layoutStyle !== 'classic_grid' && bldg.w && bldg.d) {
+        // Skip for Sunken Sanctuary Park (`m10_park`) so no footing slab ever spans the `-1.80 m` basin!
+        if (c.layoutStyle && c.layoutStyle !== 'classic_grid' && bldg.w && bldg.d && bldg.overwalkModuleId !== 'm10_park') {
             buckets.solid.push([bldgMat, 0, -0.12, 0, bldg.w + 0.12, 0.24, bldg.d + 0.12, '#7c8591', 0, 0, 0]);
         }
 

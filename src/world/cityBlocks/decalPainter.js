@@ -780,7 +780,11 @@ export function buildCityDecalTiles(c, grp, { blockPaintList, cityChargerPads = 
                 ctx.fillStyle = '#000';
                 for (let pk = 0; pk < c.overwalkParkBasins.length; pk++) {
                     const pb = c.overwalkParkBasins[pk];
-                    ctx.fillRect(pb.bx - pb.hw, pb.by - pb.hd, pb.hw * 2, pb.hd * 2);
+                    // Expand cutout by +0.6 m (strictly inside the 4.10 m concrete perimeter walls)
+                    // so bilinear canvas edge filtering never leaves a fringe inside the sunken basin!
+                    const hw = pb.hw + 0.6;
+                    const hd = pb.hd + 0.6;
+                    ctx.fillRect(pb.bx - hw, pb.by - hd, hw * 2, hd * 2);
                 }
                 ctx.globalCompositeOperation = 'source-over';
             }

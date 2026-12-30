@@ -11,9 +11,9 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { wrapAngle } from '../math.js';
-import { player, uiState } from '../state.js';
+import { player, uiState, built } from '../state.js';
 import { setBasementGroundHook } from './terrain.js';
-import { BASEMENT_CUT_UNIFORMS } from './cylinder.js';
+import { BASEMENT_CUT_UNIFORMS, PARK_CUT_UNIFORMS, MAX_PARK_CUTS } from './cylinder.js';
 import { playerInTargetLocal } from './interiors/builder.js';
 import { updateZonesAndLighting } from './interiors/lumastat.js';
 import { updateFixtureLighting } from './interiors/fixtureLighting.js';
@@ -156,6 +156,39 @@ export function updateInteriors(dt) {
         BASEMENT_CUT_UNIFORMS.uBasementAxes.value.set(Math.cos(t.rot), Math.sin(t.rot));
     } else {
         BASEMENT_CUT_UNIFORMS.uBasementActive.value = 0.0;
+    }
+
+    // Activate pixel-exact cylinder terrain cutout for the 12 nearest Sunken Sanctuary Park basins
+    // in Overwalk Cities so coarse cylinder land triangles NEVER protrude through `-1.80 m` parks!
+    const nearParks = [];
+    for (let ci = 0; ci < built.cities.length; ci++) {
+        const c = built.cities[ci];
+        if (c.cyl !== player.cylinder || c.layoutStyle !== 'overwalk_city' || !c.overwalkParkBasins || !c.overwalkParkBasins.length) {
+            continue;
+        }
+        const pS = wrapAngle(player.theta - c.thv) * CONFIG.RADIUS;
+        const ca = Math.cos(c.a);
+        const sa = Math.sin(c.a);
+        const basins = c.overwalkParkBasins;
+        for (let pk = 0; pk < basins.length; pk++) {
+            const pb = basins[pk];
+            const ws = c.sc + pb.bx * ca - pb.by * sa;
+            const wz = c.zc + pb.bx * sa + pb.by * ca;
+            const d2 = (pS - ws) * (pS - ws) + (player.z - wz) * (player.z - wz);
+            if (d2 < 1200 * 1200) {
+                nearParks.push({ ws, wz, thv: c.thv, hw: pb.hw + 0.35, hd: pb.hd + 0.35, ca, sa, d2 });
+            }
+        }
+    }
+    if (nearParks.length > MAX_PARK_CUTS) {
+        nearParks.sort((a, b) => a.d2 - b.d2);
+    }
+    const parkCount = Math.min(MAX_PARK_CUTS, nearParks.length);
+    PARK_CUT_UNIFORMS.uParkCount.value = parkCount;
+    for (let pi = 0; pi < parkCount; pi++) {
+        const pk = nearParks[pi];
+        PARK_CUT_UNIFORMS.uParkCenters.value[pi].set(pk.ws, pk.wz, pk.thv, 1.0);
+        PARK_CUT_UNIFORMS.uParkExtents.value[pi].set(pk.hw, pk.hd, pk.ca, pk.sa);
     }
 
     updateZonesAndLighting(
