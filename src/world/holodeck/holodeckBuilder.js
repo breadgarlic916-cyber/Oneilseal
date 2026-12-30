@@ -23,6 +23,7 @@ export function createHolodeckBuilder() {
     const disposables = [];
     const virtualLights = [];
     const matCache = new Map();
+    let baseFloorY = 0;
 
     /**
      * Route all meshes & lights created inside `fn` into a named visibility zone sub-group
@@ -317,6 +318,7 @@ export function createHolodeckBuilder() {
      * Add a crisp luminous Holodeck architectural floor grid (`y = y0`).
      */
     const addHolodeckFloor = (size = 64, y0 = 0, bgCol = '#0b1220', lineCol = '#38bdf8') => {
+        baseFloorY = y0;
         const geo = trackGeo(new THREE.PlaneGeometry(size, size));
         const mat = getMat(bgCol, { rough: 0.85, metal: 0.1 });
         const floor = new THREE.Mesh(geo, mat);
@@ -579,6 +581,7 @@ export function createHolodeckBuilder() {
     };
 
     return {
+        get baseFloorY() { return baseFloorY; },
         group,
         zones,
         withZone,

@@ -41,6 +41,15 @@ export const STANDARDS_CATEGORIES = [
                 pitfall: 'Adding or silently reordering [E] viewpoint teleport loops in 1:1 walkable prototypes, disorienting the user or hiding structures unexpectedly.',
                 standard: 'Let 1:1 Concept Lab prototypes be walked naturally as-is without [E] teleport cycling. Reserve [E] strictly for explicit user-requested switches or diegetic atmosphere toggles (such as Day/Night lighting).',
                 verify: 'Confirm walkable 1:1 stages do not hijack [E] for unsolicited teleport jumps or change established interaction order.'
+            },
+            {
+                id: 'SCOPE-04',
+                title: 'Mandatory Unified Post-Fix Code Compliance Gate (Zero Skipping)',
+                severity: 'Critical',
+                source: 'City Hall Room 1B Enforcement Policy',
+                pitfall: 'Fixing one reported bug or adding a new module without re-verifying all prior Code Compliance standards afterward, allowing regressions (clipped signs, missing colliders, micro-seams, broken dropdown stage transitions, or unwalkable stairs) to slip through.',
+                standard: 'Run the single unified Code Compliance gate (`npm run verify:compliance`) after EVERY feature rollout and EVERY bug fix — plus verify live `vite dev` dropdown transitions, self-healing spatial collider grid sync, and `npm run build` — before reporting work done.',
+                verify: 'Assert `npm run verify:compliance` exits 0 with 100% green checks across INT-02/03/05/06/07/08, SCOPE-03/04, and PERF-04/05.'
             }
         ]
     },
@@ -197,12 +206,12 @@ export const STANDARDS_CATEGORIES = [
             },
             {
                 id: 'INT-03',
-                title: 'Backwards Signs, Clipped Canvas Text & Blocked Fixtures',
-                severity: 'High',
-                source: 'Concept Lab & Master Architect',
-                pitfall: 'Canvas sign meshes rotated 180 deg backwards, long strings overflowing sign margins, or lumostats/furniture placed on windows, walls seams, or inside doorway clearances.',
-                standard: 'Always compute sign orientation via B.toLocal(nx, nz) normal vectors, size/wrap text comfortably inside padded canvas frames, and use vetted handcrafted room layouts with strict doorway/window exclusions.',
-                verify: 'Verify facing normals, text fit within canvas margins, and zero fixtures blocking doors or windows.'
+                title: 'Backwards Signs, Wall-Clipping Signs, Clipped Canvas Text & Blocked Fixtures',
+                severity: 'Critical',
+                source: 'Concept Lab & Overwalk Mall Audit',
+                pitfall: 'Canvas sign meshes rotated 180 deg backwards, mounted flush/coplanar (0 mm offset) against or slicing through an adjacent concrete wall/header (causing diagonal z-fighting and buried text), long strings overflowing sign margins, or fixtures placed on windows or inside doorway clearances.',
+                standard: 'Always compute sign orientation via outward normal vectors, mount every PlaneGeometry sign >= 35–60 mm proud in front of its backing wall, header lintel, or fascia with zero penetration into perpendicular/adjacent walls, size/wrap text comfortably inside padded canvas frames, and verify zero fixtures block doors or windows.',
+                verify: 'Run an automated PlaneGeometry Sign-vs-Box clipping & clearance audit confirming 0 coplanar/penetrating signs (>= 25 mm minimum clearance) across every sign in the stage, plus verify facing normals and text fit.'
             },
             {
                 id: 'INT-04',
@@ -230,6 +239,33 @@ export const STANDARDS_CATEGORIES = [
                 pitfall: 'Leaving bare structural concrete strips exposed where segmented room/corridor carpet or tile panels stop short of stairwells, wall faces, or inside 0.14–0.24 m doorway cutouts where adjacent room finishes terminate at ±halfT.',
                 standard: 'Cover 100% of every walkable interior room, hallway, between-stair landing bridge, and doorway cutout with flush wall-to-wall floor finish panels (+15 mm above the structural deck) plus matching 0.14 m / 0.24 m threshold strips filling every interior doorway and exterior/balcony portal — with zero bare-slab gaps and zero overlap into solid walls or stair footprints.',
                 verify: 'Run an automated 2D floor-finish coverage check across every walkable interior point and doorway center confirming 0 bare-slab gaps, alongside the 0-overlap coplanar audit.'
+            },
+            {
+                id: 'INT-07',
+                title: 'Complete 3D Model, Vehicle & Multi-Part Prop Collision Parity (No Walk-Through Models)',
+                severity: 'Critical',
+                source: 'Overwalk Tier L Indoor Mall Audit',
+                pitfall: 'Adding visual-only multi-part 3D models (such as showroom hoverbikes, rotated semi-trucks/trailers, floating open-soffit staircases, exterior pilasters, or uncollided furniture) without matching full-footprint world-space AABB colliders — allowing the player to clip straight through or underneath entire 3D models.',
+                standard: 'Every reachable 3D model, multi-part prop, vehicle, display pedestal+model, pilaster, and grounded staircase must register solid AABB colliders covering its full transformed world THREE.Box3 footprint (including rotated trailer reefers, semi mirrors, and under-stair spandrel enclosures) so zero reachable 3D models can ever be walked through or clipped under.',
+                verify: 'Run an automated world-space Box3-vs-collider parity audit (0 uncovered model corners) AND live-engine 4-direction solid push tests across every reachable 3D model, vehicle, stair underside, and wall before sign-off.'
+            },
+            {
+                id: 'INT-08',
+                title: 'Automated Micro-Seam, T-Junction Corner & Stacked Vertical Wall Continuity Audit',
+                severity: 'Critical',
+                source: 'Overwalk Tier L Indoor Mall Seam Audit',
+                pitfall: 'Leaving accidental 2–24 cm architectural air gaps where: (a) a staircase top step stops short of its landing/dock slab, (b) two perpendicular partition walls both terminate at centerline ±halfT leaving an 18 × 18 cm vertical hole at every T-corner, (c) a stacked stairwell divider wall or exterior pilaster stops 0.24 m short under a slab cutout where no slab exists, (d) an elevator shaft stops 6–16 cm short of an adjoining exterior wall, or (e) a pony-wall corner and cap rail leave an open notch.',
+                standard: 'Before rollout, every wall T-junction must run one member continuous past the intersection with the perpendicular member butting 0.000 m flush; every stair top tread must touch its landing/dock flush; every stairwell divider inside an open slab cutout and every multi-story exterior pilaster must span full floor-to-floor rise (zero 0.24 m horizontal slots); every corner pony wall & cap must form a closed flush L-joint; and every perimeter elevator shaft must butt flush against exterior walls.',
+                verify: 'Run the automated Micro-Seam & Air-Gap Scanner (checking 0 stacked vertical wall gaps, 0 wall/stair/elevator micro-slits 1.5–28 cm, and 0 pony-wall cap gaps) alongside the 0-overlap coplanar audit before rollout.'
+            },
+            {
+                id: 'INT-09',
+                title: 'Bottom-Up Dimensional Topology & Compositional Room Envelopes',
+                severity: 'High',
+                source: 'Architecture SpatialSpecs & Public Restroom Standard',
+                pitfall: 'Sizing interior rooms top-down from guessed centerpoints without accounting for atomic fixture footprints, door swings, 0.45 m player radius clearances, or shared circulation aisles—resulting in cramped stalls, blocked fixtures, backwards wall mounts, or missing essential civic/mall amenities like public restrooms.',
+                standard: 'Derive room footprints bottom-up from src/world/architecture/spatialSpecs.js (HUMAN_ENVELOPE -> FIXTURE_SPECS -> computeRoomSpec / assertFitsEnvelope) and place walls, doorway thresholds, fixtures, and proud signs via src/world/architecture/roomTopology.js so shared circulation aisles, stall clearances, and wall-normal orientations are enforced mathematically at build time.',
+                verify: 'Assert assertFitsEnvelope() guards pass, run live-engine walk-in tests through doorways, privacy baffles, shared aisles, and stalls via npm run verify:compliance.'
             }
         ]
     },
@@ -341,12 +377,12 @@ export const STANDARDS_CATEGORIES = [
             },
             {
                 id: 'PERF-05',
-                title: 'Fixed-Slot Dynamic Light Pooling, Glass/Ribbon Batching & Spatial Collider Hashing',
+                title: 'Fixed-Slot Dynamic Light Pooling, Glass/Ribbon Batching & Self-Healing Spatial Collider Grid',
                 severity: 'Critical',
-                source: 'Overwalk Tier L Courtyard Apartments Performance Audit',
-                pitfall: 'Placing 12–17+ live PointLights inside visibility zones (causing heavy PBR fragment cost AND synchronous WebGL GLSL shader recompilation freezes whenever zone visibility toggles), leaving dozens of transparent glass panes and UV-less handrail ribbons unbatched, using heavy GGX MeshStandardMaterial on matte drywall/concrete, or scanning 1,000+ colliders linearly per physics substep.',
-                standard: 'Keep hardware PointLight count strictly constant via a fixed-slot dynamic light pool (<= 4 persistent PointLights tracking the nearest visible virtual fixtures to the player — zero shader recompiles ever), use fast MeshLambertMaterial for matte architectural surfaces (roughness >= 0.50, metalness <= 0.15), batch static opaque boxes, UV-less handrail ribbons, and depthWrite-false glass panes per zone, and index all static AABB colliders in a zero-allocation 4 × 4 m spatial hash grid.',
-                verify: 'Profile active draw calls, transparent mesh counts, active hardware PointLights (<= 4 constant across all zone transitions), and frame smoothness inside multi-story interiors and full city blocks.'
+                source: 'Overwalk Tier L Courtyard Apartments & Indoor Mall Physics Audit',
+                pitfall: 'Placing 12–17+ live PointLights inside visibility zones (causing heavy PBR fragment cost AND synchronous WebGL GLSL shader recompilation freezes whenever zone visibility toggles), leaving dozens of transparent glass panes and UV-less handrail ribbons unbatched, using heavy GGX MeshStandardMaterial on matte drywall/concrete, scanning 1,000+ colliders linearly per physics substep, or letting the 2D spatial collider hash grid fall out of sync with stage colliders or drop keys across dropdown stage switches.',
+                standard: 'Keep hardware PointLight count strictly constant via a fixed-slot dynamic light pool (<= 4 persistent PointLights tracking the nearest visible virtual fixtures to the player — zero shader recompiles ever), use fast MeshLambertMaterial for matte architectural surfaces (roughness >= 0.50, metalness <= 0.15), batch static opaque boxes, UV-less handrail ribbons, and depthWrite-false glass panes per zone, index all static AABB colliders in a self-healing non-negative 4 × 4 m spatial hash grid with <= 0.12 m physics substeps, and clear held movement keys & blur the stage dropdown on every stage switch.',
+                verify: 'Profile active draw calls, active hardware PointLights (<= 4 constant), and run `npm run verify:compliance` asserting dropdown transitions M1..M4 -> M5 maintain 100% solid collision and stair climbs.'
             }
         ]
     }

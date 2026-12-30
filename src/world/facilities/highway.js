@@ -259,6 +259,68 @@ export function buildSeg(sg, parent) {
         }
     }
 
+    // Universal Riverbank / Depression Grounding Pass (`CORR-02`):
+    // Wherever the valley highway or sidewalk passes over a carved riverbank, shoreline, or depression
+    // outside a bridge span or city ramp (`hSurf - minTer > 0.22 m`), extrude a solid concrete retaining
+    // embankment down into the riverbed AND emit continuous walkable/drivable `boxCols` so the road is
+    // NEVER a paper-thin decal that the player can fall through!
+    {
+        const bankRuns = [];
+        let curBank = [];
+        const stepB = 4.0;
+        const nBank = Math.max(2, Math.ceil((tRoadEnd - tRoadStart) / stepB));
+        const inCityRamp = (t) => rampRanges.some(([a, b]) => t >= a && t <= b && getRoadElev(t) > DATUM.VALLEY_H + 0.08);
+        for (let bi = 0; bi <= nBank; bi++) {
+            const t = tRoadStart + ((tRoadEnd - tRoadStart) * bi) / nBank;
+            const qL = segAt(sg, t, -12.0);
+            const qC = segAt(sg, t,   2.0);
+            const qR = segAt(sg, t,  16.0);
+            const hSurf = getSurfElev(t, -12, 16);
+            const minTer = Math.min(hAt(qL[0], qL[1]), hAt(qC[0], qC[1]), hAt(qR[0], qR[1]));
+            const needsSupport = !inBridgeSpan(t) && !inCityRamp(t) && (hSurf - minTer > 0.22);
+            if (needsSupport) {
+                curBank.push({ t, hSurf, hBot: minTer - 2.4 });
+            } else {
+                if (curBank.length >= 2) bankRuns.push(curBank);
+                curBank = [];
+            }
+        }
+        if (curBank.length >= 2) bankRuns.push(curBank);
+
+        for (let rIdx = 0; rIdx < bankRuns.length; rIdx++) {
+            const run = bankRuns[rIdx];
+            // Extend 3 m past both ends so concrete embankment keys cleanly into adjacent terrain & bridge abutments
+            const first = run[0], last = run[run.length - 1];
+            const tPre = Math.max(tRoadStart, first.t - 3.0);
+            const tPost = Math.min(tRoadEnd, last.t + 3.0);
+            const padded = [
+                { t: tPre, hSurf: getSurfElev(tPre, -12, 16), hBot: first.hBot },
+                ...run,
+                { t: tPost, hSurf: getSurfElev(tPost, -12, 16), hBot: last.hBot }
+            ];
+            addExtrudedLoop(viaductBodyVerts, padded, (st) => [
+                [-12.25, st.hBot],
+                [ 16.25, st.hBot],
+                [ 16.25, st.hSurf + 0.12],
+                [ 15.96, st.hSurf + 0.12],
+                [ 15.96, st.hSurf - 0.10],
+                [-11.96, st.hSurf - 0.10],
+                [-11.96, st.hSurf + 0.12],
+                [-12.25, st.hSurf + 0.12]
+            ]);
+            // Continuous walkable/drivable deck colliders across the entire riverbank embankment
+            for (let k = 0; k < padded.length - 1; k++) {
+                const ta = padded[k].t, tb = padded[k + 1].t;
+                if (tb - ta < 0.2) continue;
+                const tm = (ta + tb) * 0.5;
+                const hSurf = getSurfElev(tm, -12, 16);
+                const qC = segAt(sg, tm, 2.0);
+                const csR = Math.cos(qC[2]), snR = Math.sin(qC[2]);
+                boxCols.push(qC[0], qC[1], (tb - ta) * 0.5 + 0.25, 14.2, Math.min(padded[k].hBot, hSurf - 2.0), hSurf + 0.14, csR, snR);
+            }
+        }
+    }
+
     const addSmoothMesh = (verts, color, roughness = 0.88) => {
         if (!verts.length) return;
         const geo = new THREE.BufferGeometry();

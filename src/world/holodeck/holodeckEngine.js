@@ -39,12 +39,24 @@ let stageVirtualLights = [];
 // Zero-Allocation 2D Spatial Hash Grid for Holodeck Colliders (`4 × 4 m` cells -> O(1) physics!)
 const HOLO_GRID_CELL = 4.0;
 let colliderGrid = new Map();
+let colliderGridSource = null;
+let colliderGridCount = -1;
 let colliderQueryStamp = 1;
+
+function holoCellKey(gx, gz) {
+    return (gx + 2048) * 4096 + (gz + 2048);
+}
 
 function buildColliderGrid(colliders) {
     colliderGrid = new Map();
+    colliderGridSource = colliders || null;
+    colliderGridCount = colliders ? colliders.length : 0;
+    if (!colliders || !colliders.length) return;
     for (let i = 0; i < colliders.length; i++) {
         const c = colliders[i];
+        if (!c || !Number.isFinite(c.x0) || !Number.isFinite(c.x1) || !Number.isFinite(c.z0) || !Number.isFinite(c.z1)) {
+            continue;
+        }
         c._qs = 0;
         const gx0 = Math.floor(c.x0 / HOLO_GRID_CELL);
         const gx1 = Math.floor(c.x1 / HOLO_GRID_CELL);
@@ -52,7 +64,7 @@ function buildColliderGrid(colliders) {
         const gz1 = Math.floor(c.z1 / HOLO_GRID_CELL);
         for (let gx = gx0; gx <= gx1; gx++) {
             for (let gz = gz0; gz <= gz1; gz++) {
-                const key = gx * 4096 + gz;
+                const key = holoCellKey(gx, gz);
                 let bucket = colliderGrid.get(key);
                 if (!bucket) {
                     bucket = [];
@@ -61,6 +73,14 @@ function buildColliderGrid(colliders) {
                 bucket.push(c);
             }
         }
+    }
+}
+
+function ensureColliderGrid() {
+    const cols = holodeck.colliders;
+    if (!cols) return;
+    if (colliderGridSource !== cols || colliderGridCount !== cols.length || (cols.length > 0 && colliderGrid.size === 0)) {
+        buildColliderGrid(cols);
     }
 }
 
@@ -185,6 +205,8 @@ function disposeCurrentStage() {
     lightPool = [];
     stageVirtualLights = [];
     colliderGrid.clear();
+    colliderGridSource = null;
+    colliderGridCount = -1;
 }
 
 function renderCourseHUD() {
@@ -244,7 +266,13 @@ function renderCourseHUD() {
             : '');
 
     const jumpSel = hudEl.querySelector('[data-holo-jump]');
-    if (jumpSel) jumpSel.addEventListener('change', (e) => { loadHolodeckStage(Number(e.target.value)); });
+    if (jumpSel) {
+        jumpSel.addEventListener('change', (e) => {
+            const targetIdx = Number(e.target.value);
+            e.target.blur();
+            loadHolodeckStage(targetIdx);
+        });
+    }
 
     const exitBtn = hudEl.querySelector('[data-holo-exit]');
     if (exitBtn) exitBtn.addEventListener('click', (e) => { e.stopPropagation(); exitHolodeckCourse(); });
@@ -289,6 +317,7 @@ function loadHolodeckStage(stageIdx) {
     }
 
     closeDevicePanel(true);
+    keys['KeyW'] = keys['KeyS'] = keys['KeyA'] = keys['KeyD'] = false;
     triggerHoloFlash();
     disposeCurrentStage();
 
@@ -437,6 +466,7 @@ export function exitHolodeckCourse(completed = false) {
     if (!holodeck.active) return;
 
     closeDevicePanel(true);
+    keys['KeyW'] = keys['KeyS'] = keys['KeyA'] = keys['KeyD'] = false;
     triggerHoloFlash();
     disposeCurrentStage();
     holodeck.active = false;
@@ -478,6 +508,7 @@ const HOLO_HEADROOM_PAD = 0.04;
 const HOLO_HEAD_R = 0.26; // Narrower head radius prevents false ceiling hits on vertical stairwell cutout edges!
 
 function isBlockedHolo(x, y, z, r = 0.45, h = HOLO_PLAYER_H) {
+    ensureColliderGrid();
     const stamp = ++colliderQueryStamp;
     const gx0 = Math.floor((x - r) / HOLO_GRID_CELL);
     const gx1 = Math.floor((x + r) / HOLO_GRID_CELL);
@@ -485,7 +516,7 @@ function isBlockedHolo(x, y, z, r = 0.45, h = HOLO_PLAYER_H) {
     const gz1 = Math.floor((z + r) / HOLO_GRID_CELL);
     for (let gx = gx0; gx <= gx1; gx++) {
         for (let gz = gz0; gz <= gz1; gz++) {
-            const bucket = colliderGrid.get(gx * 4096 + gz);
+            const bucket = colliderGrid.get(holoCellKey(gx, gz));
             if (!bucket) continue;
             for (let i = 0; i < bucket.length; i++) {
                 const c = bucket[i];
@@ -504,7 +535,8 @@ function isBlockedHolo(x, y, z, r = 0.45, h = HOLO_PLAYER_H) {
 }
 
 function getFloorSupportHolo(x, y, z, r = 0.40) {
-    let bestY = 0;
+    ensureColliderGrid();
+    let bestY = Number.isFinite(currentStageBuilt?.baseFloorY) ? currentStageBuilt.baseFloorY : 0;
     const stamp = ++colliderQueryStamp;
     const gx0 = Math.floor((x - r) / HOLO_GRID_CELL);
     const gx1 = Math.floor((x + r) / HOLO_GRID_CELL);
@@ -512,7 +544,7 @@ function getFloorSupportHolo(x, y, z, r = 0.40) {
     const gz1 = Math.floor((z + r) / HOLO_GRID_CELL);
     for (let gx = gx0; gx <= gx1; gx++) {
         for (let gz = gz0; gz <= gz1; gz++) {
-            const bucket = colliderGrid.get(gx * 4096 + gz);
+            const bucket = colliderGrid.get(holoCellKey(gx, gz));
             if (!bucket) continue;
             for (let i = 0; i < bucket.length; i++) {
                 const c = bucket[i];
@@ -531,6 +563,7 @@ function getFloorSupportHolo(x, y, z, r = 0.40) {
 }
 
 function getCeilingHolo(x, y, z, r = HOLO_HEAD_R) {
+    ensureColliderGrid();
     let best = 1e9;
     const minBase = y + 0.45;
     const stamp = ++colliderQueryStamp;
@@ -540,7 +573,7 @@ function getCeilingHolo(x, y, z, r = HOLO_HEAD_R) {
     const gz1 = Math.floor((z + r) / HOLO_GRID_CELL);
     for (let gx = gx0; gx <= gx1; gx++) {
         for (let gz = gz0; gz <= gz1; gz++) {
-            const bucket = colliderGrid.get(gx * 4096 + gz);
+            const bucket = colliderGrid.get(holoCellKey(gx, gz));
             if (!bucket) continue;
             for (let i = 0; i < bucket.length; i++) {
                 const c = bucket[i];
@@ -624,7 +657,7 @@ export function updateHolodeck(dt) {
         const totalDx = (fwd * sy + right * cy) * walkSpeed * dt;
         const totalDz = (-fwd * cy + right * sy) * walkSpeed * dt;
         const dist = Math.hypot(totalDx, totalDz);
-        const steps = Math.max(1, Math.ceil(dist / 0.30));
+        const steps = Math.max(1, Math.ceil(dist / 0.12));
         const stepDx = totalDx / steps;
         const stepDz = totalDz / steps;
 

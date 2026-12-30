@@ -252,8 +252,8 @@ export function buildTierLApartmentBlockStage(api) {
     buildAptFloor2Ring(H);
     buildAptRooftopSkyGarden(H);
 
-    H.addPortal(-48.8, 0.32, 4.6, 'COMPLETE MODULE 3 • EXIT', '#22d3ee', 0, -1);
-    H.addTrigger('owb_m3_exit', -48.8, 4.6, 1.4, 1.4, () => api.completeCourse(), true, -0.2, 2.6);
+    H.addPortal(-48.8, 0.32, 4.6, 'MODULE 4 • PARKING GARAGE BLOCK', '#22d3ee', 0, -1);
+    H.addTrigger('owb_m3_exit', -48.8, 4.6, 1.4, 1.4, () => api.nextStage(), true, -0.2, 2.6);
     H.optimizeStaticZones();
 
     // =========================================================================
