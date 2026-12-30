@@ -25,6 +25,7 @@ import {
     addGarageRamp,
     addGarageDeckInterior
 } from './overwalkParkingDeckParts.js';
+import { addOverwalkOuterGuardrails } from './overwalkOuterGuardrails.js';
 
 function addFacadeLevel(H, yBase, floorH, hasOverwalkPortal = false) {
     // Architectural `1.12 m` precast spandrel parapet + rhythmic vertical aluminum louvers (`x = ±41.78, z = ±25.78`)
@@ -61,7 +62,7 @@ function addFacadeLevel(H, yBase, floorH, hasOverwalkPortal = false) {
     }
 }
 
-export function buildTierLParkingGarageBlockStage(api) {
+export function buildTierLParkingGarageBlockStage(api, opts = {}) {
     const H = createHolodeckBuilder();
     H.addHolodeckFloor(164, -0.35, '#070e1a', '#1e293b');
 
@@ -158,14 +159,7 @@ export function buildTierLParkingGarageBlockStage(api) {
     H.addBox( 47.10, 4.76,  12.37, 2.20, 0.24, 2.50, '#d8d0c0', true);
     H.addBox( 47.92, 0.32,  13.34, 0.36, 4.44, 0.36, '#64748b', true);
 
-    H.addGuardrailPath([
-        [-48.18, 0.32,  -2.00], [-48.18, 5.00, -11.12], [-48.18, 5.00, -13.58],
-        [-45.96, 5.00, -13.58], [-45.96, 5.00, -29.96], [ 45.96, 5.00, -29.96], [ 45.96, 5.00,  11.12]
-    ], 5.00, 1.02, true);
-    H.addGuardrailPath([
-        [ 48.18, 0.32,   2.00], [ 48.18, 5.00,  11.12], [ 48.18, 5.00,  13.58],
-        [ 45.96, 5.00,  13.58], [ 45.96, 5.00,  29.96], [-45.96, 5.00,  29.96], [-45.96, 5.00, -11.12]
-    ], 5.00, 1.02, true);
+    addOverwalkOuterGuardrails(H, { stairMode: 'standard', bridgePorts: opts.bridgePorts || null });
 
     // =========================================================================
     // 3. DECK 1 INTERIOR (`y = 0.32`, `4.44 m` HEADROOM) + RAMP 1 (`L1 -> L2`)

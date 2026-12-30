@@ -16,6 +16,7 @@ import { mulberry } from '../../../math.js';
 import { cityLocalInsideRim } from '../../macro/islandMacroGeometry.js';
 import { OVERWALK_GRID } from './overwalkPlanner.js';
 import { OVERWALK_MODULE_BUILDERS, emitOverwalkModuleExterior } from './overwalkModuleBridge.js';
+import { buildOverwalkHighwayGateway } from './overwalkHighwayGate.js';
 
 /**
  * Build ALL 3D Overwalk blocks (using the exact Sim 3 M2–M10 modules!), sky-bridges,
@@ -68,11 +69,16 @@ export function buildOverwalkCity3D(c, ctx) {
         }
         const colEnd = boxCols.length;
 
+        const overwalkOpts = {
+            ...(crownTier ? { crownTier } : {}),
+            ...(blk.bridgePorts ? { bridgePorts: blk.bridgePorts } : {})
+        };
+
         const bMeta = registerBuilding({
             seed: ((c.seed * 613 + i * 97 + j * 53) >>> 0),
             type: bType,
             overwalkModuleId,
-            overwalkOpts: crownTier ? { crownTier } : null,
+            overwalkOpts,
             label: spec.label,
             lx: bx,
             ly: by,
@@ -95,49 +101,54 @@ export function buildOverwalkCity3D(c, ctx) {
         bMeta.extRanges = emitOverwalkModuleExterior(ext, bMeta, overwalkModuleId, bMeta.overwalkOpts);
     }
 
-    // 2. Emit All `+5.00 m` Pedestrian Sky-Bridges spanning sunken Level 0 roads (`4.60 m` clear semi headroom!)
+    // 2. Emit All Corner-Aligned `+5.00 m` Pedestrian Sky-Bridges spanning sunken Level 0 roads
+    //    (`4.60 m` clear semi headroom, slender support piers strictly on the `5.5 m` curbwalks!)
     const bridges = c.overwalkBridges || [];
     for (let k = 0; k < bridges.length; k++) {
         const br = bridges[k];
         const w = br.axis === 'x' ? br.span : br.width;
         const d = br.axis === 'x' ? br.width : br.span;
-        const E = ext.startBuilding({ lx: br.cx, ly: br.cy, w, d, h: 1.4, elevOff: 4.60, col: '#e5ded0', facing: 1 }, 1);
-        E.addBox(0, 0.16, 0, w, 0.24, d, '#e5ded0');
+        const E = ext.startBuilding({ lx: br.cx, ly: br.cy, w, d, h: 1.4, elevOff: 0, skipFooting: true, col: '#e5ded0', facing: 1 }, 1);
+        // Walkable limestone sky-bridge deck (`y = 4.76..5.00`) flush with block Overwalk decks!
+        E.addBox(0, 4.76, 0, w, 0.24, d, '#e5ded0');
         if (br.axis === 'x') {
-            E.addBox(0, 0.00, -d * 0.5 + 0.14, w, 0.16, 0.24, '#334155', true);
-            E.addBox(0, 0.00,  d * 0.5 - 0.14, w, 0.16, 0.24, '#334155', true);
-            E.addGlass(0, 0.40, -d * 0.5 + 0.06, w, 1.00, 0.06, true);
-            E.addGlass(0, 0.40,  d * 0.5 - 0.06, w, 1.00, 0.06, true);
-            E.addBox(0, 1.40, -d * 0.5 + 0.06, w, 0.06, 0.10, '#78350f', true);
-            E.addBox(0, 1.40,  d * 0.5 - 0.06, w, 0.06, 0.10, '#78350f', true);
+            E.addBox(0, 4.60, -d * 0.5 + 0.14, w, 0.16, 0.24, '#334155', true);
+            E.addBox(0, 4.60,  d * 0.5 - 0.14, w, 0.16, 0.24, '#334155', true);
+            E.addGlass(0, 5.00, -d * 0.5 + 0.04, w, 0.98, 0.06, true);
+            E.addGlass(0, 5.00,  d * 0.5 - 0.04, w, 0.98, 0.06, true);
+            E.addBox(0, 5.98, -d * 0.5 + 0.04, w, 0.06, 0.10, '#78350f', true);
+            E.addBox(0, 5.98,  d * 0.5 - 0.04, w, 0.06, 0.10, '#78350f', true);
+            // Twin curbwalk support piers (`x = ±5.60`, strictly off the `8.40 m` asphalt road!)
+            for (const px of [-5.60, 5.60]) {
+                E.addCyl(px, 0.32, -d * 0.5 + 0.34, 0.20, 4.28, '#475569');
+                E.addCyl(px, 0.32,  d * 0.5 - 0.34, 0.20, 4.28, '#475569');
+            }
+            // Side safety guardrail colliders (`y = 5.00..6.04`)
+            pushBoxCol(br.cx, br.cy - d * 0.5 + 0.04, w, 0.10, 5.00, 6.04);
+            pushBoxCol(br.cx, br.cy + d * 0.5 - 0.04, w, 0.10, 5.00, 6.04);
         } else {
-            E.addBox(-w * 0.5 + 0.14, 0.00, 0, 0.24, 0.16, d, '#334155', true);
-            E.addBox( w * 0.5 - 0.14, 0.00, 0, 0.24, 0.16, d, '#334155', true);
-            E.addGlass(-w * 0.5 + 0.06, 0.40, 0, 0.06, 1.00, d, true);
-            E.addGlass( w * 0.5 - 0.06, 0.40, 0, 0.06, 1.00, d, true);
-            E.addBox(-w * 0.5 + 0.06, 1.40, 0, 0.10, 0.06, d, '#78350f', true);
-            E.addBox( w * 0.5 - 0.06, 1.40, 0, 0.10, 0.06, d, '#78350f', true);
+            E.addBox(-w * 0.5 + 0.14, 4.60, 0, 0.24, 0.16, d, '#334155', true);
+            E.addBox( w * 0.5 - 0.14, 4.60, 0, 0.24, 0.16, d, '#334155', true);
+            E.addGlass(-w * 0.5 + 0.04, 5.00, 0, 0.06, 0.98, d, true);
+            E.addGlass( w * 0.5 - 0.04, 5.00, 0, 0.06, 0.98, d, true);
+            E.addBox(-w * 0.5 + 0.04, 5.98, 0, 0.10, 0.06, d, '#78350f', true);
+            E.addBox( w * 0.5 - 0.04, 5.98, 0, 0.10, 0.06, d, '#78350f', true);
+            for (const pz of [-5.60, 5.60]) {
+                E.addCyl(-w * 0.5 + 0.34, 0.32, pz, 0.20, 4.28, '#475569');
+                E.addCyl( w * 0.5 - 0.34, 0.32, pz, 0.20, 4.28, '#475569');
+            }
+            pushBoxCol(br.cx - w * 0.5 + 0.04, br.cy, 0.10, d, 5.00, 6.04);
+            pushBoxCol(br.cx + w * 0.5 - 0.04, br.cy, 0.10, d, 5.00, 6.04);
         }
         E.finish();
-        // Walkable elevated sky-bridge collider (`4.76..5.00` leaves `4.76 m` clear headroom underneath for semis!)
+        // Walkable elevated sky-bridge deck collider (`4.76..5.00` leaves `4.76 m` clear headroom underneath for semis!)
         pushBoxCol(br.cx, br.cy, w, d, 4.76, 5.00);
     }
 
-    // 3. Cantilevered `+5.00 m` Green Rim Collar Overlook Balconies (Concept Lab 1 Module 9)
-    const overlooks = c.overwalkRimOverlooks || [];
-    for (let k = 0; k < overlooks.length; k++) {
-        const ov = overlooks[k];
-        const w = ov.axis === 'x' ? ov.length : ov.width;
-        const d = ov.axis === 'x' ? ov.width : ov.length;
-        const E = ext.startBuilding({ lx: ov.cx, ly: ov.cy, w, d, h: 6.0, col: '#e5ded0', facing: 1 }, 1);
-        E.addBox(0, 4.76, 0, w, 0.24, d, '#e5ded0');
-        E.addCyl(0, 0.00, 0, 0.42, 4.76, '#64748b');
-        E.addGlass(0, 5.00, -d * 0.5 + 0.06, w, 1.00, 0.06, true);
-        E.addGlass(0, 5.00,  d * 0.5 - 0.06, w, 1.00, 0.06, true);
-        E.addBox(0, 6.00, -d * 0.5 + 0.06, w, 0.06, 0.10, '#78350f', true);
-        E.addBox(0, 6.00,  d * 0.5 - 0.06, w, 0.06, 0.10, '#78350f', true);
-        E.finish();
-        pushBoxCol(ov.cx, ov.cy, w, d, 4.76, 5.00);
+    // 3. Completed West & East Overwalk City Highway Gateways & Outer Rim Overlook Complexes
+    const gates = c.overwalkHighwayGates || [];
+    for (let k = 0; k < gates.length; k++) {
+        buildOverwalkHighwayGateway(c, gates[k], ctx);
     }
 
     // 4. Lush Green Rim Collar Pocket Park Trees filling curved slivers cleanly around the oval!
@@ -149,7 +160,7 @@ export function buildOverwalkCity3D(c, ctx) {
         const tx = Math.cos(ang) * Math.max(80, rx - inset);
         const ty = Math.sin(ang) * Math.max(80, ry - inset);
         if (!cityLocalInsideRim(c, tx, ty, 15)) continue;
-        if (Math.abs(ty) < 18 || nearHw(tx, ty, 6)) continue;
+        if (Math.abs(ty) < 25 || nearHw(tx, ty, 6)) continue;
         let insideBlk = false;
         for (let b = 0; b < blocks.length; b++) {
             const blk = blocks[b];

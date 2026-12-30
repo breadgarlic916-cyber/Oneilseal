@@ -29,7 +29,7 @@ export function buildTierLSkyscraperBlockStage(api, opts = {}) {
     // =========================================================================
     // 1. LEVEL 0 STREETS, LEVEL 1 RETAINING SHELL & PUBLIC OVERWALK STAIRS
     // =========================================================================
-    addTowerStreetAndShell(H);
+    addTowerStreetAndShell(H, opts.bridgePorts || null);
 
     // =========================================================================
     // 2. LEVEL 1 LOADING DOCK, MAIL ROOM & CENTRAL CORE BASE (`y = 0.32..4.76`)

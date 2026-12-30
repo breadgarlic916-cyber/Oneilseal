@@ -20,12 +20,12 @@ import { addGarageDisjointDeck } from './overwalkParkingDeckParts.js';
 import { addSupermarketStreetAndShell, buildSupermarketReceivingZone } from './overwalkSupermarketBase.js';
 import { buildSupermarketSalesFloor } from './overwalkSupermarketHall.js';
 
-export function buildTierLSupermarketBlockStage(api) {
+export function buildTierLSupermarketBlockStage(api, opts = {}) {
     const H = createHolodeckBuilder();
     H.addHolodeckFloor(164, -0.35, '#070e1a', '#1e293b');
 
     // 1. Level 0 Streets, Level 1 Retaining Shell & Public Overwalk Stairs
-    addSupermarketStreetAndShell(H);
+    addSupermarketStreetAndShell(H, opts.bridgePorts || null);
 
     // 2. Level 1 Refrigerated Semi-Truck Receiving Hub & Shopper Parking (`0.32..4.76`)
     buildSupermarketReceivingZone(H);

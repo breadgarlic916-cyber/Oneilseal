@@ -98,14 +98,14 @@ function addMallExteriorFacade(H, yBase, wallH, isGroundFloor) {
     }
 }
 
-export function buildTierLMallBlockStage(api) {
+export function buildTierLMallBlockStage(api, opts = {}) {
     const H = createHolodeckBuilder();
     H.addHolodeckFloor(164, -0.35, '#070e1a', '#1e293b');
 
     // =========================================================================
     // 1. LEVEL 0 STREETS, LEVEL 1 RETAINING SHELL & PUBLIC OVERWALK STAIRS
     // =========================================================================
-    addMallStreetAndShell(H);
+    addMallStreetAndShell(H, opts.bridgePorts || null);
 
     // =========================================================================
     // 2. LEVEL 1 UNDER-BLOCK SEMI-TRUCK FREIGHT & TRAILER UNLOADING HUB

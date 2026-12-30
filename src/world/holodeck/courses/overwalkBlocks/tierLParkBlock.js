@@ -22,13 +22,13 @@ import { addParkStreetAndShell } from './overwalkParkBase.js';
 import { buildParkSanctuaryGround } from './overwalkParkSanctuary.js';
 import { buildParkTerracesAndGalleries } from './overwalkParkTerraces.js';
 
-export function buildTierLParkBlockStage(api) {
+export function buildTierLParkBlockStage(api, opts = {}) {
     const H = createHolodeckBuilder();
     // Recessed below the `-3.10 m` deep sub-road riverbed so zero Holodeck grid cuts through the sunken basin!
     H.addHolodeckFloor(164, -3.75, '#070e1a', '#1e293b');
 
     // 1. Level 0 Streets, Level 1 Curbwalks, Enclosed Park Retaining Shell, Sub-Road Culverts & Level 2 Overwalk
-    addParkStreetAndShell(H);
+    addParkStreetAndShell(H, opts.bridgePorts || null);
 
     // 2. True Sunken Level 0 Sanctuary (`y = -1.80 m`), Flowing River (`-2.26 m`), Central Plaza, Waterfalls & Gardens
     buildParkSanctuaryGround(H);

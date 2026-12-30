@@ -27,8 +27,9 @@ import {
     buildAptFloor2Ring,
     buildAptRooftopSkyGarden
 } from './overwalkAptSuites.js';
+import { addOverwalkOuterGuardrails } from './overwalkOuterGuardrails.js';
 
-export function buildTierLApartmentBlockStage(api) {
+export function buildTierLApartmentBlockStage(api, opts = {}) {
     const H = createHolodeckBuilder();
     // Recess Holodeck grid cleanly to y = -0.35 m (`INT-01` zero grid bleed-through!)
     H.addHolodeckFloor(164, -0.35, '#070e1a', '#1e293b');
@@ -119,15 +120,8 @@ export function buildTierLApartmentBlockStage(api) {
     H.addBox( 30.04, 4.76,  18.15,  3.92, 0.24, 23.70, '#c8c0b2', true); // East Core South (`z = +6.30..+30`)
     H.addBox( 39.00, 4.76,   0.00, 14.00, 0.24, 60.00, '#c8c0b2', true); // Far East (`+32..+46`)
 
-    // 2 Continuous 3D Mitered Glass Balustrades (Public Stairs -> Landings -> Perimeter, ZERO seams!)
-    H.addGuardrailPath([
-        [-48.18, 0.32,  -2.00], [-48.18, 5.00, -11.12], [-48.18, 5.00, -13.58],
-        [-45.96, 5.00, -13.58], [-45.96, 5.00, -29.96], [ 45.96, 5.00, -29.96], [ 45.96, 5.00,  11.12]
-    ], 5.00, 1.02, true);
-    H.addGuardrailPath([
-        [ 48.18, 0.32,   2.00], [ 48.18, 5.00,  11.12], [ 48.18, 5.00,  13.58],
-        [ 45.96, 5.00,  13.58], [ 45.96, 5.00,  29.96], [-45.96, 5.00,  29.96], [-45.96, 5.00, -11.12]
-    ], 5.00, 1.02, true);
+    // 2 Continuous 3D Mitered Glass Balustrades (opens cleanly at live city sky-bridges!)
+    addOverwalkOuterGuardrails(H, { stairMode: 'standard', bridgePorts: opts.bridgePorts || null });
 
     // =========================================================================
     // 5. 5-STAR HOTEL GRAND LOBBY (`x = -39.0..-24.0, z = -23.0..+23.0`, `lobby_f1` zone!)

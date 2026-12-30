@@ -115,11 +115,21 @@ function shouldKeepForExteriorShell(p, moduleId) {
     return p.w >= 0.20 && p.d >= 0.20 && (maxDim >= 2.8 || p.isGlass);
 }
 
+function getBridgePortMask(bp) {
+    if (!bp) return 'none';
+    return (
+        (bp.hasN ? 1 : 0) | (bp.hasS ? 2 : 0) | (bp.hasE ? 4 : 0) | (bp.hasW ? 8 : 0) |
+        (bp.gateWN ? 16 : 0) | (bp.gateWS ? 32 : 0) | (bp.gateEN ? 64 : 0) | (bp.gateES ? 128 : 0)
+    );
+}
+
 /**
  * Capture and cache the exact 3D exterior primitive template for Sim 3 module `moduleId`.
  */
 export function getOverwalkModuleExteriorTemplate(moduleId, opts = null) {
-    const cacheKey = opts && opts.crownTier ? `${moduleId}:${opts.crownTier}` : moduleId;
+    const tierPart = opts && opts.crownTier ? opts.crownTier : '';
+    const maskPart = opts && opts.bridgePorts ? getBridgePortMask(opts.bridgePorts) : 'none';
+    const cacheKey = `${moduleId}:${tierPart}:${maskPart}`;
     if (SHELL_TEMPLATE_CACHE.has(cacheKey)) return SHELL_TEMPLATE_CACHE.get(cacheKey);
     const spec = OVERWALK_MODULE_BUILDERS[moduleId];
     if (!spec) return [];

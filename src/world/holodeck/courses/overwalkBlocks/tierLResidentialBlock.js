@@ -14,8 +14,9 @@
 import { createHolodeckBuilder } from '../../holodeckBuilder.js';
 import { createSemiMesh, createTrailerMesh } from '../../../../vehicles/semiMeshes.js';
 import { addExteriorOverwalkHouse, addWalkInOverwalkHouse } from './overwalkTwoStoryHouse.js';
+import { addOverwalkOuterGuardrails } from './overwalkOuterGuardrails.js';
 
-export function buildTierLResidentialBlockStage(api) {
+export function buildTierLResidentialBlockStage(api, opts = {}) {
     const H = createHolodeckBuilder();
     // Recess Holodeck grid cleanly to y = -0.35 m so GridHelper lines NEVER bleed through y = +0.08 m roads (`INT-01`)!
     H.addHolodeckFloor(164, -0.35, '#070e1a', '#1e293b');
@@ -187,26 +188,8 @@ export function buildTierLResidentialBlockStage(api) {
     H.addBox(6.88, 4.76, -27.68, 3.76, 0.24,  4.64, '#c8c0b2', true);
     H.addBox(6.88, 4.76,  27.68, 3.76, 0.24,  4.64, '#c8c0b2', true);
 
-    // TWO unified, seamlessly mitered 3D Glass Balustrades flowing continuously from each
-    // Public Stairway -> Top Landing -> Level 2 Perimeter with ZERO corner seams or end-caps!
-    H.addGuardrailPath([
-        [-48.18, 0.32,  -2.00],
-        [-48.18, 5.00, -11.12],
-        [-48.18, 5.00, -13.58],
-        [-45.96, 5.00, -13.58],
-        [-45.96, 5.00, -29.96],
-        [ 45.96, 5.00, -29.96],
-        [ 45.96, 5.00,  11.12]
-    ], 5.00, 1.02, true);
-    H.addGuardrailPath([
-        [ 48.18, 0.32,   2.00],
-        [ 48.18, 5.00,  11.12],
-        [ 48.18, 5.00,  13.58],
-        [ 45.96, 5.00,  13.58],
-        [ 45.96, 5.00,  29.96],
-        [-45.96, 5.00,  29.96],
-        [-45.96, 5.00, -11.12]
-    ], 5.00, 1.02, true);
+    // TWO unified, seamlessly mitered 3D Glass Balustrades (opens cleanly at live city sky-bridges!)
+    addOverwalkOuterGuardrails(H, { stairMode: 'standard', bridgePorts: opts.bridgePorts || null });
 
     // =========================================================================
     // 5. LEVEL 2 PRIVACY HEDGES, ARCHWAYS, COMMONS & NEIGHBOR ESTATES (`commons_exterior` zone!)

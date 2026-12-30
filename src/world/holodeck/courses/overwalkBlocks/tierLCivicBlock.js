@@ -26,14 +26,14 @@ import {
 } from './overwalkCivicBase.js';
 import { buildCivicLibraryFloor } from './overwalkCivicLibrary.js';
 
-export function buildTierLCivicBlockStage(api) {
+export function buildTierLCivicBlockStage(api, opts = {}) {
     const H = createHolodeckBuilder();
     H.addHolodeckFloor(164, -0.35, '#070e1a', '#1e293b');
 
     // =========================================================================
     // 1. LEVEL 0 STREETS, LEVEL 1 RETAINING SHELL & PUBLIC OVERWALK STAIRS
     // =========================================================================
-    addCivicStreetAndShell(H);
+    addCivicStreetAndShell(H, opts.bridgePorts || null);
 
     // =========================================================================
     // 2. LEVEL 1 UNDER-BLOCK CIVIC PARKING & ARCHIVE DELIVERY HUB (`0.32..4.76`)

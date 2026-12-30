@@ -208,39 +208,76 @@ export function planOverwalkCity(c) {
         }
     }
 
-    // 6. Continuous `+5.00 m` Pedestrian Sky-Bridges connecting every adjacent Tier L Overwalk Block
+    // 6. Corner-Aligned `+5.00 m` Pedestrian Sky-Bridges strictly between TWO real adjacent blocks!
+    //    Aligned 1:1 with each block's `4.10 m` outer Overwalk Promenades (`x = ±43.95` & `z = ±27.95`)
+    //    so pedestrians walk straight across intersections with ZERO blocking guardrails or air-edge stubs!
     const bridges = [];
     const seenBridges = new Set();
+    const PROM_W = 4.10;
+    const OFF_X = BW * 0.5 - PROM_W * 0.5; // 43.95 m
+    const OFF_Y = BD * 0.5 - PROM_W * 0.5; // 27.95 m
     for (let k = 0; k < list.length; k++) {
         const a = list[k];
         if (blocks.has(`${a.i + 1},${a.j}`)) {
             const bKey = `E:${a.i},${a.j}`;
             if (!seenBridges.has(bKey)) {
                 seenBridges.add(bKey);
-                bridges.push({ axis: 'x', cx: (a.i + 1) * PX, cy: a.by, span: PX - BW, width: 4.8 });
+                const cx = (a.i + 1) * PX;
+                bridges.push({ axis: 'x', cx, cy: a.by - OFF_Y, span: PX - BW, width: PROM_W });
+                bridges.push({ axis: 'x', cx, cy: a.by + OFF_Y, span: PX - BW, width: PROM_W });
             }
         }
         if (blocks.has(`${a.i},${a.j + 1}`)) {
             const bKey = `N:${a.i},${a.j}`;
             if (!seenBridges.has(bKey)) {
                 seenBridges.add(bKey);
-                bridges.push({ axis: 'y', cx: a.bx, cy: (a.j + 1) * PY, span: PY - BD, width: 4.8 });
+                const cy = (a.j + 1) * PY;
+                bridges.push({ axis: 'y', cx: a.bx - OFF_X, cy, span: PY - BD, width: PROM_W });
+                bridges.push({ axis: 'y', cx: a.bx + OFF_X, cy, span: PY - BD, width: PROM_W });
             }
         }
     }
 
-    // 7. Cantilevered `+5.00 m` Green Rim Collar Overlook Balconies on rim-facing outer blocks
-    const rimOverlooks = [];
+    // 7. Completed West & East Overwalk City Highway Gateways & Outer Rim Overlook Complexes
+    //    Anchor cleanly onto the outermost flanking pair of blocks along Main Highway Boulevard `y = 0`!
+    //    (ZERO random half-bridges jutting into thin air along the outer rim!)
+    const highwayGates = [];
+    let minGateI = Infinity, maxGateI = -Infinity;
     for (let k = 0; k < list.length; k++) {
         const b = list[k];
-        for (const [di, dj, axis, dir] of [[1, 0, 'x', 1], [-1, 0, 'x', -1], [0, 1, 'y', 1], [0, -1, 'y', -1]]) {
-            if (blocks.has(`${b.i + di},${b.j + dj}`)) continue;
-            if (hash2(b.i * 3 + di, b.j * 3 + dj, c.seed + 71) > 0.46) continue;
-            const ox = axis === 'x' ? (b.bx + dir * (BW * 0.5 + 8.0)) : b.bx;
-            const oy = axis === 'y' ? (b.by + dir * (BD * 0.5 + 8.0)) : b.by;
-            if (!cityLocalInsideRim(c, ox, oy, 16)) continue;
-            rimOverlooks.push({ axis, dir, cx: ox, cy: oy, length: 16.0, width: 6.4 });
+        if (b.j === 0 && blocks.has(`${b.i},-1`)) {
+            if (b.i < minGateI) minGateI = b.i;
+            if (b.i > maxGateI) maxGateI = b.i;
         }
+    }
+    if (isFinite(minGateI)) {
+        const bTop = blocks.get(`${minGateI},0`);
+        const bBot = blocks.get(`${minGateI},-1`);
+        highwayGates.push({ dir: -1, x: bTop.bx - BW * 0.5, i: minGateI });
+        bTop.gateWN = true;
+        bBot.gateWS = true;
+    }
+    if (isFinite(maxGateI)) {
+        const bTop = blocks.get(`${maxGateI},0`);
+        const bBot = blocks.get(`${maxGateI},-1`);
+        highwayGates.push({ dir: 1, x: bTop.bx + BW * 0.5, i: maxGateI });
+        bTop.gateEN = true;
+        bBot.gateES = true;
+    }
+
+    // Stamp exact per-block `bridgePorts` so M2..M10 open ONLY where real sky-bridges or Highway Gates meet!
+    for (let k = 0; k < list.length; k++) {
+        const b = list[k];
+        b.bridgePorts = {
+            hasE: blocks.has(`${b.i + 1},${b.j}`),
+            hasW: blocks.has(`${b.i - 1},${b.j}`),
+            hasS: blocks.has(`${b.i},${b.j + 1}`),
+            hasN: blocks.has(`${b.i},${b.j - 1}`),
+            gateWN: Boolean(b.gateWN),
+            gateWS: Boolean(b.gateWS),
+            gateEN: Boolean(b.gateEN),
+            gateES: Boolean(b.gateES)
+        };
     }
 
     // 8. Street Grid Lines + West/East Entry Roundabouts inside the Green Rim Collar
@@ -257,10 +294,10 @@ export function planOverwalkCity(c) {
         if (absX > maxBlkAbsX) maxBlkAbsX = absX;
     }
 
-    const entryRbX = Math.min(rx - 52, maxBlkAbsX + 34);
+    const entryRbX = Math.min(rx - 52, maxBlkAbsX + 54);
     for (const sx of [-1, 1]) {
         const rbx = sx * entryRbX;
-        if (entryRbX > maxBlkAbsX + 24) {
+        if (entryRbX > maxBlkAbsX + 36) {
             c.roundabouts.push({ x: rbx, y: 0, rOuter: 20.0, rIsland: 9.2 });
         }
     }
@@ -269,7 +306,8 @@ export function planOverwalkCity(c) {
     c.blockList = list;
     c.overwalkParkBasins = parkBasins;
     c.overwalkBridges = bridges;
-    c.overwalkRimOverlooks = rimOverlooks;
+    c.overwalkHighwayGates = highwayGates;
+    c.overwalkRimOverlooks = [];
     c.overwalkGridX = Array.from(gridXs).sort((a, b) => a - b);
     c.overwalkGridY = Array.from(gridYs).sort((a, b) => a - b);
     c.districts = {
@@ -280,7 +318,7 @@ export function planOverwalkCity(c) {
         residential: list.filter(b => b.district === 'residential').length,
         park: parkBasins.length,
         bridges: bridges.length,
-        rimOverlooks: rimOverlooks.length
+        highwayGates: highwayGates.length
     };
     return c;
 }

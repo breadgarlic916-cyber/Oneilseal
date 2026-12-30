@@ -15,12 +15,13 @@
 
 import { createSemiMesh, createTrailerMesh } from '../../../../vehicles/semiMeshes.js';
 import { addWallSpan, makeWallFace, mountSignOnWall, addInteriorFloorFinish, addIndustrialStairHandrails } from '../../../architecture/roomTopology.js';
+import { addOverwalkOuterGuardrails } from './overwalkOuterGuardrails.js';
 
 /**
  * Build Level 0 sunken arterial roads, Level 1 curbwalks, semi aprons, retaining shell,
  * and exterior 24-step Public Overwalk Stairs + 2 continuous 3D mitered glass balustrades.
  */
-export function addTowerStreetAndShell(H) {
+export function addTowerStreetAndShell(H, bridgePorts = null) {
     H.withZone('street_level', () => {
         // 4 Strictly Disjoint Level 0 Sunken Arterial Roads (broken yellow centerlines)
         H.addBox(0, -0.35, -39.7, 119.8, 0.43, 8.40, '#1e293b', true);
@@ -96,14 +97,7 @@ export function addTowerStreetAndShell(H) {
     H.addBox( 47.10, 4.76,  12.37, 2.20, 0.24, 2.50, '#d8d0c0', true);
     H.addBox( 47.92, 0.32,  13.34, 0.36, 4.44, 0.36, '#64748b', true);
 
-    H.addGuardrailPath([
-        [-48.18, 0.32,  -2.00], [-48.18, 5.00, -11.12], [-48.18, 5.00, -13.58],
-        [-45.96, 5.00, -13.58], [-45.96, 5.00, -29.96], [ 45.96, 5.00, -29.96], [ 45.96, 5.00,  11.12]
-    ], 5.00, 1.02, true);
-    H.addGuardrailPath([
-        [ 48.18, 0.32,   2.00], [ 48.18, 5.00,  11.12], [ 48.18, 5.00,  13.58],
-        [ 45.96, 5.00,  13.58], [ 45.96, 5.00,  29.96], [-45.96, 5.00,  29.96], [-45.96, 5.00, -11.12]
-    ], 5.00, 1.02, true);
+    addOverwalkOuterGuardrails(H, { stairMode: 'standard', bridgePorts });
 }
 
 /**

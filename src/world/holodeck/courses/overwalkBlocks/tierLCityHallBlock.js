@@ -26,12 +26,12 @@ import {
 } from './overwalkCivicBase.js';
 import { buildCivicCityHallFloor } from './overwalkCivicCityHall.js';
 
-export function buildTierLCityHallBlockStage(api) {
+export function buildTierLCityHallBlockStage(api, opts = {}) {
     const H = createHolodeckBuilder();
     H.addHolodeckFloor(164, -0.35, '#070e1a', '#1e293b');
 
     // 1. Level 0 Streets, Level 1 Retaining Shell & Public Overwalk Stairs
-    addCivicStreetAndShell(H);
+    addCivicStreetAndShell(H, opts.bridgePorts || null);
 
     // 2. Level 1 Under-Block Municipal Garage, Service Dock & Rear Core Base
     buildCivicBasementGarageZone(H);

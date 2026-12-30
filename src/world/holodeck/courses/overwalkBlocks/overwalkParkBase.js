@@ -7,7 +7,9 @@
  * for Sim 3 • Module 10: Tier L Overwalk Sanctuary Park Block (`92 × 60 m`)
  */
 
-export function addParkStreetAndShell(H) {
+import { addOverwalkOuterGuardrails } from './overwalkOuterGuardrails.js';
+
+export function addParkStreetAndShell(H, bridgePorts = null) {
     H.withZone('street_level', () => {
         // 4 Strictly Disjoint Level 0 Sunken Arterial Roads (`y = -0.35..0.08`, broken yellow centerlines)
         H.addBox(0, -0.35, -39.7, 119.8, 0.43, 8.40, '#1e293b', true);
@@ -117,14 +119,7 @@ export function addParkStreetAndShell(H) {
     H.addBox( 43.95, 4.76,   0.00,  4.10, 0.24, 51.80, '#d8d0c0', true);
 
     // 2 Unified Continuous 3D Mitered Outer Level 2 + Exterior Stair Balustrades (`INT-02 / INT-05`)
-    H.addGuardrailPath([
-        [-48.18, 0.32,  14.00], [-48.18, 5.00,  23.12], [-48.18, 5.00,  25.58],
-        [-45.96, 5.00,  25.58], [-45.96, 5.00,  29.96], [ 45.96, 5.00,  29.96], [ 45.96, 5.00, -23.12]
-    ], 5.00, 1.02, true);
-    H.addGuardrailPath([
-        [ 48.18, 0.32, -14.00], [ 48.18, 5.00, -23.12], [ 48.18, 5.00, -25.58],
-        [ 45.96, 5.00, -25.58], [ 45.96, 5.00, -29.96], [-45.96, 5.00, -29.96], [-45.96, 5.00,  23.12]
-    ], 5.00, 1.02, true);
+    addOverwalkOuterGuardrails(H, { stairMode: 'park', bridgePorts });
 
     // Sculptural Timber & Lantern Sky-Vista Gateway Arches atop the West & East Overwalk Bridges (`z = ±3.8`)
     for (const sx of [-1, 1]) {
