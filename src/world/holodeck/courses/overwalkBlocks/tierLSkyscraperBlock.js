@@ -20,35 +20,58 @@
 import { createHolodeckBuilder } from '../../holodeckBuilder.js';
 import { addGarageDisjointDeck } from './overwalkParkingDeckParts.js';
 import { addTowerStreetAndShell, buildTowerServiceBasementZone } from './overwalkTowerBase.js';
-import { buildTowerLobbyFloor, buildTowerOfficeSuiteFloor } from './overwalkTowerFloors.js';
+import {
+    addTowerExteriorFacade,
+    buildTowerLobbyFloor,
+    buildTowerOfficeSuiteFloor
+} from './overwalkTowerFloors.js';
 
-export function buildTierLSkyscraperBlockStage(api, opts = {}) {
+/**
+ * Create an incremental multi-frame builder for the M6 Tier L Skyscraper Block so live
+ * Overwalk City can stream a fast walkable `'shell'` (`<= 48 m`) and time-slice heavy Tier 2
+ * `'full'` upgrades across frames (`~3.5 ms/frame`) with zero main-thread hitches, while keeping
+ * `buildTierLSkyscraperBlockStage()` 100% shared and identical for Holodeck Sim 3!
+ */
+export function createTierLSkyscraperSlicedBuilder(api, opts = {}) {
+    const mode = opts.interiorMode || 'full'; // 'lod_shell' | 'shell' | 'full'
+    const isLodOnly = mode === 'lod_shell';
     const H = createHolodeckBuilder();
-    H.addHolodeckFloor(164, -0.35, '#070e1a', '#1e293b');
+    const westStairCut = { x0: -12.62, x1: -6.62, z0: -6.82, z1: -3.66 };
+    const eastStairCut = { x0:   6.62, x1: 12.62, z0: -6.82, z1: -3.66 };
+    const towerSeed = opts.towerSeed || 1;
+    const nightGlassOpts = { nightLitTower: true, towerSeed };
+    let stepIdx = 0;
+    let builtStage = null;
+
+    const buildBaseAndPlaza = () => {
+    if (!isLodOnly && !opts.skipStreetLevel) {
+        H.addHolodeckFloor(164, -0.35, '#070e1a', '#1e293b');
+    }
 
     // =========================================================================
-    // 1. LEVEL 0 STREETS, LEVEL 1 RETAINING SHELL & PUBLIC OVERWALK STAIRS
+    // 1. LEVEL 0 STREETS, LEVEL 1 RETAINING SHELL & PUBLIC OVERWALK RAMPS
     // =========================================================================
-    addTowerStreetAndShell(H, opts.bridgePorts || null);
-
-    // =========================================================================
-    // 2. LEVEL 1 LOADING DOCK, MAIL ROOM & CENTRAL CORE BASE (`y = 0.32..4.76`)
-    // =========================================================================
-    buildTowerServiceBasementZone(H);
+    addTowerStreetAndShell(H, opts.bridgePorts || null, {
+        skipStreetLevel: isLodOnly || Boolean(opts.skipStreetLevel),
+        skipSigns: isLodOnly,
+        skipOuterGuardrails: isLodOnly,
+        addPortalBacking: mode !== 'full'
+    });
 
     // =========================================================================
     // 3. LEVEL 2 OVERWALK PLAZA RING (`92 × 60 m`) & TOWER FLOOR SLAB (`y = 4.76..5.00`)
     // =========================================================================
-    const westStairCut = { x0: -12.62, x1: -6.62, z0: -6.82, z1: -3.66 };
-    const eastStairCut = { x0:   6.62, x1: 12.62, z0: -6.82, z1: -3.66 };
-
     // Outer 4.10 m Level 2 Public Overwalk Promenade Ring (`#c8c0b2`)
     H.addBox(  0.00, 4.76, -27.95, 92.00, 0.24,  4.10, '#c8c0b2', true);
     H.addBox(  0.00, 4.76,  27.95, 92.00, 0.24,  4.10, '#c8c0b2', true);
     H.addBox(-43.95, 4.76,   0.00,  4.10, 0.24, 51.80, '#c8c0b2', true);
     H.addBox( 43.95, 4.76,   0.00,  4.10, 0.24, 51.80, '#c8c0b2', true);
     // Inner Setback Granite Plaza & Tower Ground Structural Deck (`83.8 × 51.8 m`)
-    addGarageDisjointDeck(H, 4.76, 0.24, -41.9, 41.9, -25.9, 25.9, '#9f998e', [westStairCut, eastStairCut]);
+    if (mode !== 'full') {
+        H.addBox(0.0, 4.76, 0.0, 83.8, 0.24, 51.8, '#9f998e', true);
+    } else {
+        addGarageDisjointDeck(H, 4.76, 0.24, -41.9, 41.9, -25.9, 25.9, '#9f998e', [westStairCut, eastStairCut]);
+    }
 
     // Sculpted Plaza Reflecting Pools & Architectural Granite Planters framing the Setback Tower!
     H.withZone('plaza_amenities', () => {
@@ -68,43 +91,63 @@ export function buildTierLSkyscraperBlockStage(api, opts = {}) {
             }
         }
     });
+    };
 
+    const buildLowerExteriorShell = () => {
+    H.withZone('tower_lod_shell', () => {
+        // Shaded interior core backing box tucked `1.2 m` clear of outer glass so shell/distant views never look hollow
+        H.addBox(0.0, 5.10, 0.0, 61.6, 14.5, 37.6, '#1e293b', false);
+        addTowerExteriorFacade(H, 5.00, 5.96, 6.20, true, false, { skipSigns: isLodOnly, towerSeed });
+        H.addBox(0.0, 10.96, 0.0, 64.0, 0.24, 40.0, '#a29c90', true);
+        addTowerExteriorFacade(H, 11.20, 4.16, 4.40, false, false, { skipSigns: isLodOnly, towerSeed });
+        H.addBox(0.0, 15.36, 0.0, 64.0, 0.24, 40.0, '#a29c90', true);
+        addTowerExteriorFacade(H, 15.60, 4.16, 4.40, false, true, { skipSigns: isLodOnly, towerSeed });
+    });
+    };
+
+    const buildLobby = () => {
     // =========================================================================
     // 4. GRAND DOUBLE-HEIGHT LOBBY (`y = 5.00..11.20 m`)
     // =========================================================================
     H.withZone('tower_lobby', () => {
-        buildTowerLobbyFloor(H);
+        buildTowerLobbyFloor(H, { towerSeed });
         H.addPointLight(-18, 9.8,  14, 0xfef3c7, 0.72, 34);
         H.addPointLight(  0, 9.8,   0, 0xe0f2fe, 0.78, 36);
         H.addPointLight( 18, 9.8, -14, 0xfef3c7, 0.72, 34);
     });
+    };
 
+    const buildFloor2 = () => {
     // =========================================================================
     // 5. OFFICE SUITE FLOOR 2 (`y = 11.20..15.60 m`)
     // =========================================================================
     H.withZone('tower_f2', () => {
         addGarageDisjointDeck(H, 10.96, 0.24, -32.0, 32.0, -20.0, 20.0, '#a29c90', [westStairCut, eastStairCut]);
-        buildTowerOfficeSuiteFloor(H, { floorNum: 2, yBase: 11.20, floorH: 4.40, isTopFloor: false });
+        buildTowerOfficeSuiteFloor(H, { floorNum: 2, yBase: 11.20, floorH: 4.40, isTopFloor: false, towerSeed });
         H.addPointLight(-20, 14.6, -8, 0xfef3c7, 0.70, 34);
         H.addPointLight(  0, 14.6,  0, 0xe0f2fe, 0.72, 34);
         H.addPointLight( 20, 14.6,  8, 0xfef3c7, 0.70, 34);
     });
+    };
 
+    const buildFloor3 = () => {
     // =========================================================================
     // 6. OFFICE SUITE FLOOR 3 (`y = 15.60..20.00 m`)
     // =========================================================================
     H.withZone('tower_f3', () => {
         addGarageDisjointDeck(H, 15.36, 0.24, -32.0, 32.0, -20.0, 20.0, '#a29c90', [westStairCut, eastStairCut]);
-        buildTowerOfficeSuiteFloor(H, { floorNum: 3, yBase: 15.60, floorH: 4.40, isTopFloor: true });
+        buildTowerOfficeSuiteFloor(H, { floorNum: 3, yBase: 15.60, floorH: 4.40, isTopFloor: true, towerSeed });
         H.addPointLight(-20, 19.0, -8, 0xfef3c7, 0.70, 34);
         H.addPointLight(  0, 19.0,  0, 0xe0f2fe, 0.72, 34);
         H.addPointLight( 20, 19.0,  8, 0xfef3c7, 0.70, 34);
     });
+    };
 
     // =========================================================================
     // 7. SOARING UPPER ARCHITECTURAL TOWER SHAFT, SKY-GARDEN SETBACK & ILLUMINATED CROWN
     //    Supports organic skyline height variants (`mid` ~78 m, `standard` ~106 m, `supertall` ~127 m)
     // =========================================================================
+    const buildCrown = () => {
     const crownTier = opts.crownTier || 'standard';
     const t1Stories = crownTier === 'mid' ? 5 : (crownTier === 'supertall' ? 11 : 8);
     const t2Stories = crownTier === 'mid' ? 3 : (crownTier === 'supertall' ? 6 : 5);
@@ -119,10 +162,10 @@ export function buildTierLSkyscraperBlockStage(api, opts = {}) {
         const t1H = t1Stories * 4.40;
         const yT1Top = yT1Base + t1H;
         H.addBox(0.0, yT1Base, 0.0, 63.0, t1H, 39.0, '#1e293b', false);
-        H.addGlass(  0.0, yT1Base, -19.82, 63.52, t1H,  0.12, false, '#7dd3fc');
-        H.addGlass(  0.0, yT1Base,  19.82, 63.52, t1H,  0.12, false, '#7dd3fc');
-        H.addGlass(-31.82, yT1Base,   0.0,  0.12, t1H, 39.52, false, '#7dd3fc');
-        H.addGlass( 31.82, yT1Base,   0.0,  0.12, t1H, 39.52, false, '#7dd3fc');
+        H.addGlass(  0.0, yT1Base, -19.82, 63.52, t1H,  0.12, false, '#7dd3fc', nightGlassOpts);
+        H.addGlass(  0.0, yT1Base,  19.82, 63.52, t1H,  0.12, false, '#7dd3fc', nightGlassOpts);
+        H.addGlass(-31.82, yT1Base,   0.0,  0.12, t1H, 39.52, false, '#7dd3fc', nightGlassOpts);
+        H.addGlass( 31.82, yT1Base,   0.0,  0.12, t1H, 39.52, false, '#7dd3fc', nightGlassOpts);
         for (const sx of [-1, 1]) {
             for (const sz of [-1, 1]) {
                 H.addBox(sx * 31.82, yT1Base, sz * 19.82, 0.12, t1H, 0.12, '#334155', false);
@@ -172,10 +215,10 @@ export function buildTierLSkyscraperBlockStage(api, opts = {}) {
         const t2H = t2Stories * 4.40;
         const yT2Top = yT2Base + t2H;
         H.addBox(0.0, yT2Base, 0.0, 51.0, t2H, 31.0, '#1e293b', false);
-        H.addGlass(  0.0, yT2Base, -15.82, 51.52, t2H,  0.12, false, '#93c5fd');
-        H.addGlass(  0.0, yT2Base,  15.82, 51.52, t2H,  0.12, false, '#93c5fd');
-        H.addGlass(-25.82, yT2Base,   0.0,  0.12, t2H, 31.52, false, '#93c5fd');
-        H.addGlass( 25.82, yT2Base,   0.0,  0.12, t2H, 31.52, false, '#93c5fd');
+        H.addGlass(  0.0, yT2Base, -15.82, 51.52, t2H,  0.12, false, '#93c5fd', nightGlassOpts);
+        H.addGlass(  0.0, yT2Base,  15.82, 51.52, t2H,  0.12, false, '#93c5fd', nightGlassOpts);
+        H.addGlass(-25.82, yT2Base,   0.0,  0.12, t2H, 31.52, false, '#93c5fd', nightGlassOpts);
+        H.addGlass( 25.82, yT2Base,   0.0,  0.12, t2H, 31.52, false, '#93c5fd', nightGlassOpts);
         for (const sx of [-1, 1]) {
             for (const sz of [-1, 1]) {
                 H.addBox(sx * 25.82, yT2Base, sz * 15.82, 0.12, t2H, 0.12, '#334155', false);
@@ -203,10 +246,10 @@ export function buildTierLSkyscraperBlockStage(api, opts = {}) {
         const t3H = 11.00;
         const yT3Top = yT3Base + t3H;
         H.addBox(0.0, yT3Base, 0.0, 37.0, t3H, 21.0, '#0f172a', false);
-        H.addGlass(  0.0, yT3Base, -10.82, 37.52, t3H,  0.12, false, '#bae6fd');
-        H.addGlass(  0.0, yT3Base,  10.82, 37.52, t3H,  0.12, false, '#bae6fd');
-        H.addGlass(-18.82, yT3Base,   0.0,  0.12, t3H, 21.52, false, '#bae6fd');
-        H.addGlass( 18.82, yT3Base,   0.0,  0.12, t3H, 21.52, false, '#bae6fd');
+        H.addGlass(  0.0, yT3Base, -10.82, 37.52, t3H,  0.12, false, '#bae6fd', nightGlassOpts);
+        H.addGlass(  0.0, yT3Base,  10.82, 37.52, t3H,  0.12, false, '#bae6fd', nightGlassOpts);
+        H.addGlass(-18.82, yT3Base,   0.0,  0.12, t3H, 21.52, false, '#bae6fd', nightGlassOpts);
+        H.addGlass( 18.82, yT3Base,   0.0,  0.12, t3H, 21.52, false, '#bae6fd', nightGlassOpts);
         for (const sx of [-1, 1]) {
             for (const sz of [-1, 1]) {
                 H.addBox(sx * 18.82, yT3Base, sz * 10.82, 0.12, t3H, 0.12, '#334155', false);
@@ -245,11 +288,17 @@ export function buildTierLSkyscraperBlockStage(api, opts = {}) {
         H.addCyl(0.0, ySpireBase + 1.40 + spireMastH, 0.0, 0.16, 3.20, '#e2e8f0', false, {}, 8);
         H.addBox(0.0, ySpireBase + 4.60 + spireMastH, 0.0, 0.48, 0.64, 0.48, '#38bdf8', false, { emissive: '#38bdf8', emissiveIntensity: 1.8 });
     });
+    };
 
+    const finalizeStage = () => {
     // Spawn-Side Next-Module Portal right beside spawn on Level 1 West Curbwalk (`z = +8.8`)
-    H.addPortal(-48.8, 0.32, 8.8, 'NEXT: CIVIC LIBRARY BLOCK', '#22d3ee', 0, -1);
-    H.addTrigger('owb_m6_next', -48.8, 8.8, 1.4, 1.4, () => api.nextStage(), true, -0.2, 2.6);
-    H.optimizeStaticZones();
+    if (mode === 'full' && !opts.skipStreetLevel) {
+        H.addPortal(-48.8, 0.32, 8.8, 'NEXT: CIVIC LIBRARY BLOCK', '#22d3ee', 0, -1);
+        H.addTrigger('owb_m6_next', -48.8, 8.8, 1.4, 1.4, () => api.nextStage(), true, -0.2, 2.6);
+    }
+    if (!isLodOnly) {
+        H.optimizeStaticZones();
+    }
 
     // =========================================================================
     // 8. SAFE VERTICAL ZONE CULLING (`PERF-03 / PERF-05`)
@@ -312,7 +361,7 @@ export function buildTierLSkyscraperBlockStage(api, opts = {}) {
     // Pure diegetic [E] Day / Night Atmosphere Toggle (`SCOPE-03`)
     let isNight = false;
 
-    return {
+    builtStage = {
         ...H,
         skyColor: 0x0b1628,
         ambientColor: 0xdbeafe,
@@ -350,4 +399,49 @@ export function buildTierLSkyscraperBlockStage(api, opts = {}) {
             }
         ]
     };
+    };
+
+    const steps = (mode !== 'full')
+        ? [
+            () => {
+                buildBaseAndPlaza();
+                buildLowerExteriorShell();
+                buildCrown();
+                finalizeStage();
+            }
+        ]
+        : [
+            () => buildBaseAndPlaza(),
+            () => buildTowerServiceBasementZone(H),
+            () => buildLobby(),
+            () => buildFloor2(),
+            () => buildFloor3(),
+            () => buildCrown(),
+            () => finalizeStage()
+        ];
+
+    return {
+        stepOne() {
+            if (stepIdx < steps.length) {
+                steps[stepIdx++]();
+            }
+            return stepIdx >= steps.length;
+        },
+        isDone() { return stepIdx >= steps.length; },
+        getStage() { return builtStage; },
+        abort() {
+            for (let i = 0; i < H.disposables.length; i++) {
+                H.disposables[i] && H.disposables[i].dispose && H.disposables[i].dispose();
+            }
+            H.disposables.length = 0;
+            stepIdx = steps.length;
+            builtStage = null;
+        }
+    };
+}
+
+export function buildTierLSkyscraperBlockStage(api, opts = {}) {
+    const sliced = createTierLSkyscraperSlicedBuilder(api, opts);
+    while (!sliced.isDone()) sliced.stepOne();
+    return sliced.getStage();
 }

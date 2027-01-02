@@ -274,7 +274,7 @@ export function buildFrontPorchModule(H, ctx, slotModules) {
  * room module's window items carve their own exact host-wall openings cleanly!
  */
 export function buildFloor1ModularExteriorWalls(H, ctx, slotModules) {
-    const { hw, y1, h1, wallT, extCol, zOf, xOf = (x) => x, itemOverrides = null } = ctx;
+    const { hw, y1, h1, wallT, extCol, zOf, faceDir, mX = 1, blockSeed = 1, xOf = (x) => x, itemOverrides = null } = ctx;
     const f1Slots = ['living_room', 'kitchen_dining', 'home_office', 'garage_mudroom', 'half_bath'];
     const frontWins = [], rearWins = [], westWins = [], eastWins = [];
 
@@ -290,22 +290,26 @@ export function buildFloor1ModularExteriorWalls(H, ctx, slotModules) {
     // Front wall also carves the grand 2.2 m open front doorway (`x = -1.1..+1.1, y = 0..2.45`)
     buildWallWithWindowItems(H, {
         axis: 'x', uStart: xOf(-hw), uEnd: xOf(hw), fixedCoord: zOf(0.12),
-        baseY: y1, wallH: h1, wallThick: wallT, color: extCol
+        baseY: y1, wallH: h1, wallThick: wallT, color: extCol,
+        outNx: 0, outNz: faceDir, blockSeed
     }, frontWins, itemOverrides, [{ u0: xOf(-1.1), u1: xOf(1.1), y0: 0.00, y1: 2.45 }]);
 
     buildWallWithWindowItems(H, {
         axis: 'x', uStart: xOf(-hw), uEnd: xOf(hw), fixedCoord: zOf(13.88),
-        baseY: y1, wallH: h1, wallThick: wallT, color: extCol
+        baseY: y1, wallH: h1, wallThick: wallT, color: extCol,
+        outNx: 0, outNz: -faceDir, blockSeed
     }, rearWins, itemOverrides);
 
     buildWallWithWindowItems(H, {
         axis: 'z', uStart: zOf(0.24), uEnd: zOf(13.76), fixedCoord: xOf(-hw + 0.12),
-        baseY: y1, wallH: h1, wallThick: wallT, color: extCol
+        baseY: y1, wallH: h1, wallThick: wallT, color: extCol,
+        outNx: -mX, outNz: 0, blockSeed
     }, westWins, itemOverrides);
 
     buildWallWithWindowItems(H, {
         axis: 'z', uStart: zOf(0.24), uEnd: zOf(13.76), fixedCoord: xOf(hw - 0.12),
-        baseY: y1, wallH: h1, wallThick: wallT, color: extCol
+        baseY: y1, wallH: h1, wallThick: wallT, color: extCol,
+        outNx: mX, outNz: 0, blockSeed
     }, eastWins, itemOverrides);
 }
 

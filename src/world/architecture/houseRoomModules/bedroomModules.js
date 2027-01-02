@@ -195,7 +195,7 @@ export function resolveBedroomSlotModules(slotOverrides = null) {
  * `buildWallWithWindowItems()` — each window item carves its own exact host-wall opening!
  */
 export function buildFloor2ModularExteriorWalls(H, ctx, slotModules) {
-    const { hw, y2, h2, wallT, extCol, zOf, xOf = (x) => x, itemOverrides = null } = ctx;
+    const { hw, y2, h2, wallT, extCol, zOf, faceDir, mX = 1, blockSeed = 1, xOf = (x) => x, itemOverrides = null } = ctx;
 
     const f2Slots = ['f2_reading_nook', 'f2_full_bath', ...Object.keys(OVERWALK_BEDROOM_SLOTS)];
     const frontWins = [];
@@ -222,22 +222,26 @@ export function buildFloor2ModularExteriorWalls(H, ctx, slotModules) {
 
     buildWallWithWindowItems(H, {
         axis: 'x', uStart: xOf(-hw), uEnd: xOf(hw), fixedCoord: zOf(0.12),
-        baseY: y2, wallH: h2, wallThick: wallT, color: extCol
+        baseY: y2, wallH: h2, wallThick: wallT, color: extCol,
+        outNx: 0, outNz: faceDir, blockSeed
     }, frontWins, itemOverrides);
 
     buildWallWithWindowItems(H, {
         axis: 'x', uStart: xOf(-hw), uEnd: xOf(hw), fixedCoord: zOf(13.88),
-        baseY: y2, wallH: h2, wallThick: wallT, color: extCol
+        baseY: y2, wallH: h2, wallThick: wallT, color: extCol,
+        outNx: 0, outNz: -faceDir, blockSeed
     }, rearWins, itemOverrides);
 
     buildWallWithWindowItems(H, {
         axis: 'z', uStart: zOf(0.24), uEnd: zOf(13.76), fixedCoord: xOf(-hw + 0.12),
-        baseY: y2, wallH: h2, wallThick: wallT, color: extCol
+        baseY: y2, wallH: h2, wallThick: wallT, color: extCol,
+        outNx: -mX, outNz: 0, blockSeed
     }, westWins, itemOverrides);
 
     buildWallWithWindowItems(H, {
         axis: 'z', uStart: zOf(0.24), uEnd: zOf(13.76), fixedCoord: xOf(hw - 0.12),
-        baseY: y2, wallH: h2, wallThick: wallT, color: extCol
+        baseY: y2, wallH: h2, wallThick: wallT, color: extCol,
+        outNx: mX, outNz: 0, blockSeed
     }, eastWins, itemOverrides);
 }
 

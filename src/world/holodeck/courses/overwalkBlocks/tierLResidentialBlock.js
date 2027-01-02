@@ -19,6 +19,7 @@ import {
     resolveHouseMirrorX,
     buildHouseModuleAtSlot
 } from '../../../architecture/houseModules/overwalkHouseModules.js';
+import { emitSealedOverwalkHouseLod } from '../../../architecture/houseModules/overwalkHouseExteriorLod.js';
 
 export const RESIDENTIAL_BLOCK_LOTS = Object.freeze([
     Object.freeze({ houseKey: 'houseN1', lotCode: 'LOT N1', bayCode: 'BAY N1', label: 'HOUSE N1 • FULL 2-STORY WALK-IN', offsetX: -23.4, sZ: -1, facing: 'south', defaultModId: OVERWALK_HOUSE_MODULE_IDS.CLASSIC,          accentCol: '#f59e0b' }),
@@ -52,8 +53,28 @@ function resolveLotItemOverrides(lot, opts) {
     return { ...(legacy || {}), ...(map || {}) };
 }
 
-export function buildTierLResidentialBlockStage(api, opts = {}) {
+/**
+ * Create an incremental multi-frame builder for the M2 Tier L Residential Block so live
+ * Overwalk City can time-slice heavy 6-house walk-in builds across frames (~3–4 ms/frame)
+ * with zero main-thread freezes while keeping `buildTierLResidentialBlockStage()` 100% shared.
+ */
+export function createTierLResidentialSlicedBuilder(api, opts = {}) {
+    const mode = opts.interiorMode || 'full'; // 'lod_shell' | 'shell' | 'full'
+    const blockSeed = opts.blockSeed || 1;
     const H = createHolodeckBuilder();
+    const resolvedLots = RESIDENTIAL_BLOCK_LOTS.map(lot => ({
+        ...lot,
+        blockSeed,
+        houseModuleId: resolveLotModuleId(lot, opts),
+        roomModules: resolveLotRoomModules(lot, opts),
+        itemOverrides: resolveLotItemOverrides(lot, opts)
+    }));
+
+    let stepIdx = 0;
+    let builtStage = null;
+
+    const buildBaseStructure = () => {
+    if (mode !== 'lod_shell' && !opts.skipStreetLevel) {
     // Recess Holodeck grid cleanly to y = -0.35 m so GridHelper lines NEVER bleed through y = +0.08 m roads (`INT-01`)!
     H.addHolodeckFloor(164, -0.35, '#070e1a', '#1e293b');
 
@@ -115,6 +136,7 @@ export function buildTierLResidentialBlockStage(api, opts = {}) {
     H.addPointLight(-49, 7.5,  8, 0xe0f2fe, 0.65, 28);
     H.addPointLight( 49, 7.5, -8, 0xe0f2fe, 0.65, 28);
     });
+    }
 
     // =========================================================================
     // 2. FULL 1:1 UNDER-BLOCK PARKING GARAGE (`92 × 60 m`, `4.44 m` CEILING!)
@@ -188,13 +210,6 @@ export function buildTierLResidentialBlockStage(api, opts = {}) {
     //    Adapts ALL 6 houses' garage stairwell cutouts cleanly (`+5.00..+8.76` or `-8.76..-5.00`
     //    around each house's `offsetX`, or solid deck whenever any lot is set to `None`!)
     // =========================================================================
-    const resolvedLots = RESIDENTIAL_BLOCK_LOTS.map(lot => ({
-        ...lot,
-        houseModuleId: resolveLotModuleId(lot, opts),
-        roomModules: resolveLotRoomModules(lot, opts),
-        itemOverrides: resolveLotItemOverrides(lot, opts)
-    }));
-
     const addDeckBandWithCutouts = (zMin, zMax, cutouts = []) => {
         const zMid = (zMin + zMax) * 0.5;
         const zLen = zMax - zMin;
@@ -301,134 +316,168 @@ export function buildTierLResidentialBlockStage(api, opts = {}) {
 
     H.addPointLight(0, 15.0, 0, 0xfef3c7, 0.48, 56);
     });
+    }; // end buildBaseStructure
 
-    // =========================================================================
-    // 6. ALL SIX FULL-SCALE WALK-IN 18.0 × 14.0 m HOUSE MODULES (`N1, N2, N3, S1, S2, S3`)
-    //    Each lot sits in its exact block position facing across the central Commons (`south` / `north`)
-    //    and owns all 13 of its internal room/space modules & typed room items!
-    // =========================================================================
-    for (let hi = 0; hi < resolvedLots.length; hi++) {
-        buildHouseModuleAtSlot(H, resolvedLots[hi]);
-    }
-
-    H.addPortal(-48.8, 0.32, 12.6, 'MODULE 3 • TIER L APARTMENTS', '#22d3ee', 0, -1);
-    H.addTrigger('owb_m2_exit', -48.8, 12.6, 1.4, 1.4, () => api.nextStage(), true, -0.2, 2.6);
-    H.optimizeStaticZones();
-
-    // =========================================================================
-    // 7. SAFE VERTICAL TIER & INTERIOR ZONE VISIBILITY CULLING (`PERF-03`)
-    //    Scales cleanly across ALL 6 walk-in house modules: keeps all 6 outer shells visible
-    //    while culling occluded deep interiors of the other 5 houses when inside one house!
-    // =========================================================================
-    const setZone = (name, vis) => {
-        const z = H.zones.get(name);
-        if (z && z.visible !== vis) z.visible = vis;
-    };
-    const updateZoneVisibility = (p) => {
-        let activeHouseLot = null;
-        if (p.y >= 4.7) {
-            for (let i = 0; i < resolvedLots.length; i++) {
-                const lot = resolvedLots[i];
-                const inX = Math.abs(p.x - lot.offsetX) <= 8.8;
-                const inZ = lot.sZ < 0 ? (p.z <= -11.9 && p.z >= -25.5) : (p.z >= 11.9 && p.z <= 25.5);
-                if (inX && inZ) { activeHouseLot = lot; break; }
-            }
-        }
-        const inGarage = p.y < 4.55 && Math.abs(p.x) <= 45.2 && Math.abs(p.z) <= 29.4;
-
-        if (activeHouseLot) {
-            const nearStair = Math.abs(p.x - activeHouseLot.offsetX) >= 3.2 && Math.abs(p.z) >= 18.0 && p.y < 7.8;
-            setZone('garage_interior', nearStair);
-            setZone('street_level', false);
-            setZone('commons_exterior', true);
-            for (let i = 0; i < resolvedLots.length; i++) {
-                const lot = resolvedLots[i];
-                const isMine = lot.houseKey === activeHouseLot.houseKey;
-                setZone(`${lot.houseKey}_shell`, true);
-                setZone(`${lot.houseKey}_f1_interior`, isMine);
-                setZone(`${lot.houseKey}_f2_interior`, isMine);
-            }
-        } else if (inGarage) {
-            setZone('garage_interior', true);
-            setZone('street_level', Math.abs(p.x) >= 26);
-            setZone('commons_exterior', false);
-            for (let i = 0; i < resolvedLots.length; i++) {
-                const lot = resolvedLots[i];
-                const inBay = Math.abs(p.x - lot.offsetX) <= 9.5 && (lot.sZ < 0 ? p.z <= -11.0 : p.z >= 11.0);
-                setZone(`${lot.houseKey}_shell`, inBay);
-                setZone(`${lot.houseKey}_f1_interior`, inBay);
-                setZone(`${lot.houseKey}_f2_interior`, inBay);
-            }
-        } else if (p.y >= 4.55) {
-            setZone('garage_interior', false);
-            setZone('street_level', true);
-            setZone('commons_exterior', true);
-            for (let i = 0; i < resolvedLots.length; i++) {
-                const k = resolvedLots[i].houseKey;
-                setZone(`${k}_shell`, true);
-                setZone(`${k}_f1_interior`, true);
-                setZone(`${k}_f2_interior`, true);
-            }
+    const buildLotAtIndex = (hi) => {
+        const lot = resolvedLots[hi];
+        if (!lot) return;
+        if (mode === 'lod_shell') {
+            emitSealedOverwalkHouseLod(H, lot, { solid: false, includeGarageHeader: false, blockSeed });
+        } else if (mode === 'shell') {
+            emitSealedOverwalkHouseLod(H, lot, { solid: true, includeGarageHeader: true, blockSeed });
         } else {
-            setZone('street_level', true);
-            setZone('commons_exterior', true);
-            for (let i = 0; i < resolvedLots.length; i++) {
-                const k = resolvedLots[i].houseKey;
-                setZone(`${k}_shell`, true);
-                setZone(`${k}_f1_interior`, true);
-                setZone(`${k}_f2_interior`, true);
-            }
-            setZone('garage_interior', Math.abs(p.x) <= 62 && Math.abs(p.z) <= 24);
+            buildHouseModuleAtSlot(H, lot);
         }
     };
 
-    // Pure diegetic [E] Day / Night atmosphere toggle (zero teleporting, zero structure hiding!)
-    let isNight = false;
+    const finalizeStage = () => {
+        if (mode === 'full') {
+            H.addPortal(-48.8, 0.32, 12.6, 'MODULE 3 • TIER L APARTMENTS', '#22d3ee', 0, -1);
+            H.addTrigger('owb_m2_exit', -48.8, 12.6, 1.4, 1.4, () => api.nextStage(), true, -0.2, 2.6);
+        }
+        if (mode !== 'lod_shell') {
+            H.optimizeStaticZones();
+        }
 
-    return {
-        ...H,
-        skyColor: 0x0b1628,
-        ambientColor: 0xdbeafe,
-        ambientIntensity: 0.65,
-        spawn: { x: -48.8, y: 0.32, z: 6.8, yaw: Math.PI / 2, pitch: 0.02 },
-        actionLabel: '[E] Toggle Day / Night Lighting',
-        onStageUpdate: updateZoneVisibility,
-        onStageAction: () => {
-            isNight = !isNight;
-            if (typeof api.setAtmosphere === 'function') {
-                if (isNight) {
-                    api.setAtmosphere({
-                        skyColor: 0x030712,
-                        fogDensity: 0.015,
-                        ambientIntensity: 0.14,
-                        hemiIntensity: 0.12,
-                        sunIntensity: 0.10,
-                        sunColor: 0x93c5fd
-                    });
-                } else {
-                    api.setAtmosphere({
-                        skyColor: 0x0b1628,
-                        fogDensity: 0.012,
-                        ambientIntensity: 0.65 * 0.42,
-                        hemiIntensity: 0.34,
-                        sunIntensity: 0.58,
-                        sunColor: 0xfff7ed
-                    });
+        const setZone = (name, vis) => {
+            const z = H.zones.get(name);
+            if (z && z.visible !== vis) z.visible = vis;
+        };
+        const updateZoneVisibility = (p) => {
+            let activeHouseLot = null;
+            if (p.y >= 4.7) {
+                for (let i = 0; i < resolvedLots.length; i++) {
+                    const lot = resolvedLots[i];
+                    const inX = Math.abs(p.x - lot.offsetX) <= 8.8;
+                    const inZ = lot.sZ < 0 ? (p.z <= -11.9 && p.z >= -25.5) : (p.z >= 11.9 && p.z <= 25.5);
+                    if (inX && inZ) { activeHouseLot = lot; break; }
                 }
             }
-            api.setDialogue(
-                `Sim 3 • Module 2 — Tier L Block (${isNight ? 'Nighttime' : 'Daytime'})`,
-                isNight
-                    ? 'Night lighting active: judge warm interior house glow, Commons ambience, and garage illumination at night. Press [E] to return to Daytime.'
-                    : 'Daytime lighting active: walk freely around all 4 sunken streets, into the Under-Block Garage, up the private Bay N2/S2 stairs into both 2-story 18 × 14 m homes, or up the 24-step public stairs onto the Commons.'
-            );
-        },
-        objective: 'Walk the 1:1 Tier L Residential Block (92 × 60 m): explore all 4 sunken streets, the Under-Block Garage, both 2-story multi-room walk-in homes (Floor 1 & Floor 2), and the Level 2 Commons. Press [E] to toggle Day/Night.',
-        openingDialogue: [
-            {
-                speaker: 'Sim 3 • Module 2 — Tier L Residential Block (92 × 60 m • 1:1)',
-                text: 'Full 1:1 Tier L Block: head straight into the Under-Block Garage ahead to climb Bay N2 or S2 directly into the 18 × 14 m two-story homes, or climb the 24-step public stairs to your left onto the Level 2 Commons. Press [E] anytime to toggle Day/Night.'
+            const inGarage = p.y < 4.55 && Math.abs(p.x) <= 45.2 && Math.abs(p.z) <= 29.4;
+
+            if (activeHouseLot) {
+                const nearStair = Math.abs(p.x - activeHouseLot.offsetX) >= 3.2 && Math.abs(p.z) >= 18.0 && p.y < 7.8;
+                setZone('garage_interior', nearStair);
+                setZone('street_level', false);
+                setZone('commons_exterior', true);
+                for (let i = 0; i < resolvedLots.length; i++) {
+                    const lot = resolvedLots[i];
+                    const isMine = lot.houseKey === activeHouseLot.houseKey;
+                    setZone(`${lot.houseKey}_shell`, true);
+                    setZone(`${lot.houseKey}_f1_interior`, isMine);
+                    setZone(`${lot.houseKey}_f2_interior`, isMine);
+                }
+            } else if (inGarage) {
+                setZone('garage_interior', true);
+                setZone('street_level', Math.abs(p.x) >= 26);
+                setZone('commons_exterior', false);
+                for (let i = 0; i < resolvedLots.length; i++) {
+                    const lot = resolvedLots[i];
+                    const inBay = Math.abs(p.x - lot.offsetX) <= 9.5 && (lot.sZ < 0 ? p.z <= -11.0 : p.z >= 11.0);
+                    setZone(`${lot.houseKey}_shell`, inBay);
+                    setZone(`${lot.houseKey}_f1_interior`, inBay);
+                    setZone(`${lot.houseKey}_f2_interior`, inBay);
+                }
+            } else if (p.y >= 4.55) {
+                setZone('garage_interior', false);
+                setZone('street_level', true);
+                setZone('commons_exterior', true);
+                for (let i = 0; i < resolvedLots.length; i++) {
+                    const k = resolvedLots[i].houseKey;
+                    setZone(`${k}_shell`, true);
+                    setZone(`${k}_f1_interior`, true);
+                    setZone(`${k}_f2_interior`, true);
+                }
+            } else {
+                setZone('street_level', true);
+                setZone('commons_exterior', true);
+                for (let i = 0; i < resolvedLots.length; i++) {
+                    const k = resolvedLots[i].houseKey;
+                    setZone(`${k}_shell`, true);
+                    setZone(`${k}_f1_interior`, true);
+                    setZone(`${k}_f2_interior`, true);
+                }
+                setZone('garage_interior', Math.abs(p.x) <= 62 && Math.abs(p.z) <= 24);
             }
-        ]
+        };
+
+        let isNight = false;
+
+        builtStage = {
+            ...H,
+            skyColor: 0x0b1628,
+            ambientColor: 0xdbeafe,
+            ambientIntensity: 0.65,
+            spawn: { x: -48.8, y: 0.32, z: 6.8, yaw: Math.PI / 2, pitch: 0.02 },
+            actionLabel: '[E] Toggle Day / Night Lighting',
+            onStageUpdate: updateZoneVisibility,
+            onStageAction: () => {
+                isNight = !isNight;
+                if (typeof api.setAtmosphere === 'function') {
+                    if (isNight) {
+                        api.setAtmosphere({
+                            skyColor: 0x030712,
+                            fogDensity: 0.015,
+                            ambientIntensity: 0.14,
+                            hemiIntensity: 0.12,
+                            sunIntensity: 0.10,
+                            sunColor: 0x93c5fd
+                        });
+                    } else {
+                        api.setAtmosphere({
+                            skyColor: 0x0b1628,
+                            fogDensity: 0.012,
+                            ambientIntensity: 0.65 * 0.42,
+                            hemiIntensity: 0.34,
+                            sunIntensity: 0.58,
+                            sunColor: 0xfff7ed
+                        });
+                    }
+                }
+                api.setDialogue(
+                    `Sim 3 • Module 2 — Tier L Block (${isNight ? 'Nighttime' : 'Daytime'})`,
+                    isNight
+                        ? 'Night lighting active: judge warm interior house glow, Commons ambience, and garage illumination at night. Press [E] to return to Daytime.'
+                        : 'Daytime lighting active: walk freely around all 4 sunken streets, into the Under-Block Garage, up the private Bay N2/S2 stairs into both 2-story 18 × 14 m homes, or up the public ramps onto the Commons.'
+                );
+            },
+            objective: 'Walk the 1:1 Tier L Residential Block (92 × 60 m): explore all 4 sunken streets, the Under-Block Garage, both 2-story multi-room walk-in homes (Floor 1 & Floor 2), and the Level 2 Commons. Press [E] to toggle Day/Night.',
+            openingDialogue: [
+                {
+                    speaker: 'Sim 3 • Module 2 — Tier L Residential Block (92 × 60 m • 1:1)',
+                    text: 'Full 1:1 Tier L Block: head straight into the Under-Block Garage ahead to climb Bay N2 or S2 directly into the 18 × 14 m two-story homes, or climb the public ramps to your left onto the Level 2 Commons. Press [E] anytime to toggle Day/Night.'
+                }
+            ]
+        };
     };
+
+    return {
+        stepOne() {
+            if (builtStage) return true;
+            if (stepIdx === 0) {
+                buildBaseStructure();
+            } else if (stepIdx <= resolvedLots.length) {
+                buildLotAtIndex(stepIdx - 1);
+            } else {
+                finalizeStage();
+            }
+            stepIdx++;
+            return Boolean(builtStage);
+        },
+        isDone() { return Boolean(builtStage); },
+        getStage() { return builtStage; },
+        abort() {
+            if (H.disposables) {
+                for (let i = 0; i < H.disposables.length; i++) {
+                    H.disposables[i] && H.disposables[i].dispose && H.disposables[i].dispose();
+                }
+            }
+        }
+    };
+}
+
+export function buildTierLResidentialBlockStage(api, opts = {}) {
+    const sliced = createTierLResidentialSlicedBuilder(api, opts);
+    while (!sliced.isDone()) sliced.stepOne();
+    return sliced.getStage();
 }

@@ -25,10 +25,13 @@ const LAND_HEIGHT_SEGS = 512;
 /**
  * Shared GPU uniforms for clipping the cylinder land strip strictly inside:
  *  1. The solid foundation walls of a house the player is currently inside (`BASEMENT_CUT_UNIFORMS`)
- *  2. Up to 32 Sunken Sanctuary Park interior basins in Overwalk Cities (`PARK_CUT_UNIFORMS`)
- *     so coarse 128x512 cylinder terrain triangles NEVER protrude through sunken `-1.80 m` parks!
+ *  2. Every built Overwalk City's inner oval footprint (`OVERWALK_CITY_CUT_UNIFORMS`, inset 10 m
+ *     inside the solid outer retaining wall & parapet) — since the high-res 2x2 city ground decal
+ *     already covers 100% of the ground and cuts out every sunken Sanctuary Park basin cleanly,
+ *     discarding the coarse `#8b8f97` cylinder land mesh across the built oval guarantees zero
+ *     terrain protrusion through ANY river or off-river park with zero 32-park limit!
  */
-export const MAX_PARK_CUTS = 32;
+export const MAX_OVERWALK_CITY_CUTS = 8;
 
 export const BASEMENT_CUT_UNIFORMS = {
     uBasementActive: { value: 0.0 },
@@ -37,21 +40,22 @@ export const BASEMENT_CUT_UNIFORMS = {
     uBasementAxes:   { value: new THREE.Vector2(1.0, 0.0) }  // (cosRot, sinRot)
 };
 
-export const PARK_CUT_UNIFORMS = {
-    uParkCount:   { value: 0 },
-    uParkCenters: { value: Array.from({ length: MAX_PARK_CUTS }, () => new THREE.Vector4(0, 0, 0, 0)) },
-    uParkExtents: { value: Array.from({ length: MAX_PARK_CUTS }, () => new THREE.Vector4(41.9, 25.9, 1.0, 0.0)) }
+export const OVERWALK_CITY_CUT_UNIFORMS = {
+    uCityCutCount:   { value: 0 },
+    uCityCutCenters: { value: Array.from({ length: MAX_OVERWALK_CITY_CUTS }, () => new THREE.Vector4(0, 0, 0, 0)) },
+    uCityCutAxes:    { value: Array.from({ length: MAX_OVERWALK_CITY_CUTS }, () => new THREE.Vector4(1 / 1370, 1 / 850, 0.0, 1.0)) }
 };
 
 function attachBasementCutShader(mat) {
+    mat.customProgramCacheKey = () => 'land_basement_overwalk_city_cut_v2';
     mat.onBeforeCompile = (shader) => {
         shader.uniforms.uBasementActive = BASEMENT_CUT_UNIFORMS.uBasementActive;
         shader.uniforms.uBasementCenter = BASEMENT_CUT_UNIFORMS.uBasementCenter;
         shader.uniforms.uBasementHalf   = BASEMENT_CUT_UNIFORMS.uBasementHalf;
         shader.uniforms.uBasementAxes   = BASEMENT_CUT_UNIFORMS.uBasementAxes;
-        shader.uniforms.uParkCount      = PARK_CUT_UNIFORMS.uParkCount;
-        shader.uniforms.uParkCenters    = PARK_CUT_UNIFORMS.uParkCenters;
-        shader.uniforms.uParkExtents    = PARK_CUT_UNIFORMS.uParkExtents;
+        shader.uniforms.uCityCutCount   = OVERWALK_CITY_CUT_UNIFORMS.uCityCutCount;
+        shader.uniforms.uCityCutCenters = OVERWALK_CITY_CUT_UNIFORMS.uCityCutCenters;
+        shader.uniforms.uCityCutAxes    = OVERWALK_CITY_CUT_UNIFORMS.uCityCutAxes;
 
         shader.vertexShader = shader.vertexShader
             .replace('#include <common>', '#include <common>\nvarying vec3 vLandObjPos;')
@@ -66,14 +70,14 @@ function attachBasementCutShader(mat) {
                 uniform vec3 uBasementCenter;
                 uniform vec2 uBasementHalf;
                 uniform vec2 uBasementAxes;
-                uniform float uParkCount;
-                uniform vec4 uParkCenters[${MAX_PARK_CUTS}];
-                uniform vec4 uParkExtents[${MAX_PARK_CUTS}];`
+                uniform float uCityCutCount;
+                uniform vec4 uCityCutCenters[${MAX_OVERWALK_CITY_CUTS}];
+                uniform vec4 uCityCutAxes[${MAX_OVERWALK_CITY_CUTS}];`
             )
             .replace(
                 '#include <clipping_planes_fragment>',
                 `#include <clipping_planes_fragment>
-                if (uBasementActive > 0.5 || uParkCount > 0.5) {
+                if (uBasementActive > 0.5 || uCityCutCount > 0.5) {
                     float fragTh = atan(vLandObjPos.x, -vLandObjPos.y);
                     if (uBasementActive > 0.5) {
                         float dTh = mod(fragTh - uBasementCenter.z + 3.14159265, 6.2831853) - 3.14159265;
@@ -83,16 +87,16 @@ function attachBasementCutShader(mat) {
                         float blz = -ds * uBasementAxes.y + dz * uBasementAxes.x;
                         if (abs(blx) < uBasementHalf.x && abs(blz) < uBasementHalf.y) discard;
                     }
-                    for (int pi = 0; pi < ${MAX_PARK_CUTS}; pi++) {
-                        if (float(pi) >= uParkCount - 0.5) break;
-                        vec4 pc = uParkCenters[pi];
-                        vec4 pe = uParkExtents[pi];
-                        float pDTh = mod(fragTh - pc.z + 3.14159265, 6.2831853) - 3.14159265;
-                        float pds = pDTh * ${CONFIG.RADIUS.toFixed(1)} - pc.x;
-                        float pdz = vLandObjPos.z - pc.y;
-                        float plx = pds * pe.z + pdz * pe.w;
-                        float plz = -pds * pe.w + pdz * pe.z;
-                        if (abs(plx) < pe.x && abs(plz) < pe.y) discard;
+                    for (int ci = 0; ci < ${MAX_OVERWALK_CITY_CUTS}; ci++) {
+                        if (float(ci) >= uCityCutCount - 0.5) break;
+                        vec4 cc = uCityCutCenters[ci];
+                        vec4 ca = uCityCutAxes[ci];
+                        float cDTh = mod(fragTh - cc.z + 3.14159265, 6.2831853) - 3.14159265;
+                        float cds = cDTh * ${CONFIG.RADIUS.toFixed(1)} - cc.x;
+                        float cdz = vLandObjPos.z - cc.y;
+                        float clx = (cds * ca.z + cdz * ca.w) * ca.x;
+                        float cly = (-cds * ca.w + cdz * ca.z) * ca.y;
+                        if (clx * clx + cly * cly < 1.0) discard;
                     }
                 }`
             );

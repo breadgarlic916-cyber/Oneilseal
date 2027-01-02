@@ -146,18 +146,18 @@ export function updateWorldStreaming() {
         const pZ = player.z;
 
         if (c.lodSectors && c.lodSectors.length) {
+            const keepFullDetail = c.layoutStyle === 'overwalk_city';
             for (let si = 0; si < c.lodSectors.length; si++) {
                 const sec = c.lodSectors[si];
                 const d = sameCyl ? Math.hypot(pS - sec.s, pZ - sec.z) : 1e9;
-                // Hysteresis around ~5 blocks (540 m enter detail / 610 m drop to lightweight silhouette)
-                const wantDetail = d < (sec.detailOn ? 610 : 540);
-                if (wantDetail !== sec.detailOn) {
+                // Overwalk City: always show crisp GPU-instanced detail shells (zero giant flat grey placeholder boxes!)
+                // Classic cities: hysteresis around ~5 blocks (540 m enter detail / 610 m drop to silhouette)
+                const wantDetail = keepFullDetail ? sameCyl : (d < (sec.detailOn ? 610 : 540));
+                const wantLod = keepFullDetail ? false : !wantDetail;
+                if (wantDetail !== sec.detailOn || sec.detailGrp.visible !== wantDetail || sec.lodGrp.visible !== wantLod) {
                     sec.detailOn = wantDetail;
                     sec.detailGrp.visible = wantDetail;
-                    sec.lodGrp.visible = !wantDetail;
-                } else if (sec.detailGrp.visible !== sec.detailOn) {
-                    sec.detailGrp.visible = sec.detailOn;
-                    sec.lodGrp.visible = !sec.detailOn;
+                    sec.lodGrp.visible = wantLod;
                 }
             }
         }

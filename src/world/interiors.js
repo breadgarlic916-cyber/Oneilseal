@@ -13,7 +13,8 @@ import { CONFIG } from '../config.js';
 import { wrapAngle } from '../math.js';
 import { player, uiState, built } from '../state.js';
 import { setBasementGroundHook } from './terrain.js';
-import { BASEMENT_CUT_UNIFORMS, PARK_CUT_UNIFORMS, MAX_PARK_CUTS } from './cylinder.js';
+import { BASEMENT_CUT_UNIFORMS, OVERWALK_CITY_CUT_UNIFORMS, MAX_OVERWALK_CITY_CUTS } from './cylinder.js';
+import { getCitySemiAxes } from './macro/islandMacroGeometry.js';
 import { playerInTargetLocal } from './interiors/builder.js';
 import { updateZonesAndLighting } from './interiors/lumastat.js';
 import { updateFixtureLighting } from './interiors/fixtureLighting.js';
@@ -158,39 +159,27 @@ export function updateInteriors(dt) {
         BASEMENT_CUT_UNIFORMS.uBasementActive.value = 0.0;
     }
 
-    // Activate pixel-exact cylinder terrain cutout for ALL Sunken Sanctuary Park basins (up to 32)
-    // in Overwalk Cities so coarse cylinder land triangles NEVER protrude through `-1.80 m` parks!
-    const nearParks = [];
-    for (let ci = 0; ci < built.cities.length; ci++) {
+    // Discard the coarse `#8b8f97` cylinder land strip across every built Overwalk City's inner
+    // oval footprint (inset 10 m inside the outer retaining parapet). Because the high-res 2x2
+    // city ground decal covers 100% of the ground and cuts out every sunken Sanctuary Park basin,
+    // no terrain triangle can ever protrude through ANY river or off-river park!
+    let cityCutCount = 0;
+    for (let ci = 0; ci < built.cities.length && cityCutCount < MAX_OVERWALK_CITY_CUTS; ci++) {
         const c = built.cities[ci];
-        if (c.cyl !== player.cylinder || c.layoutStyle !== 'overwalk_city' || !c.overwalkParkBasins || !c.overwalkParkBasins.length) {
-            continue;
-        }
-        const pS = wrapAngle(player.theta - c.thv) * CONFIG.RADIUS;
-        const ca = Math.cos(c.a);
-        const sa = Math.sin(c.a);
-        const basins = c.overwalkParkBasins;
-        for (let pk = 0; pk < basins.length; pk++) {
-            const pb = basins[pk];
-            const ws = c.sc + pb.bx * ca - pb.by * sa;
-            const wz = c.zc + pb.bx * sa + pb.by * ca;
-            const d2 = (pS - ws) * (pS - ws) + (player.z - wz) * (player.z - wz);
-            if (d2 < 3000 * 3000) {
-                // Expand cutout +2.4 m into the solid 4.10 m perimeter retaining wall (`1.70 m` inside outer face)
-                nearParks.push({ ws, wz, thv: c.thv, hw: pb.hw + 2.4, hd: pb.hd + 2.4, ca, sa, d2 });
-            }
-        }
+        if (c.cyl !== player.cylinder || c.layoutStyle !== 'overwalk_city') continue;
+        const { rx, ry } = getCitySemiAxes(c);
+        const rxCut = Math.max(20, rx - 10.0);
+        const ryCut = Math.max(20, ry - 10.0);
+        OVERWALK_CITY_CUT_UNIFORMS.uCityCutCenters.value[cityCutCount].set(c.sc, c.zc, c.thv, 1.0);
+        OVERWALK_CITY_CUT_UNIFORMS.uCityCutAxes.value[cityCutCount].set(
+            1.0 / rxCut,
+            1.0 / ryCut,
+            Math.cos(c.a),
+            Math.sin(c.a)
+        );
+        cityCutCount++;
     }
-    if (nearParks.length > MAX_PARK_CUTS) {
-        nearParks.sort((a, b) => a.d2 - b.d2);
-    }
-    const parkCount = Math.min(MAX_PARK_CUTS, nearParks.length);
-    PARK_CUT_UNIFORMS.uParkCount.value = parkCount;
-    for (let pi = 0; pi < parkCount; pi++) {
-        const pk = nearParks[pi];
-        PARK_CUT_UNIFORMS.uParkCenters.value[pi].set(pk.ws, pk.wz, pk.thv, 1.0);
-        PARK_CUT_UNIFORMS.uParkExtents.value[pi].set(pk.hw, pk.hd, pk.ca, pk.sa);
-    }
+    OVERWALK_CITY_CUT_UNIFORMS.uCityCutCount.value = cityCutCount;
 
     updateZonesAndLighting(
         dt,

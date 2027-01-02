@@ -47,9 +47,9 @@ export function getTargetWeight(target) {
 /**
  * Construct a walk-in interior entry for `target` via its registered archetype builder.
  */
-export function buildInteriorByType(target) {
+export function buildInteriorByType(target, opts = null) {
     if (!target || !target.type) return null;
-    if (target.overwalkModuleId) return buildOverwalkModuleInterior(target);
+    if (target.overwalkModuleId) return buildOverwalkModuleInterior(target, opts || undefined);
     const spec = INTERIOR_REGISTRY.get(target.type);
     if (!spec || typeof spec.build !== 'function') return null;
     return spec.build(target);

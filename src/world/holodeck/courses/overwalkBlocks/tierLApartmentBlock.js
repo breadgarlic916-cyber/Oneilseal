@@ -19,18 +19,35 @@
 
 import { createHolodeckBuilder } from '../../holodeckBuilder.js';
 import { createSemiMesh, createTrailerMesh } from '../../../../vehicles/semiMeshes.js';
-import { buildAptUnderBlockGarage } from './overwalkAptGarage.js';
+import { buildAptGarageShell, buildAptGarageInterior } from './overwalkAptGarage.js';
 import {
     addAptCutoutWallX,
     addAptCutoutWallZ,
-    buildAptFloor1Wings,
-    buildAptFloor2Ring,
+    buildAptFloor1NorthWing,
+    buildAptFloor1SouthEastWings,
+    buildAptFloor2NorthHalf,
+    buildAptFloor2SouthSuites,
+    buildAptFloor2CornerCores,
     buildAptRooftopSkyGarden
 } from './overwalkAptSuites.js';
+import { buildAptExteriorShellFacade } from './overwalkAptExteriorShell.js';
 import { addOverwalkExteriorRamps, addOverwalkOuterGuardrails } from './overwalkOuterGuardrails.js';
 
-export function buildTierLApartmentBlockStage(api, opts = {}) {
+/**
+ * Create an incremental multi-frame builder for the M3 Tier L Courtyard Apartment Block so live
+ * Overwalk City can stream a fast walkable `'shell'` (`<= 48 m`) and time-slice heavy Tier 2
+ * `'full'` upgrades across frames (`~3.5 ms/frame`) with zero main-thread hitches, while keeping
+ * `buildTierLApartmentBlockStage()` 100% shared and identical for Holodeck Sim 3!
+ */
+export function createTierLApartmentSlicedBuilder(api, opts = {}) {
+    const mode = opts.interiorMode || 'full'; // 'lod_shell' | 'shell' | 'full'
+    const blockSeed = opts.blockSeed || 1;
     const H = createHolodeckBuilder();
+    let stepIdx = 0;
+    let builtStage = null;
+
+    const buildBaseAndDeck = () => {
+    if (mode !== 'lod_shell' && !opts.skipStreetLevel) {
     // Recess Holodeck grid cleanly to y = -0.35 m (`INT-01` zero grid bleed-through!)
     H.addHolodeckFloor(164, -0.35, '#070e1a', '#1e293b');
 
@@ -87,11 +104,15 @@ export function buildTierLApartmentBlockStage(api, opts = {}) {
     H.addPointLight(-49, 7.5,  8, 0xe0f2fe, 0.60, 28);
     H.addPointLight( 49, 7.5, -8, 0xe0f2fe, 0.60, 28);
     });
+    }
 
     // =========================================================================
-    // 2. HIGH-CAPACITY 6-ROW UNDER-BLOCK PARKING GARAGE (`92 × 60 m`, `112` STALLS!)
+    // 2. UNDER-BLOCK PARKING GARAGE EXTERIOR RETAINING SHELL (`92 × 60 m`)
     // =========================================================================
-    buildAptUnderBlockGarage(H);
+    buildAptGarageShell(H, {
+        skipSigns: mode === 'lod_shell',
+        addPortalBacking: mode !== 'full'
+    });
 
     // =========================================================================
     // 3. EXTERIOR SMOOTH PUBLIC OVERWALK RAMPS + 2 SEAMLESS MITERED BALUSTRADES
@@ -104,20 +125,28 @@ export function buildTierLApartmentBlockStage(api, opts = {}) {
     //      • West Core: `x = -32.00..-28.08, z = -6.30..-1.60`
     //      • East Core: `x = +28.08..+32.00, z = +1.60..+6.30`
     // =========================================================================
-    H.addBox(-39.00, 4.76,   0.00, 14.00, 0.24, 60.00, '#c8c0b2', true); // Far West (`-46..-32`)
-    H.addBox(-30.04, 4.76, -18.15,  3.92, 0.24, 23.70, '#c8c0b2', true); // West Core North (`z = -30..-6.30`)
-    H.addBox(-30.04, 4.76,  14.20,  3.92, 0.24, 31.60, '#c8c0b2', true); // West Core South (`z = -1.60..+30`)
-    H.addBox(  0.00, 4.76,   0.00, 56.16, 0.24, 60.00, '#c8c0b2', true); // Center Full Strip (`-28.08..+28.08`)
-    H.addBox( 30.04, 4.76, -14.20,  3.92, 0.24, 31.60, '#c8c0b2', true); // East Core North (`z = -30..+1.60`)
-    H.addBox( 30.04, 4.76,  18.15,  3.92, 0.24, 23.70, '#c8c0b2', true); // East Core South (`z = +6.30..+30`)
-    H.addBox( 39.00, 4.76,   0.00, 14.00, 0.24, 60.00, '#c8c0b2', true); // Far East (`+32..+46`)
+    if (mode !== 'full') {
+        H.addBox(0.00, 4.76, 0.00, 92.00, 0.24, 60.00, '#c8c0b2', true);
+    } else {
+        H.addBox(-39.00, 4.76,   0.00, 14.00, 0.24, 60.00, '#c8c0b2', true); // Far West (`-46..-32`)
+        H.addBox(-30.04, 4.76, -18.15,  3.92, 0.24, 23.70, '#c8c0b2', true); // West Core North (`z = -30..-6.30`)
+        H.addBox(-30.04, 4.76,  14.20,  3.92, 0.24, 31.60, '#c8c0b2', true); // West Core South (`z = -1.60..+30`)
+        H.addBox(  0.00, 4.76,   0.00, 56.16, 0.24, 60.00, '#c8c0b2', true); // Center Full Strip (`-28.08..+28.08`)
+        H.addBox( 30.04, 4.76, -14.20,  3.92, 0.24, 31.60, '#c8c0b2', true); // East Core North (`z = -30..+1.60`)
+        H.addBox( 30.04, 4.76,  18.15,  3.92, 0.24, 23.70, '#c8c0b2', true); // East Core South (`z = +6.30..+30`)
+        H.addBox( 39.00, 4.76,   0.00, 14.00, 0.24, 60.00, '#c8c0b2', true); // Far East (`+32..+46`)
+    }
 
     // 2 Continuous 3D Mitered Glass Balustrades (opens cleanly at live city sky-bridges!)
-    addOverwalkOuterGuardrails(H, { stairMode: 'standard', bridgePorts: opts.bridgePorts || null });
+    if (mode !== 'lod_shell') {
+        addOverwalkOuterGuardrails(H, { stairMode: 'standard', bridgePorts: opts.bridgePorts || null });
+    }
+    };
 
     // =========================================================================
     // 5. 5-STAR HOTEL GRAND LOBBY (`x = -39.0..-24.0, z = -23.0..+23.0`, `lobby_f1` zone!)
     // =========================================================================
+    const buildLobby = () => {
     H.withZone('lobby_f1', () => {
     const y1 = 5.00, h1 = 3.56, extT = 0.24, intT = 0.14;
     const extCol = '#ddd5c7', intCol = '#e5dfd4';
@@ -154,7 +183,7 @@ export function buildTierLApartmentBlockStage(api, opts = {}) {
         { z0:  -9.5, z1:  -1.5, y0: 0.40, y1: 2.85, glass: true },
         { z0:   4.0, z1:   8.0, y0: 0.00, y1: 2.85, glass: false }, // Grand Hotel Entrance (`4.0 m`)
         { z0:  10.0, z1:  20.5, y0: 0.40, y1: 2.85, glass: true }
-    ]);
+    ], { nightLit: true, seed: blockSeed, outNx: -1 });
     // Welcoming Arrival Canopy over West Main Entrance + Signage
     H.addBox(-40.6, y1 + 3.10, 6.0, 3.4, 0.20, 7.6, '#334155', false);
     for (const cz of [2.6, 9.4]) H.addBox(-42.0, y1, cz, 0.22, 3.10, 0.22, '#475569', true);
@@ -163,14 +192,14 @@ export function buildTierLApartmentBlockStage(api, opts = {}) {
     // North & South End Walls of West Lobby (`z = ±22.88`, flush at `-38.76`!) + Courtyard Glass Wall (`x = -24.12`)
     addAptCutoutWallX(H, -38.76, -24.0, -22.88, y1, h1, extT, extCol, [
         { x0: -35.8, x1: -27.2, y0: 0.40, y1: 2.85, glass: true }
-    ]);
+    ], { nightLit: true, seed: blockSeed, outNz: -1 });
     addAptCutoutWallX(H, -38.76, -24.0,  22.88, y1, h1, extT, extCol, [
         { x0: -35.8, x1: -27.2, y0: 0.40, y1: 2.85, glass: true }
-    ]);
+    ], { nightLit: true, seed: blockSeed, outNz: 1 });
     addAptCutoutWallZ(H, -10.0, 10.0, -24.12, y1, h1, extT, extCol, [
         { z0: -8.6, z1:  2.2, y0: 0.40, y1: 2.85, glass: true },
         { z0:  4.0, z1:  8.0, y0: 0.00, y1: 2.85, glass: false } // Wide `4.0 m` Portal straight to Lap-Pool Courtyard!
-    ]);
+    ], { nightLit: true, seed: blockSeed, outNx: 1 });
 
     // 5-Star Concierge Desk (`x = -36.2, z = -10.0..-4.0`), Fireside Seating & Espresso Reading Lounge
     H.addBox(-36.2, y1 + 0.034,  -7.0, 1.10, 1.05, 6.0, '#2e3846', true);
@@ -202,10 +231,12 @@ export function buildTierLApartmentBlockStage(api, opts = {}) {
     H.addPointLight(-31.0, y1 + 3.20,  6.0, 0xfef3c7, 0.48, 24);
     H.addPointLight(-31.0, y1 + 3.20, -10.5, 0xfef3c7, 0.44, 22);
     });
+    };
 
     // =========================================================================
     // 6. BOTANICAL HOTEL COURTYARD & `24 × 7 m` LAP POOL (`courtyard_exterior` zone!)
     // =========================================================================
+    const buildCourtyard = () => {
     H.withZone('courtyard_exterior', () => {
     H.addBox(0, 5.01, 0, 42.0, 0.10, 14.8, '#16a34a', false);
     H.addBox(0, 5.11, 0, 30.0, 0.14, 11.4, '#9a714c', true);
@@ -230,17 +261,16 @@ export function buildTierLApartmentBlockStage(api, opts = {}) {
     }
     H.addPointLight(0, 14.5, 0, 0xfef3c7, 0.50, 54);
     });
+    };
 
-    // =========================================================================
-    // 7. COMPLETE 360° FLOOR 1 WINGS + FLOOR 2 ALL-8-SUITE RING + ROOFTOP SKY-GARDEN
-    // =========================================================================
-    buildAptFloor1Wings(H);
-    buildAptFloor2Ring(H);
-    buildAptRooftopSkyGarden(H);
-
-    H.addPortal(-48.8, 0.32, 4.6, 'MODULE 4 • PARKING GARAGE BLOCK', '#22d3ee', 0, -1);
-    H.addTrigger('owb_m3_exit', -48.8, 4.6, 1.4, 1.4, () => api.nextStage(), true, -0.2, 2.6);
-    H.optimizeStaticZones();
+    const finalizeStage = () => {
+    if (mode === 'full' && !opts.skipStreetLevel) {
+        H.addPortal(-48.8, 0.32, 4.6, 'MODULE 4 • PARKING GARAGE BLOCK', '#22d3ee', 0, -1);
+        H.addTrigger('owb_m3_exit', -48.8, 4.6, 1.4, 1.4, () => api.nextStage(), true, -0.2, 2.6);
+    }
+    if (mode !== 'lod_shell') {
+        H.optimizeStaticZones();
+    }
 
     // =========================================================================
     // 8. SAFE ZERO-INVISIBLE-WALL VERTICAL TIER CULLING (`PERF-03`)
@@ -292,7 +322,7 @@ export function buildTierLApartmentBlockStage(api, opts = {}) {
     // Pure diegetic [E] Day / Night Atmosphere Toggle (`SCOPE-03` — zero teleport cycling!)
     let isNight = false;
 
-    return {
+    builtStage = {
         ...H,
         skyColor: 0x0b1628,
         ambientColor: 0xdbeafe,
@@ -338,4 +368,52 @@ export function buildTierLApartmentBlockStage(api, opts = {}) {
             }
         ]
     };
+    };
+
+    const steps = (mode !== 'full')
+        ? [
+            () => {
+                buildBaseAndDeck();
+                buildCourtyard();
+                buildAptExteriorShellFacade(H, { isLodOnly: mode === 'lod_shell', blockSeed });
+                finalizeStage();
+            }
+        ]
+        : [
+            () => buildBaseAndDeck(),
+            () => buildAptGarageInterior(H),
+            () => { buildLobby(); buildCourtyard(); },
+            () => buildAptFloor1NorthWing(H, blockSeed),
+            () => buildAptFloor1SouthEastWings(H, blockSeed),
+            () => buildAptFloor2NorthHalf(H, blockSeed),
+            () => buildAptFloor2SouthSuites(H),
+            () => buildAptFloor2CornerCores(H, blockSeed),
+            () => buildAptRooftopSkyGarden(H, blockSeed),
+            () => finalizeStage()
+        ];
+
+    return {
+        stepOne() {
+            if (stepIdx < steps.length) {
+                steps[stepIdx++]();
+            }
+            return stepIdx >= steps.length;
+        },
+        isDone() { return stepIdx >= steps.length; },
+        getStage() { return builtStage; },
+        abort() {
+            for (let i = 0; i < H.disposables.length; i++) {
+                H.disposables[i] && H.disposables[i].dispose && H.disposables[i].dispose();
+            }
+            H.disposables.length = 0;
+            stepIdx = steps.length;
+            builtStage = null;
+        }
+    };
+}
+
+export function buildTierLApartmentBlockStage(api, opts = {}) {
+    const sliced = createTierLApartmentSlicedBuilder(api, opts);
+    while (!sliced.isDone()) sliced.stepOne();
+    return sliced.getStage();
 }

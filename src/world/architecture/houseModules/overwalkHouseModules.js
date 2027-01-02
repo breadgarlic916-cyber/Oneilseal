@@ -65,6 +65,7 @@ function buildOverwalkEstateModule(H, mod, placement) {
         houseModuleLabel: mod.label,
         offsetX,
         mirrorX,
+        blockSeed: placement.blockSeed || 1,
         frontDoor: placement.frontDoor !== undefined ? placement.frontDoor : mod.frontDoor,
         roomModules,
         itemOverrides

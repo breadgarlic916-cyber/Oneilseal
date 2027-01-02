@@ -75,7 +75,7 @@ function reloadBuildingLive(bldg) {
     const entry = pool.get(bldg._key);
     if (!entry) return false;
     unloadEntry(entry);
-    loadEntry(bldg);
+    loadEntry(bldg, { forceFull: true });
     updateModuleExplorer();
     return true;
 }

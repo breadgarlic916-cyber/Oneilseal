@@ -13,6 +13,102 @@ import {
     getHolodeckTexture,
     applyWorldBoxUVs
 } from './holodeckTextures.js';
+import { EXTERIOR_NIGHT_UNIFORM } from '../cityBlocks/exteriors/builder.js';
+
+// Global shared GPU material & sign-texture caches: prevents recreating & destroying
+// identical materials and redrawing HTML5 `<canvas>` sign textures on every block stream!
+const SHARED_MAT_CACHE = new Map();
+const SHARED_SIGN_MAT_CACHE = new Map();
+const MAX_SHARED_SIGN_CACHE = 256;
+let NIGHT_LIT_TOWER_GLASS_MAT = null;
+
+/**
+ * Shared live night-reactive skyscraper curtain-wall glass material:
+ *  - Daytime (`uNight = 0`): Crisp sky-tinted transparent architectural glass (`alpha = 0.24`).
+ *  - Nighttime (`uNight = 1`): Outward-facing perimeter window faces illuminate ~68% of office bays
+ *    in warm golden-amber / soft ivory light matching distant `extGlassMat` 1:1 (so skyscraper windows
+ *    NEVER snap off when walking close!), while interior-facing panes stay clear when looking out!
+ */
+function getNightLitTowerGlassMat() {
+    if (NIGHT_LIT_TOWER_GLASS_MAT) return NIGHT_LIT_TOWER_GLASS_MAT;
+    NIGHT_LIT_TOWER_GLASS_MAT = new THREE.ShaderMaterial({
+        uniforms: {
+            uNight: EXTERIOR_NIGHT_UNIFORM
+        },
+        vertexShader: `
+            #include <common>
+            #include <logdepthbuf_pars_vertex>
+            varying vec3 vLocalPos;
+            varying vec3 vLocalNormal;
+            varying vec2 vWinData;
+
+            void main() {
+                vLocalPos = position;
+                vLocalNormal = normal;
+                vWinData = uv;
+                vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+                gl_Position = projectionMatrix * mvPosition;
+                #include <logdepthbuf_vertex>
+            }
+        `,
+        fragmentShader: `
+            #include <common>
+            #include <logdepthbuf_pars_fragment>
+            uniform float uNight;
+            varying vec3 vLocalPos;
+            varying vec3 vLocalNormal;
+            varying vec2 vWinData;
+
+            float hash21(vec2 p) {
+                p = fract(p * vec2(234.34, 435.345));
+                p += dot(p, p + 34.23);
+                return fract(p.x * p.y);
+            }
+
+            void main() {
+                float isOuter = step(0.5, vWinData.y);
+                float isPaneMode = step(1.5, vWinData.y);
+                float horiz = abs(vLocalNormal.x) > 0.5 ? vLocalPos.z : vLocalPos.x;
+                float sideId = abs(vLocalNormal.x) > 0.5
+                    ? (vLocalNormal.x > 0.0 ? 1.0 : 2.0)
+                    : (vLocalNormal.z > 0.0 ? 3.0 : 4.0);
+                vec2 cellCoord = vec2(horiz / 3.6, max(0.0, vLocalPos.y - 5.0) / 4.4);
+                vec2 cellId = floor(cellCoord);
+                vec2 cellUv = fract(cellCoord);
+
+                float hLitGrid = hash21(cellId + vec2(vWinData.x * 97.3 + sideId * 17.1, 13.7));
+                float hColGrid = hash21(cellId + vec2(29.1, vWinData.x * 61.9 + sideId * 11.3));
+                float hLitPane = hash21(vec2(vWinData.x * 131.7 + 7.3, 19.4));
+                float hColPane = hash21(vec2(41.9, vWinData.x * 89.3 + 5.1));
+
+                float hLit = mix(hLitGrid, hLitPane, isPaneMode);
+                float hCol = mix(hColGrid, hColPane, isPaneMode);
+                float isLit = step(0.30, hLit);
+
+                float paneVert = fract(max(0.0, vLocalPos.y - 5.0) / 3.6);
+                vec3 warmRoom = mix(vec3(1.0, 0.78, 0.42), vec3(1.0, 0.93, 0.78), hCol);
+                float grad = mix(0.74, 1.12, smoothstep(0.08, 0.88, mix(cellUv.y, paneVert, isPaneMode)));
+                vec3 nightLitCol = warmRoom * grad;
+
+                vec3 dayGlass = vec3(0.70, 0.86, 0.98);
+                vec3 darkNightGlass = vec3(0.08, 0.14, 0.22);
+
+                float litAmt = uNight * isLit * isOuter;
+                vec3 baseGlass = mix(dayGlass, darkNightGlass, uNight * isOuter);
+                vec3 col = mix(baseGlass, nightLitCol, litAmt);
+                float alpha = mix(0.24, 0.88, litAmt);
+
+                gl_FragColor = vec4(col, alpha);
+                #include <logdepthbuf_fragment>
+            }
+        `,
+        transparent: true,
+        side: THREE.FrontSide,
+        depthWrite: false
+    });
+    NIGHT_LIT_TOWER_GLASS_MAT.userData.shared = true;
+    return NIGHT_LIT_TOWER_GLASS_MAT;
+}
 
 export function createHolodeckBuilder() {
     const group = new THREE.Group();
@@ -27,7 +123,6 @@ export function createHolodeckBuilder() {
     const disposables = [];
     const virtualLights = [];
     const primitives = [];
-    const matCache = new Map();
     let baseFloorY = 0;
 
     /**
@@ -62,7 +157,7 @@ export function createHolodeckBuilder() {
         const effRough = opts.rough ?? (texSpec ? texSpec.rough : 0.78);
         const effMetal = opts.metal ?? (texSpec ? texSpec.metal : 0.06);
         const key = `${effColor}|${texKind}|${effRough}|${effMetal}|${opts.emissive ?? ''}|${opts.emissiveIntensity ?? 0}|${opts.opacity ?? 1}`;
-        let mat = matCache.get(key);
+        let mat = SHARED_MAT_CACHE.get(key);
         if (!mat) {
             const isTransparent = opts.opacity != null && opts.opacity < 1;
             const useFastLambert = !isTransparent && effRough >= 0.50 && effMetal <= 0.15;
@@ -89,8 +184,8 @@ export function createHolodeckBuilder() {
             mat = useFastLambert
                 ? new THREE.MeshLambertMaterial(params)
                 : new THREE.MeshStandardMaterial(params);
-            matCache.set(key, mat);
-            disposables.push(mat);
+            mat.userData.shared = true;
+            SHARED_MAT_CACHE.set(key, mat);
         }
         return mat;
     };
@@ -167,8 +262,54 @@ export function createHolodeckBuilder() {
 
     /**
      * Add a translucent architectural glass pane.
+     * Pass `{ nightLitTower: true }` for skyscraper perimeter curtain walls so exterior panes stay
+     * warmly illuminated at night up close while remaining transparent when viewed from inside!
      */
-    const addGlass = (cx, y0, cz, w, h, d, solid = true, tint = '#bae6fd') => {
+    const addGlass = (cx, y0, cz, w, h, d, solid = true, tint = '#bae6fd', extraOpts = null) => {
+        if (extraOpts && (extraOpts.nightLitTower || extraOpts.nightLit)) {
+            const geo = trackGeo(new THREE.BoxGeometry(w, h, d));
+            const cy = y0 + h * 0.5;
+            // Encode static per-building/per-window seed in `uv.x` and exact outward-face mode in `uv.y`
+            // (`0` = clear interior/edge, `1` = curtain-wall bay grid, `2` = whole cohesive room pane).
+            const uvAttr = geo.attributes.uv;
+            const normAttr = geo.attributes.normal;
+            if (uvAttr && normAttr) {
+                const seedInt = ((extraOpts.towerSeed ?? extraOpts.seed ?? 1) | 0);
+                const isPane = extraOpts.nightLitMode === 'pane';
+                const rawHash = isPane
+                    ? (((seedInt * 73856093) ^ (Math.round(cx * 2) * 19349663) ^ (Math.round(y0 * 2) * 83492791) ^ (Math.round(cz * 2) * 2654435761)) >>> 0)
+                    : ((seedInt * 2654435761) >>> 0);
+                const seedFrac = (rawHash & 0xffffff) / 16777216;
+                const hasOutDir = extraOpts.outNx != null || extraOpts.outNz != null;
+                const outNx = extraOpts.outNx || 0;
+                const outNz = extraOpts.outNz || 0;
+                const outModeVal = isPane ? 2.0 : 1.0;
+                for (let ui = 0; ui < uvAttr.count; ui++) {
+                    const nx = normAttr.getX(ui);
+                    const nz = normAttr.getZ(ui);
+                    const isOut = hasOutDir
+                        ? ((nx * outNx + nz * outNz) > 0.5)
+                        : ((nx * cx + nz * cz) > 0.1);
+                    uvAttr.setXY(ui, seedFrac, isOut ? outModeVal : 0.0);
+                }
+                uvAttr.needsUpdate = true;
+            }
+            const mat = getNightLitTowerGlassMat();
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.position.set(cx, cy, cz);
+            activeParent.add(mesh);
+            if (solid) {
+                mesh.userData.collider = addCollider(cx - w * 0.5, cx + w * 0.5, y0, y0 + h, cz - d * 0.5, cz + d * 0.5);
+            }
+            if (!inPortalBuild && activeZoneName !== 'street_level') {
+                primitives.push({
+                    kind: 'box', zone: activeZoneName, cx, y0, cz, w, h, d, color: tint,
+                    isGlass: true,
+                    isEmissive: false
+                });
+            }
+            return mesh;
+        }
         return addBox(cx, y0, cz, w, h, d, tint, solid, {
             rough: 0.12,
             metal: 0.15,
@@ -366,100 +507,109 @@ export function createHolodeckBuilder() {
     const addSign = (cx, cy, cz, w, h, nx, nz, title, subtitle = '', accent = '#38bdf8', bg = '#0f172a') => {
         if (typeof document === 'undefined') return null;
         const aspect = Math.max(2.0, Math.min(8.5, w / Math.max(0.2, h)));
-        const cvsH = 256;
-        const cvsW = Math.round(cvsH * aspect);
-        const cvs = document.createElement('canvas');
-        cvs.width = cvsW;
-        cvs.height = cvsH;
-        const ctx = cvs.getContext('2d');
-        if (!ctx) return null;
+        const signKey = `${aspect.toFixed(2)}|${title}|${subtitle}|${accent}|${bg}`;
+        let mat = SHARED_SIGN_MAT_CACHE.get(signKey);
+        if (!mat) {
+            const cvsH = 256;
+            const cvsW = Math.round(cvsH * aspect);
+            const cvs = document.createElement('canvas');
+            cvs.width = cvsW;
+            cvs.height = cvsH;
+            const ctx = cvs.getContext('2d');
+            if (!ctx) return null;
 
-        ctx.fillStyle = bg;
-        ctx.fillRect(0, 0, cvsW, cvsH);
-        ctx.strokeStyle = accent;
-        ctx.lineWidth = 8;
-        ctx.strokeRect(10, 10, cvsW - 20, cvsH - 20);
+            ctx.fillStyle = bg;
+            ctx.fillRect(0, 0, cvsW, cvsH);
+            ctx.strokeStyle = accent;
+            ctx.lineWidth = 8;
+            ctx.strokeRect(10, 10, cvsW - 20, cvsH - 20);
 
-        const padX = Math.max(38, Math.round(cvsW * 0.045));
-        const maxW = cvsW - padX * 2;
-        const cxCvs = cvsW * 0.5;
+            const padX = Math.max(38, Math.round(cvsW * 0.045));
+            const maxW = cvsW - padX * 2;
+            const cxCvs = cvsW * 0.5;
 
-        const fitFont = (text, weight, family, startPx, minPx) => {
-            let sz = startPx;
-            while (sz > minPx) {
-                ctx.font = `${weight} ${sz}px ${family}`;
-                if (ctx.measureText(text).width <= maxW) break;
-                sz -= 2;
-            }
-            ctx.font = `${weight} ${sz}px ${family}`;
-            return sz;
-        };
-
-        const splitBalanced = (text) => {
-            // Prefer splitting near the middle on a bullet separator (` • `) if present, else space
-            const mid = text.length * 0.5;
-            let bestIdx = -1;
-            let bestDist = Infinity;
-            let sepLen = 1;
-            for (let i = 0; i < text.length; i++) {
-                if (text.slice(i, i + 3) === ' • ') {
-                    const d = Math.abs(i - mid);
-                    if (d < bestDist) { bestDist = d; bestIdx = i; sepLen = 3; }
+            const fitFont = (text, weight, family, startPx, minPx) => {
+                let sz = startPx;
+                while (sz > minPx) {
+                    ctx.font = `${weight} ${sz}px ${family}`;
+                    if (ctx.measureText(text).width <= maxW) break;
+                    sz -= 2;
                 }
-            }
-            if (bestIdx === -1) {
+                ctx.font = `${weight} ${sz}px ${family}`;
+                return sz;
+            };
+
+            const splitBalanced = (text) => {
+                // Prefer splitting near the middle on a bullet separator (` • `) if present, else space
+                const mid = text.length * 0.5;
+                let bestIdx = -1;
+                let bestDist = Infinity;
+                let sepLen = 1;
                 for (let i = 0; i < text.length; i++) {
-                    if (text[i] === ' ') {
+                    if (text.slice(i, i + 3) === ' • ') {
                         const d = Math.abs(i - mid);
-                        if (d < bestDist) { bestDist = d; bestIdx = i; sepLen = 1; }
+                        if (d < bestDist) { bestDist = d; bestIdx = i; sepLen = 3; }
                     }
                 }
+                if (bestIdx === -1) {
+                    for (let i = 0; i < text.length; i++) {
+                        if (text[i] === ' ') {
+                            const d = Math.abs(i - mid);
+                            if (d < bestDist) { bestDist = d; bestIdx = i; sepLen = 1; }
+                        }
+                    }
+                }
+                if (bestIdx === -1) return [text];
+                return [text.slice(0, bestIdx).trim(), text.slice(bestIdx + sepLen).trim()];
+            };
+
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+
+            // Decide if subtitle wants 2 crisp lines so it stays large and super legible
+            let subLines = [];
+            if (subtitle) {
+                ctx.font = '600 32px monospace';
+                if (ctx.measureText(subtitle).width > maxW * 1.18 && subtitle.length > 26) {
+                    subLines = splitBalanced(subtitle);
+                } else {
+                    subLines = [subtitle];
+                }
             }
-            if (bestIdx === -1) return [text];
-            return [text.slice(0, bestIdx).trim(), text.slice(bestIdx + sepLen).trim()];
-        };
 
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
+            // Draw Title (auto-fitted, zero clipping)
+            ctx.fillStyle = '#f8fafc';
+            fitFont(title, 'bold', 'Inter, system-ui, sans-serif', subLines.length > 1 ? 60 : 66, 24);
+            const titleY = !subtitle ? 128 : (subLines.length > 1 ? 74 : 94);
+            ctx.fillText(title, cxCvs, titleY, maxW);
 
-        // Decide if subtitle wants 2 crisp lines so it stays large and super legible
-        let subLines = [];
-        if (subtitle) {
-            ctx.font = '600 32px monospace';
-            if (ctx.measureText(subtitle).width > maxW * 1.18 && subtitle.length > 26) {
-                subLines = splitBalanced(subtitle);
+            // Draw Subtitle (1 or 2 auto-fitted lines, zero clipping)
+            if (subLines.length === 1) {
+                ctx.fillStyle = accent;
+                fitFont(subLines[0], '600', 'monospace', 36, 18);
+                ctx.fillText(subLines[0], cxCvs, 174, maxW);
+            } else if (subLines.length === 2) {
+                ctx.fillStyle = accent;
+                const s0 = fitFont(subLines[0], '600', 'monospace', 32, 16);
+                const s1 = fitFont(subLines[1], '600', 'monospace', 32, 16);
+                const unifiedSz = Math.min(s0, s1);
+                ctx.font = `600 ${unifiedSz}px monospace`;
+                ctx.fillText(subLines[0], cxCvs, 152, maxW);
+                ctx.fillText(subLines[1], cxCvs, 196, maxW);
+            }
+
+            const tex = new THREE.CanvasTexture(cvs);
+            tex.anisotropy = 4;
+            mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
+            if (SHARED_SIGN_MAT_CACHE.size < MAX_SHARED_SIGN_CACHE) {
+                mat.userData.shared = true;
+                SHARED_SIGN_MAT_CACHE.set(signKey, mat);
             } else {
-                subLines = [subtitle];
+                disposables.push(tex, mat);
             }
         }
 
-        // Draw Title (auto-fitted, zero clipping)
-        ctx.fillStyle = '#f8fafc';
-        fitFont(title, 'bold', 'Inter, system-ui, sans-serif', subLines.length > 1 ? 60 : 66, 24);
-        const titleY = !subtitle ? 128 : (subLines.length > 1 ? 74 : 94);
-        ctx.fillText(title, cxCvs, titleY, maxW);
-
-        // Draw Subtitle (1 or 2 auto-fitted lines, zero clipping)
-        if (subLines.length === 1) {
-            ctx.fillStyle = accent;
-            fitFont(subLines[0], '600', 'monospace', 36, 18);
-            ctx.fillText(subLines[0], cxCvs, 174, maxW);
-        } else if (subLines.length === 2) {
-            ctx.fillStyle = accent;
-            const s0 = fitFont(subLines[0], '600', 'monospace', 32, 16);
-            const s1 = fitFont(subLines[1], '600', 'monospace', 32, 16);
-            const unifiedSz = Math.min(s0, s1);
-            ctx.font = `600 ${unifiedSz}px monospace`;
-            ctx.fillText(subLines[0], cxCvs, 152, maxW);
-            ctx.fillText(subLines[1], cxCvs, 196, maxW);
-        }
-
-        const tex = new THREE.CanvasTexture(cvs);
-        tex.anisotropy = 4;
         const geo = trackGeo(new THREE.PlaneGeometry(w, h));
-        const mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
-        disposables.push(tex, mat);
-
         const mesh = new THREE.Mesh(geo, mat);
         mesh.position.set(cx, cy, cz);
         mesh.rotation.y = Math.atan2(nx, nz);
@@ -892,19 +1042,26 @@ export function createHolodeckBuilder() {
             }
         }
 
-        // Coarse distant-shell (> 48 m) silhouette primitives only (never added to live scene!)
+        // True sloped distant-shell (> 48 m) ramp primitive (rendered as 1 instanced wedge per ramp!)
         if (!inPortalBuild && activeZoneName !== 'street_level') {
-            const lodSlices = 10;
-            const sliceD = dz / lodSlices;
-            for (let s = 0; s < lodSlices; s++) {
-                const frac = (s + 0.5) / lodSlices;
-                const cz = za + dz * frac;
-                const h = Math.max(0.18, (ya + dy * frac) - yBase);
-                primitives.push({
-                    kind: 'box', zone: activeZoneName, cx, y0: yBase, cz,
-                    w: width, h, d: sliceD, color, isGlass: false, isEmissive: false
-                });
-            }
+            primitives.push({
+                kind: 'rampZ',
+                zone: activeZoneName,
+                cx,
+                cz: (za + zb) * 0.5,
+                y0: yBase,
+                w: width,
+                h: maxH,
+                d: dz,
+                zStart,
+                zEnd,
+                yStart,
+                yEnd,
+                yBase,
+                color,
+                isGlass: false,
+                isEmissive: false
+            });
         }
 
         return mesh;

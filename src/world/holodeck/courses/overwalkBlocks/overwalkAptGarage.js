@@ -69,7 +69,7 @@ function addSwitchbackCore(H, sideSign) {
     H.addSign(s * 30.0, 4.18, zEntry - dir * 0.18, 5.4, 0.56, 0, -dir, coreName, coreSub, '#34d399');
 }
 
-export function buildAptUnderBlockGarage(H) {
+export function buildAptGarageShell(H, { skipSigns = false, addPortalBacking = false } = {}) {
     // Structural Floor Slab & Exterior Retaining Shell (`92 × 60 m`, `4.44 m` headroom)
     H.addBox(0, 0.00, 0, 92.0, 0.32, 60.0, '#334155', true);
     H.addBox(0, 0.32, -29.8, 92.0, 4.44, 0.40, '#64748b', true);
@@ -93,11 +93,19 @@ export function buildAptUnderBlockGarage(H) {
         H.addBox(px, 0.32, -30.06, 0.44, 4.44, 0.14, '#475569', false);
         H.addBox(px, 0.32,  30.06, 0.44, 4.44, 0.14, '#475569', false);
     }
-    H.addSign(-46.12, 4.44,  9.6, 6.4, 0.58, -1, 0, 'RESIDENT GARAGE ENTRY • 112 STALLS', '6 PARKING ROWS • DUAL ELEVATOR CORES', '#f59e0b');
-    H.addSign(-46.12, 3.40,  0.0, 4.4, 0.52, -1, 0, 'CENTRAL PEDESTRIAN BOULEVARD', 'WALK DIRECTLY TO STAIRS & ELEVATORS', '#34d399');
-    H.addSign( 46.12, 4.44, -9.6, 5.8, 0.58,  1, 0, 'RESIDENT GARAGE EXIT', 'DRIVE-THROUGH UNDER-BLOCK LOOP', '#f59e0b');
-    H.addSign( 46.12, 3.40,  0.0, 4.4, 0.52,  1, 0, 'EAST PEDESTRIAN EXIT', 'TO LEVEL 1 SIDEWALK & OVERWALK', '#34d399');
+    if (addPortalBacking) {
+        H.addBox(-44.6, 0.32,  4.8, 0.20, 4.40, 18.0, '#111827', false);
+        H.addBox( 44.6, 0.32, -4.8, 0.20, 4.40, 18.0, '#111827', false);
+    }
+    if (!skipSigns) {
+        H.addSign(-46.12, 4.44,  9.6, 6.4, 0.58, -1, 0, 'RESIDENT GARAGE ENTRY • 112 STALLS', '6 PARKING ROWS • DUAL ELEVATOR CORES', '#f59e0b');
+        H.addSign(-46.12, 3.40,  0.0, 4.4, 0.52, -1, 0, 'CENTRAL PEDESTRIAN BOULEVARD', 'WALK DIRECTLY TO STAIRS & ELEVATORS', '#34d399');
+        H.addSign( 46.12, 4.44, -9.6, 5.8, 0.58,  1, 0, 'RESIDENT GARAGE EXIT', 'DRIVE-THROUGH UNDER-BLOCK LOOP', '#f59e0b');
+        H.addSign( 46.12, 3.40,  0.0, 4.4, 0.52,  1, 0, 'EAST PEDESTRIAN EXIT', 'TO LEVEL 1 SIDEWALK & OVERWALK', '#34d399');
+    }
+}
 
+export function buildAptGarageInterior(H) {
     H.withZone('garage_interior', () => {
     // 1. Bright Overhead LED Strip Grid along all 4 drive aisles + Central Pedestrian Boulevard
     for (const lz of [-21.0, -9.6, 0.0, 9.6, 21.0]) {
@@ -209,4 +217,9 @@ export function buildAptUnderBlockGarage(H) {
     H.addPointLight(  0.0, 4.0, 0.0, 0xe0f2fe, 0.75, 34);
     H.addPointLight( 26.0, 4.0, 0.0, 0xfef3c7, 0.78, 34);
     });
+}
+
+export function buildAptUnderBlockGarage(H) {
+    buildAptGarageShell(H);
+    buildAptGarageInterior(H);
 }

@@ -27,9 +27,16 @@ import { syncInitialZoneStates, handleLumaEntryUnloaded } from '../lumastat.js';
 import { MAX_INTERIOR_FIXTURE_LIGHTS } from '../lightingConfig.js';
 import { detachDCInteriorOps } from '../../../logistics/dcOps.js';
 import { detachDCForklifts } from '../../../vehicles/forklift.js';
+import { createOverwalkUpgradeJob } from '../../cityStyles/overwalk/overwalkModuleBridge.js';
 
 const LOAD_DIST = 48;
 const UNLOAD_DIST = 64;
+const CLOSE_INTERIOR_DIST = 18;
+const UPGRADE_CANCEL_DIST = 36;
+const UPGRADE_MAX_SPEED = 16;
+const FAST_PASS_SPEED = 18;
+const FAST_PASS_LOAD_DIST = 14;
+const UPGRADE_BUDGET_MS = 3.5;
 const MAX_POOL_WEIGHT = 28;
 const ZERO_MAT = new THREE.Matrix4().makeScale(0, 0, 0);
 
@@ -38,6 +45,46 @@ const loadedPool = new Map();
 let autoInteriorsEnabled = true;
 let currentPlayerEntry = null;
 let sharedLights = null;
+let activeUpgradeJob = null;
+
+// Horizontal speed tracker (altitude-independent!) for deferring drive-by interior churn
+let prevTrackCyl = -1;
+let prevTrackTheta = 0;
+let prevTrackZ = 0;
+let prevTrackTimeMs = 0;
+let smoothHorizSpeed = 0;
+
+function updateHorizontalSpeed() {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (prevTrackCyl === player.cylinder && prevTrackTimeMs > 0) {
+        const dtMs = now - prevTrackTimeMs;
+        if (dtMs > 2 && dtMs < 500) {
+            const ds = wrapAngle(player.theta - prevTrackTheta) * CONFIG.RADIUS;
+            const dz = player.z - prevTrackZ;
+            const inst = Math.hypot(ds, dz) / (dtMs * 0.001);
+            smoothHorizSpeed = smoothHorizSpeed * 0.72 + Math.min(inst, 120) * 0.28;
+        } else if (dtMs >= 500) {
+            smoothHorizSpeed = 0;
+        }
+    } else {
+        smoothHorizSpeed = 0;
+    }
+    prevTrackCyl = player.cylinder;
+    prevTrackTheta = player.theta;
+    prevTrackZ = player.z;
+    prevTrackTimeMs = now;
+    return smoothHorizSpeed;
+}
+
+function abortActiveUpgradeJob() {
+    if (!activeUpgradeJob) return;
+    try {
+        activeUpgradeJob.job.abort();
+    } catch (err) {
+        console.error('Upgrade job abort error:', err);
+    }
+    activeUpgradeJob = null;
+}
 
 /* ============================================================================
  * POOL ACCESSORS & SHARED LIGHTS
@@ -249,14 +296,21 @@ function hideMeshRange(mesh, start, end, saved) {
     mesh.instanceMatrix.needsUpdate = true;
 }
 
-export function loadEntry(target) {
+export function loadEntry(target, opts = null) {
     if (!target) return null;
     const key = target._key;
-    if (loadedPool.has(key)) return loadedPool.get(key);
+    if (loadedPool.has(key)) {
+        const existing = loadedPool.get(key);
+        if (opts && opts.forceFull && existing.interiorTier === 'shell') {
+            unloadEntry(existing);
+        } else {
+            return existing;
+        }
+    }
 
     let builtData = null;
     try {
-        builtData = buildInteriorByType(target);
+        builtData = buildInteriorByType(target, opts);
     } catch (err) {
         console.error('Failed to build interior for', target.label, err);
         return null;
@@ -274,7 +328,8 @@ export function loadEntry(target) {
         storageIndicators,
         interactables,
         updaters,
-        onUnload
+        onUnload,
+        interiorTier
     } = builtData;
     const grp = compiled.grp;
     const baseH = target.baseH || 0;
@@ -328,6 +383,7 @@ export function loadEntry(target) {
         interactables: interactables || [],
         updaters: updaters || [],
         onUnload: onUnload || [],
+        interiorTier: interiorTier || 'full',
         savedMeshes
     };
 
@@ -337,8 +393,49 @@ export function loadEntry(target) {
     return entry;
 }
 
+/**
+ * Atomically swap a Tier 1 walkable `'shell'` entry to its completed Tier 2 `'full'` interior
+ * in place with zero exterior-shell flash or collision gap.
+ */
+function applyUpgradedEntryData(entry, builtData) {
+    if (!entry || !builtData || !builtData.compiled) return;
+    const target = entry.target;
+    const newGrp = builtData.compiled.grp;
+    const baseH = target.baseH || 0;
+    positionOnCylinder(newGrp, target.thv + target.originS / CONFIG.RADIUS, target.originZ, baseH, target.rot);
+    activeCylGroup().add(newGrp);
+
+    const oldGrp = entry.grp;
+    const oldOnUnload = entry.onUnload;
+
+    entry.grp = newGrp;
+    entry.boxes = builtData.compiled.boxes;
+    entry.doors = builtData.compiled.doors || [];
+    entry.moduleVolumes = builtData.compiled.moduleVolumes || [];
+    entry.shutters = builtData.compiled.shutters || [];
+    entry.lumastats = builtData.compiled.lumastats || [];
+    entry.zoneLightMats = builtData.compiled.zoneLightMats || {};
+    entry.lightFixtures = builtData.compiled.lightFixtures || [];
+    entry.furniture = builtData.compiled.furniture || [];
+    entry.interactables = builtData.interactables || [];
+    entry.updaters = builtData.updaters || [];
+    entry.onUnload = builtData.onUnload || [];
+    entry.interiorTier = 'full';
+
+    if (oldOnUnload && oldOnUnload.length) {
+        for (let i = 0; i < oldOnUnload.length; i++) {
+            try { oldOnUnload[i](entry); } catch {}
+        }
+    }
+    disposeInteriorGroup(oldGrp);
+    syncInitialZoneStates(entry);
+}
+
 export function unloadEntry(entry) {
     if (!entry || !loadedPool.has(entry.key)) return;
+    if (activeUpgradeJob && activeUpgradeJob.entryKey === entry.key) {
+        abortActiveUpgradeJob();
+    }
     loadedPool.delete(entry.key);
     handleLumaEntryUnloaded(entry.key);
 
@@ -403,6 +500,7 @@ export function toggleAutoInteriors() {
 }
 
 export function unloadAllEntries() {
+    abortActiveUpgradeJob();
     for (const entry of Array.from(loadedPool.values())) {
         unloadEntry(entry);
     }
@@ -412,6 +510,9 @@ export function unloadAllEntries() {
 
 export function unloadInteriorsForSource(source) {
     if (!source) return;
+    if (activeUpgradeJob && (activeUpgradeJob.target.colSource === source || activeUpgradeJob.target.c === source)) {
+        abortActiveUpgradeJob();
+    }
     for (const entry of Array.from(loadedPool.values())) {
         if (entry.colSource === source || entry.target.c === source) {
             unloadEntry(entry);
@@ -421,18 +522,21 @@ export function unloadInteriorsForSource(source) {
 
 export function openMaglevStationInterior(st) {
     if (!st || !st.interiorTarget) return null;
-    return loadEntry(st.interiorTarget);
+    return loadEntry(st.interiorTarget, { forceFull: true });
 }
 
 export function preloadBuildingInterior(bldg) {
     if (!bldg) return null;
-    return loadEntry(bldg.c ? normalizeCityTarget(bldg) : normalizeFacilityTarget(bldg));
+    return loadEntry(bldg.c ? normalizeCityTarget(bldg) : normalizeFacilityTarget(bldg), { forceFull: true });
 }
 
 /**
- * Unload distant interiors and stream in nearby visible ones within `MAX_POOL_WEIGHT`.
+ * Unload distant interiors, step frame-budgeted Tier 1 -> Tier 2 close-interior upgrades,
+ * and stream at most 1 new nearby block per frame (deferring distant drive-by builds at high speed).
  */
 export function streamNearbyInteriors() {
+    const horizSpeed = updateHorizontalSpeed();
+
     for (const entry of Array.from(loadedPool.values())) {
         const dist = edgeDistToTarget(entry.target);
         const keepDist = autoInteriorsEnabled ? UNLOAD_DIST : 18;
@@ -445,37 +549,79 @@ export function streamNearbyInteriors() {
 
     if (!autoInteriorsEnabled) return;
 
+    // 1. Continue any active multi-frame Tier 2 interior upgrade within our 3.5 ms frame budget
+    if (activeUpgradeJob) {
+        const entry = loadedPool.get(activeUpgradeJob.entryKey);
+        if (!entry || entry.interiorTier === 'full' || edgeDistToTarget(entry.target) > UPGRADE_CANCEL_DIST) {
+            abortActiveUpgradeJob();
+        } else {
+            const finished = activeUpgradeJob.job.step(UPGRADE_BUDGET_MS);
+            if (finished) {
+                const upgraded = activeUpgradeJob.job.getResult();
+                activeUpgradeJob = null;
+                if (upgraded && loadedPool.has(entry.key)) {
+                    applyUpgradedEntryData(entry, upgraded);
+                }
+            }
+            return; // Frame budget spent on progressive upgrade — never stack another build this frame!
+        }
+    }
+
+    // 2. Start a Tier 1 -> Tier 2 close-interior upgrade when the player is close to a loaded shell block
+    let bestUpgradeEntry = null;
+    let bestUpgradeDist = CLOSE_INTERIOR_DIST;
+    for (const entry of loadedPool.values()) {
+        if (entry.interiorTier !== 'shell') continue;
+        const d = edgeDistToTarget(entry.target);
+        if (d <= bestUpgradeDist) {
+            bestUpgradeDist = d;
+            bestUpgradeEntry = entry;
+        }
+    }
+    if (bestUpgradeEntry && (horizSpeed <= UPGRADE_MAX_SPEED || bestUpgradeDist <= 8.0)) {
+        const job = createOverwalkUpgradeJob(bestUpgradeEntry.target);
+        if (job) {
+            activeUpgradeJob = { entryKey: bestUpgradeEntry.key, target: bestUpgradeEntry.target, job };
+            const finished = job.step(UPGRADE_BUDGET_MS);
+            if (finished) {
+                const upgraded = job.getResult();
+                activeUpgradeJob = null;
+                if (upgraded && loadedPool.has(bestUpgradeEntry.key)) {
+                    applyUpgradedEntryData(bestUpgradeEntry, upgraded);
+                }
+            }
+            return; // Frame budget spent on progressive upgrade
+        }
+    }
+
+    // 3. Stream at most 1 new nearby block per frame (deferring far drive-by blocks while moving fast!)
+    const effectiveLoadDist = horizSpeed > FAST_PASS_SPEED ? FAST_PASS_LOAD_DIST : LOAD_DIST;
     const candidates = [];
     for (const t of gatherAllTargets()) {
         if (loadedPool.has(t._key)) continue;
         const d = edgeDistToTarget(t);
-        if (d <= LOAD_DIST) candidates.push({ target: t, dist: d });
+        if (d <= effectiveLoadDist) candidates.push({ target: t, dist: d });
     }
     if (!candidates.length) return;
 
     candidates.sort((a, b) => a.dist - b.dist);
-    const maxBuilds = (truck.active || bike.on || Boolean(uiState.ride)) ? 3 : 1;
-    let builtCount = 0;
-
-    for (const cand of candidates) {
-        if (builtCount >= maxBuilds) break;
-        const w = getTargetWeight(cand.target);
-        while (getTotalLoadedWeight() + w > MAX_POOL_WEIGHT && loadedPool.size > 0) {
-            let farthest = null;
-            let farDist = cand.dist + 6;
-            for (const e of loadedPool.values()) {
-                if (e === currentPlayerEntry) continue;
-                const ed = edgeDistToTarget(e.target);
-                if (ed > farDist) {
-                    farDist = ed;
-                    farthest = e;
-                }
+    const cand = candidates[0];
+    const w = getTargetWeight(cand.target);
+    while (getTotalLoadedWeight() + w > MAX_POOL_WEIGHT && loadedPool.size > 0) {
+        let farthest = null;
+        let farDist = cand.dist + 6;
+        for (const e of loadedPool.values()) {
+            if (e === currentPlayerEntry) continue;
+            const ed = edgeDistToTarget(e.target);
+            if (ed > farDist) {
+                farDist = ed;
+                farthest = e;
             }
-            if (!farthest) break;
-            unloadEntry(farthest);
         }
-        if (getTotalLoadedWeight() + w <= MAX_POOL_WEIGHT || cand.dist < 14) {
-            if (loadEntry(cand.target)) builtCount++;
-        }
+        if (!farthest) break;
+        unloadEntry(farthest);
+    }
+    if (getTotalLoadedWeight() + w <= MAX_POOL_WEIGHT || cand.dist < 14) {
+        loadEntry(cand.target);
     }
 }

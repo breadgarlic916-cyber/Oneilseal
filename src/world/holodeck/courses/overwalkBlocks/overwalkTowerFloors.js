@@ -16,10 +16,11 @@ import { buildPublicRestroom } from '../../../architecture/prefabs/publicRestroo
  * Build the Architectural Exterior Curtainwall & Stone Pier Shell (`64 × 40 m`, `x = ±32, z = ±20`).
  * Every interior demising wall terminates squarely into a solid limestone pier (`INT-04`).
  */
-export function addTowerExteriorFacade(H, yBase, wallH, floorH, isLobby, isTopWalkable = false) {
+export function addTowerExteriorFacade(H, yBase, wallH, floorH, isLobby, isTopWalkable = false, opts = {}) {
     const extT = 0.24;
     const stone = '#c8c2b6';
     const bronze = '#334155';
+    const nightGlassOpts = { nightLitTower: true, towerSeed: opts.towerSeed || 1 };
 
     // North & South Exterior Walls (`z = ±19.88`, full `64.00 m` wide, disjoint from W/E walls!)
     for (const sz of [-1, 1]) {
@@ -37,12 +38,14 @@ export function addTowerExteriorFacade(H, yBase, wallH, floorH, isLobby, isTopWa
                 ]
             });
             for (const [gx, gw] of [[-25.6, 8.8], [-12.7, 13.0], [12.7, 13.0], [25.6, 8.8]]) {
-                H.addGlass(gx, yBase + 0.50, zWall, gw, 4.40, 0.06, true, '#bae6fd');
+                H.addGlass(gx, yBase + 0.50, zWall, gw, 4.40, 0.06, true, '#bae6fd', nightGlassOpts);
             }
             // Grand Bronze Entrance Canopy flush outside `±20.00`
             H.addBox(0.0, yBase + 3.85, sz * 21.40, 11.4, 0.24, 2.80, bronze, false);
-            H.addSign(0.0, yBase + 4.24, sz * 22.86, 8.4, 0.62, 0, sz,
-                'SOLSTICE TOWER • CLASS-A SUITES', sz > 0 ? 'MAIN LOBBY • SECURITY • ELEVATOR HALL' : 'NORTH PLAZA ENTRANCE • OVERWALK LEVEL', '#38bdf8');
+            if (!opts.skipSigns) {
+                H.addSign(0.0, yBase + 4.24, sz * 22.86, 8.4, 0.62, 0, sz,
+                    'SOLSTICE TOWER • CLASS-A SUITES', sz > 0 ? 'MAIN LOBBY • SECURITY • ELEVATOR HALL' : 'NORTH PLAZA ENTRANCE • OVERWALK LEVEL', '#38bdf8');
+            }
         } else {
             // Office Suite Curtainwall: Solid piers strictly at ±32..±29.6, ±16.8..±15.2 & -6.4..+6.4 (`INT-04`)!
             addWallSpan(H, {
@@ -55,7 +58,7 @@ export function addTowerExteriorFacade(H, yBase, wallH, floorH, isLobby, isTopWa
                 ]
             });
             for (const [gx, gw] of [[-23.2, 12.8], [-10.8, 8.8], [10.8, 8.8], [23.2, 12.8]]) {
-                H.addGlass(gx, yBase + 0.55, zWall, gw, 3.05, 0.06, true, '#bae6fd');
+                H.addGlass(gx, yBase + 0.55, zWall, gw, 3.05, 0.06, true, '#bae6fd', nightGlassOpts);
             }
         }
     }
@@ -74,7 +77,7 @@ export function addTowerExteriorFacade(H, yBase, wallH, floorH, isLobby, isTopWa
                 ]
             });
             for (const [gz, gd] of [[-14.4, 6.4], [0.0, 18.4], [14.4, 6.4]]) {
-                H.addGlass(xWall, yBase + 0.50, gz, 0.06, 4.40, gd, true, '#bae6fd');
+                H.addGlass(xWall, yBase + 0.50, gz, 0.06, 4.40, gd, true, '#bae6fd', nightGlassOpts);
             }
         } else {
             // Solid piers strictly at ±19.76..±17.60 & -1.20..+1.20 (covers `z = 0.0` corner suite divider!)
@@ -85,8 +88,8 @@ export function addTowerExteriorFacade(H, yBase, wallH, floorH, isLobby, isTopWa
                     { s0:   1.2, s1: 17.6, y0: yBase + 0.55, y1: yBase + 3.60 }
                 ]
             });
-            H.addGlass(xWall, yBase + 0.55, -9.4, 0.06, 3.05, 16.4, true, '#bae6fd');
-            H.addGlass(xWall, yBase + 0.55,  9.4, 0.06, 3.05, 16.4, true, '#bae6fd');
+            H.addGlass(xWall, yBase + 0.55, -9.4, 0.06, 3.05, 16.4, true, '#bae6fd', nightGlassOpts);
+            H.addGlass(xWall, yBase + 0.55,  9.4, 0.06, 3.05, 16.4, true, '#bae6fd', nightGlassOpts);
         }
     }
 
@@ -147,12 +150,12 @@ function addTowerCentralCore(H, { yBase, innerH, floorH, floorLabel, nextFloorSt
  *  - Lobby Espresso Bar & Lounge (North-West) & Building Management / Leasing Office (North-East)
  *  - Sculptural Concierge Desk + Flanking Glass/Bronze Security Turnstiles + 8-Elevator Marble Hall
  */
-export function buildTowerLobbyFloor(H) {
+export function buildTowerLobbyFloor(H, opts = {}) {
     const yBase = 5.00;
     const floorH = 6.20;
     const innerH = floorH - 0.24; // 5.96 m grand double-height lobby!
 
-    addTowerExteriorFacade(H, yBase, innerH, floorH, true, false);
+    addTowerExteriorFacade(H, yBase, innerH, floorH, true, false, opts);
     addTowerCentralCore(H, { yBase, innerH, floorH, floorLabel: 'LOBBY (1F)', nextFloorStairs: 16, isTopFloor: false });
 
     // 1. Open Grand Lobby Travertine Floor Finish (strictly disjoint mosaic clear of core & 4 corner wings!)
@@ -269,11 +272,11 @@ export function buildTowerLobbyFloor(H) {
  *    * Remaining 15 suites are clean, bright, open Class-A "warm shell" suites ready for future tenants!
  *  - Dual Back-to-Back Floor Core Public Restrooms off the South Ring Corridor via `buildPublicRestroom`!
  */
-export function buildTowerOfficeSuiteFloor(H, { floorNum, yBase, floorH, isTopFloor }) {
+export function buildTowerOfficeSuiteFloor(H, { floorNum, yBase, floorH, isTopFloor, towerSeed = 1 }) {
     const innerH = floorH - 0.24; // 4.16 m crisp Class-A ceiling height!
     const baseNum = floorNum * 100;
 
-    addTowerExteriorFacade(H, yBase, innerH, floorH, false, isTopFloor);
+    addTowerExteriorFacade(H, yBase, innerH, floorH, false, isTopFloor, { towerSeed });
     addTowerCentralCore(H, {
         yBase, innerH, floorH,
         floorLabel: `FLOOR ${floorNum}`,

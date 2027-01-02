@@ -46,14 +46,18 @@ registerRoomItem('window', 'modern_picture', {
         const glassCol = placement.glassColor || this.glassColor;
         const fh = this.frameH;
 
+        const nightOpts = (wallCtx.outNx != null || wallCtx.outNz != null)
+            ? { nightLit: true, nightLitMode: 'pane', towerSeed: wallCtx.blockSeed || 1, outNx: wallCtx.outNx || 0, outNz: wallCtx.outNz || 0 }
+            : null;
+
         if (axis === 'x') {
             H.addBox(uc, baseY + y0,          fixedCoord, span, fh, wallThick + 0.04, frameCol, false);
             H.addBox(uc, baseY + y1 - fh,     fixedCoord, span, fh, wallThick + 0.04, frameCol, false);
-            H.addGlass(uc, baseY + y0 + fh,   fixedCoord, Math.max(0.1, span - 0.04), Math.max(0.1, h - fh * 2), 0.06, true, glassCol);
+            H.addGlass(uc, baseY + y0 + fh,   fixedCoord, Math.max(0.1, span - 0.04), Math.max(0.1, h - fh * 2), 0.06, true, glassCol, nightOpts);
         } else {
             H.addBox(fixedCoord, baseY + y0,        uc, wallThick + 0.04, fh, span, frameCol, false);
             H.addBox(fixedCoord, baseY + y1 - fh,   uc, wallThick + 0.04, fh, span, frameCol, false);
-            H.addGlass(fixedCoord, baseY + y0 + fh, uc, 0.06, Math.max(0.1, h - fh * 2), Math.max(0.1, span - 0.04), true, glassCol);
+            H.addGlass(fixedCoord, baseY + y0 + fh, uc, 0.06, Math.max(0.1, h - fh * 2), Math.max(0.1, span - 0.04), true, glassCol, nightOpts);
         }
     }
 });
@@ -82,13 +86,16 @@ registerRoomItem('window', 'colonial_grid', {
         const frameCol = placement.frameColor || this.frameColor;
         const glassCol = placement.glassColor || this.glassColor;
         const vCols = Math.max(2, Math.round(innerSpan / 0.95));
+        const nightOpts = (wallCtx.outNx != null || wallCtx.outNz != null)
+            ? { nightLit: true, nightLitMode: 'pane', towerSeed: wallCtx.blockSeed || 1, outNx: wallCtx.outNx || 0, outNz: wallCtx.outNz || 0 }
+            : null;
 
         if (axis === 'x') {
             H.addBox(uc, baseY + y0,          fixedCoord, span, ft, wallThick + 0.05, frameCol, false);
             H.addBox(uc, baseY + y1 - ft,     fixedCoord, span, ft, wallThick + 0.05, frameCol, false);
             H.addBox(u0 + ft * 0.5, baseY + y0 + ft, fixedCoord, ft, innerH, wallThick + 0.04, frameCol, false);
             H.addBox(u1 - ft * 0.5, baseY + y0 + ft, fixedCoord, ft, innerH, wallThick + 0.04, frameCol, false);
-            H.addGlass(uc, baseY + y0 + ft, fixedCoord, innerSpan, innerH, 0.04, true, glassCol);
+            H.addGlass(uc, baseY + y0 + ft, fixedCoord, innerSpan, innerH, 0.04, true, glassCol, nightOpts);
             // Proud horizontal meeting rail + vertical muntin bars (offset cleanly clear of glass!)
             for (const dz of [-0.042, 0.042]) {
                 H.addBox(uc, baseY + y0 + h * 0.5 - 0.02, fixedCoord + dz, innerSpan, 0.04, 0.02, frameCol, false);
@@ -102,7 +109,7 @@ registerRoomItem('window', 'colonial_grid', {
             H.addBox(fixedCoord, baseY + y1 - ft,   uc, wallThick + 0.05, ft, span, frameCol, false);
             H.addBox(fixedCoord, baseY + y0 + ft, u0 + ft * 0.5, wallThick + 0.04, innerH, ft, frameCol, false);
             H.addBox(fixedCoord, baseY + y0 + ft, u1 - ft * 0.5, wallThick + 0.04, innerH, ft, frameCol, false);
-            H.addGlass(fixedCoord, baseY + y0 + ft, uc, 0.04, innerH, innerSpan, true, glassCol);
+            H.addGlass(fixedCoord, baseY + y0 + ft, uc, 0.04, innerH, innerSpan, true, glassCol, nightOpts);
             for (const dx of [-0.042, 0.042]) {
                 H.addBox(fixedCoord + dx, baseY + y0 + h * 0.5 - 0.02, uc, 0.02, 0.04, innerSpan, frameCol, false);
                 for (let c = 1; c < vCols; c++) {
@@ -120,7 +127,7 @@ registerRoomItem('window', 'colonial_grid', {
  * each window item's own `build()` inside its carved opening!
  */
 export function buildWallWithWindowItems(H, wallSpec, windowPlacements = [], itemOverrides = null, extraOpenings = []) {
-    const { axis, uStart, uEnd, fixedCoord, baseY, wallH, wallThick, color } = wallSpec;
+    const { axis, uStart, uEnd, fixedCoord, baseY, wallH, wallThick, color, outNx, outNz, blockSeed } = wallSpec;
     const uMin = Math.min(uStart, uEnd);
     const uMax = Math.max(uStart, uEnd);
 
@@ -173,7 +180,7 @@ export function buildWallWithWindowItems(H, wallSpec, windowPlacements = [], ite
             }
             // 3. Delegate window frame, trim, mullions & glass strictly to the window item itself!
             if (op.item && op.item.build) {
-                op.item.build(H, { ...op.placement, u0: ou0, u1: ou1 }, { axis, fixedCoord, baseY, wallH, wallThick });
+                op.item.build(H, { ...op.placement, u0: ou0, u1: ou1 }, { axis, fixedCoord, baseY, wallH, wallThick, outNx, outNz, blockSeed });
             }
         }
         cur = Math.max(cur, ou1);
@@ -229,13 +236,16 @@ registerRoomItem('door', 'front_entry_door', {
     handleColor: '#d4af37',
     mullionColor: '#1e293b',
     glassColor: '#7dd3fc',
-    build(H, placement) {
+    build(H, placement, houseCtx = null) {
         const { x, y0, z, width = 2.20, height = 2.45, wallThick = 0.24, swingSign = 1 } = placement;
         const doorW = Math.min(1.16, width);
         const sideW = Math.max(0, (width - doorW) * 0.5);
         const mulCol = placement.mullionColor || this.mullionColor;
         const glassCol = placement.glassColor || this.glassColor;
         const frameD = wallThick + 0.04;
+        const sideNightOpts = (houseCtx && houseCtx.faceDir != null)
+            ? { nightLit: true, nightLitMode: 'pane', towerSeed: houseCtx.blockSeed || 1, outNx: 0, outNz: houseCtx.faceDir }
+            : null;
 
         // Twin flanking architectural sidelight panels (solid kickplate + dark frame + clear glass)
         if (sideW > 0.12) {
@@ -248,7 +258,7 @@ registerRoomItem('door', 'front_entry_door', {
                 H.addBox(scx, y0 + kickH,           z, sideW, barH,   frameD,    mulCol, false);
                 H.addBox(scx, y0 + height - barH,   z, sideW, barH,   frameD,    mulCol, false);
                 H.addBox(scx + sx * (sideW * 0.5 - 0.03), y0 + kickH + barH, z, 0.06, glassH, frameD, mulCol, true);
-                H.addGlass(scx - sx * 0.03, y0 + kickH + barH, z, Math.max(0.08, sideW - 0.06), glassH, 0.06, true, glassCol);
+                H.addGlass(scx - sx * 0.03, y0 + kickH + barH, z, Math.max(0.08, sideW - 0.06), glassH, 0.06, true, glassCol, sideNightOpts);
             }
         }
 

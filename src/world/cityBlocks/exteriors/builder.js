@@ -28,6 +28,13 @@ const UNIT_SCALE = new THREE.Vector3(1, 1, 1);
 let extAssets = null;
 
 /**
+ * Shared live night-glow factor (`0.0` daytime -> `1.0` nighttime), synced every frame by
+ * `cylinder.js` via `updateExteriorBackingNightGlow(lightBoost)` so BOTH distant instanced
+ * exterior windows AND close-up streamed-in skyscraper curtain walls stay lit seamlessly!
+ */
+export const EXTERIOR_NIGHT_UNIFORM = { value: 0.0 };
+
+/**
  * Lightweight custom GLSL exterior window shader (zero PointLight loop overhead!):
  *  - Daytime (`uNight = 0`): Crisp clear sky-tinted glass (`alpha = 0.22`) — completely open,
  *    zero window blocking so buildings look clean and architectural from outside.
@@ -37,7 +44,7 @@ let extAssets = null;
 function createExteriorWindowMaterial() {
     return new THREE.ShaderMaterial({
         uniforms: {
-            uNight: { value: 0.0 }
+            uNight: EXTERIOR_NIGHT_UNIFORM
         },
         vertexShader: `
             #include <common>
@@ -113,11 +120,33 @@ function createExteriorWindowMaterial() {
 }
 
 /**
+ * Build a shared unit right-triangular-prism ramp (`x ∈ [-0.5, 0.5]`, `y ∈ [0, 1]`, `z ∈ [-0.5, 0.5]`)
+ * sloping smoothly from `y = 0` at `z = -0.5` up to `y = 1` at `z = +0.5` with outward CCW normals.
+ */
+function createUnitRampGeo() {
+    const B00 = [-0.5, 0, -0.5], B10 = [0.5, 0, -0.5], B11 = [0.5, 0, 0.5], B01 = [-0.5, 0, 0.5];
+    const T01 = [-0.5, 1, 0.5],  T11 = [0.5, 1, 0.5];
+    const pos = [];
+    const pushTri = (a, b, c) => pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+    const pushQuad = (a, b, c, d) => { pushTri(a, b, c); pushTri(a, c, d); };
+    pushQuad(B00, T01, T11, B10); // Sloped top (+Y, -Z)
+    pushQuad(B00, B10, B11, B01); // Flat base (-Y)
+    pushQuad(B01, B11, T11, T01); // Tall abutment (+Z)
+    pushTri(B00, B01, T01);       // West triangle (-X)
+    pushTri(B11, B10, T11);       // East triangle (+X)
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.computeVertexNormals();
+    return geo;
+}
+
+/**
  * Return cached shared geometries & materials for city-wide exterior architectural shells.
  */
 export function getExteriorArchAssets() {
     if (extAssets) return extAssets;
     const M = getInteriorMaterials();
+    const rampGeo = createUnitRampGeo();
 
     const extGlassMat = createExteriorWindowMaterial();
     const extRailGlassMat = new THREE.MeshBasicMaterial({
@@ -132,13 +161,14 @@ export function getExteriorArchAssets() {
     extAssets = {
         boxGeo: M.boxGeo,
         cylGeo: M.cylGeo,
+        rampGeo,
         solidMat: M.solidMat,
         metalMat: M.metalMat,
         curtainGlassMat: M.extCurtainGlassMat || M.curtainGlassMat,
         extGlassMat,
         extRailGlassMat,
         extEmissiveMat,
-        sharedGeos: [M.boxGeo, M.cylGeo],
+        sharedGeos: [M.boxGeo, M.cylGeo, rampGeo],
         sharedMats: [
             M.solidMat,
             M.metalMat,
@@ -156,8 +186,7 @@ export function getExteriorArchAssets() {
  * Sync city-wide exterior window warm night illumination (`lightBoost = 0` day -> `1` night).
  */
 export function updateExteriorBackingNightGlow(lightBoost) {
-    if (!extAssets || !extAssets.extGlassMat || !extAssets.extGlassMat.uniforms) return;
-    extAssets.extGlassMat.uniforms.uNight.value = Math.max(0, Math.min(1, lightBoost));
+    EXTERIOR_NIGHT_UNIFORM.value = Math.max(0, Math.min(1, lightBoost));
 }
 
 /**
@@ -175,7 +204,7 @@ export function createCityExteriorBuilder(c) {
     const baseH = c.baseH || 0;
     const SECTOR_SIZE = 520; // ~5 city blocks per LOD sector
 
-    const bucketNames = ['solid', 'metal', 'cyl', 'glass', 'railGlass', 'curtain', 'emissive'];
+    const bucketNames = ['solid', 'metal', 'cyl', 'ramp', 'glass', 'railGlass', 'curtain', 'emissive'];
     const sectorMap = new Map();
 
     function getOrCreateSector(lx, ly) {
@@ -194,6 +223,7 @@ export function createCityExteriorBuilder(c) {
                     solid: [],
                     metal: [],
                     cyl: [],
+                    ramp: [],
                     glass: [],
                     railGlass: [],
                     curtain: [],
@@ -231,15 +261,18 @@ export function createCityExteriorBuilder(c) {
         const bldgQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -effRot, bldgTh, 'ZYX'));
         const bldgMat = new THREE.Matrix4().compose(bldgPos, bldgQuat, UNIT_SCALE);
 
-        // Register compact distant silhouette massing box for >5-block LOD rendering!
-        const bw = Math.max(2, bldg.w || 10);
-        const bh = Math.max(3, bldg.h || 6);
-        const bd = Math.max(2, bldg.d || 10);
-        const bodyCol = bldg.col || bldg.wallCol || (bldg.type === 'tower' ? '#7b93ad' : '#cbd5e1');
-        sec.lodBoxes.push([bldgMat, 0, bh * 0.5, 0, bw, bh, bd, bodyCol]);
-        if (bldg.type !== 'house') {
-            const capCol = bldg.roofCol || (bldg.type === 'tower' ? '#334155' : '#64748b');
-            sec.lodBoxes.push([bldgMat, 0, bh + 0.35, 0, bw + 0.3, 0.7, bd + 0.3, capCol]);
+        // Register compact distant silhouette massing box for >5-block LOD rendering (classic cities only;
+        // Overwalk City renders crisp GPU-instanced detail shells across the entire skyline with zero grey cubes!)
+        if (c.layoutStyle !== 'overwalk_city') {
+            const bw = Math.max(2, bldg.w || 10);
+            const bh = Math.max(3, bldg.h || 6);
+            const bd = Math.max(2, bldg.d || 10);
+            const bodyCol = bldg.col || bldg.wallCol || (bldg.type === 'tower' ? '#7b93ad' : '#cbd5e1');
+            sec.lodBoxes.push([bldgMat, 0, bh * 0.5, 0, bw, bh, bd, bodyCol]);
+            if (bldg.type !== 'house') {
+                const capCol = bldg.roofCol || (bldg.type === 'tower' ? '#334155' : '#64748b');
+                sec.lodBoxes.push([bldgMat, 0, bh + 0.35, 0, bw + 0.3, 0.7, bd + 0.3, capCol]);
+            }
         }
 
         const toLocal = (ux, uz) => [mirror * ux, f * uz];
@@ -266,6 +299,29 @@ export function createCityExteriorBuilder(c) {
             if (ar < 0.005 || ah < 0.005) return;
             const [lx, lz] = toLocal(ux, uz);
             buckets.cyl.push([bldgMat, lx, y0 + ah * 0.5, lz, ar, ah, col]);
+        }
+
+        function addRampZ(ux, width, zStart, zEnd, yStart, yEnd, yBase, col) {
+            const aw = Math.abs(width);
+            const za = Math.min(zStart, zEnd);
+            const zb = Math.max(zStart, zEnd);
+            const dz = zb - za;
+            if (aw < 0.005 || dz < 0.005) return;
+            const ya = zStart <= zEnd ? yStart : yEnd;
+            const yb = zStart <= zEnd ? yEnd : yStart;
+            const yLow = Math.min(ya, yb);
+            const yHigh = Math.max(ya, yb);
+            const dy = yHigh - yLow;
+            const uz = (za + zb) * 0.5;
+            if (yLow > yBase + 0.005) {
+                addBox(ux, yBase, uz, aw, yLow - yBase, dz, col);
+            }
+            if (dy > 0.005) {
+                const [lx, lz] = toLocal(ux, uz);
+                const risesPosZ = (yb >= ya) ? (f >= 0) : (f < 0);
+                const ry = risesPosZ ? 0 : Math.PI;
+                buckets.ramp.push([bldgMat, lx, yLow, lz, aw, dy, dz, col, ry]);
+            }
         }
 
         function addGlass(ux, y0, uz, sx, sy, sz, isRailing = false) {
@@ -419,6 +475,7 @@ export function createCityExteriorBuilder(c) {
             facing: f,
             addBox,
             addCyl,
+            addRampZ,
             addGlass,
             addEmissive,
             addCurtainGlass,
@@ -488,6 +545,20 @@ export function createCityExteriorBuilder(c) {
                 if (im.instanceColor) im.instanceColor.needsUpdate = true;
                 detailGrp.add(im);
                 meshes[key + ':cyl'] = im;
+            }
+
+            if (buckets.ramp.length) {
+                const im = new THREE.InstancedMesh(A.rampGeo, A.solidMat, buckets.ramp.length);
+                im.frustumCulled = false;
+                for (let i = 0; i < buckets.ramp.length; i++) {
+                    const it = buckets.ramp[i];
+                    setRigidMatrix(im, i, it[0], it[1], it[2], it[3], it[4], it[5], it[6], 0, it[8] || 0, 0);
+                    im.setColorAt(i, TMP_COL.set(it[7]));
+                }
+                im.instanceMatrix.needsUpdate = true;
+                if (im.instanceColor) im.instanceColor.needsUpdate = true;
+                detailGrp.add(im);
+                meshes[key + ':ramp'] = im;
             }
 
             if (buckets.glass.length) {

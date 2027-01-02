@@ -16,11 +16,21 @@ import * as THREE from 'three';
 import { CONFIG } from '../../../config.js';
 import { player, bike } from '../../../state.js';
 import { wrapAngle, groundAt } from '../../../math.js';
-import { buildTierLResidentialBlockStage, RESIDENTIAL_BLOCK_LOTS } from '../../holodeck/courses/overwalkBlocks/tierLResidentialBlock.js';
-import { buildTierLApartmentBlockStage } from '../../holodeck/courses/overwalkBlocks/tierLApartmentBlock.js';
+import {
+    buildTierLResidentialBlockStage,
+    createTierLResidentialSlicedBuilder,
+    RESIDENTIAL_BLOCK_LOTS
+} from '../../holodeck/courses/overwalkBlocks/tierLResidentialBlock.js';
+import {
+    buildTierLApartmentBlockStage,
+    createTierLApartmentSlicedBuilder
+} from '../../holodeck/courses/overwalkBlocks/tierLApartmentBlock.js';
 import { buildTierLParkingGarageBlockStage } from '../../holodeck/courses/overwalkBlocks/tierLParkingGarageBlock.js';
 import { buildTierLMallBlockStage } from '../../holodeck/courses/overwalkBlocks/tierLMallBlock.js';
-import { buildTierLSkyscraperBlockStage } from '../../holodeck/courses/overwalkBlocks/tierLSkyscraperBlock.js';
+import {
+    buildTierLSkyscraperBlockStage,
+    createTierLSkyscraperSlicedBuilder
+} from '../../holodeck/courses/overwalkBlocks/tierLSkyscraperBlock.js';
 import { buildTierLCivicBlockStage } from '../../holodeck/courses/overwalkBlocks/tierLCivicBlock.js';
 import { buildTierLCityHallBlockStage } from '../../holodeck/courses/overwalkBlocks/tierLCityHallBlock.js';
 import { buildTierLSupermarketBlockStage } from '../../holodeck/courses/overwalkBlocks/tierLSupermarketBlock.js';
@@ -64,8 +74,12 @@ const SHELL_TEMPLATE_CACHE = new Map();
  * 370+ distant blocks batch cleanly into ~7 GPU-instanced draw calls per 520 m LOD sector!
  */
 function shouldKeepForExteriorShell(p, moduleId) {
-    // Skip street roads/curbs outside the `92 × 60 m` block + exterior stair envelope
+    // Skip street roads/curbs outside the `92 × 60 m` block + exterior ramp envelope
     if (Math.abs(p.cx) > 48.6 || Math.abs(p.cz) > 30.6) return false;
+    // Always keep true sloped exterior pedestrian ramps on EVERY Overwalk block (`M2..M10`)!
+    if (p.kind === 'rampZ') return true;
+    // Always keep metadata-driven sealed exterior LOD shells (M2 houses & M3 apartments) 100% verbatim!
+    if (p.zone && p.zone.endsWith('_lod_shell')) return true;
     // Skip hidden Level 1 indoor parking/freight/basement interiors & interior-only house rooms (outer shells stay!)
     if (p.zone === 'garage_interior' || p.zone === 'freight_hub' || p.zone === 'service_basement' ||
         p.zone === 'civic_basement' || p.zone === 'market_receiving' ||
@@ -138,7 +152,11 @@ export function getOverwalkModuleExteriorTemplate(moduleId, opts = null) {
     const spec = OVERWALK_MODULE_BUILDERS[moduleId];
     if (!spec) return [];
 
-    const stage = spec.build(NOOP_API, opts || undefined);
+    // For M2 Residential, M3 Apartment & M6 Skyscraper blocks, build their dedicated sealed exterior LOD directly!
+    const buildOpts = (moduleId === 'm2_residential' || moduleId === 'm3_apartments' || moduleId === 'm6_skyscraper')
+        ? { ...(opts || {}), interiorMode: 'lod_shell', skipStreetLevel: true }
+        : (opts || undefined);
+    const stage = spec.build(NOOP_API, buildOpts);
     const kept = [];
     for (let i = 0; i < (stage.primitives || []).length; i++) {
         const p = stage.primitives[i];
@@ -164,6 +182,8 @@ export function emitOverwalkModuleExterior(ext, bMeta, moduleId, opts = null) {
         const p = template[i];
         if (p.kind === 'cyl') {
             E.addCyl(p.cx, p.y0, p.cz, p.r, p.h, p.color);
+        } else if (p.kind === 'rampZ') {
+            E.addRampZ(p.cx, p.w, p.zStart, p.zEnd, p.yStart, p.yEnd, p.yBase, p.color);
         } else if (p.isGlass) {
             E.addGlass(p.cx, p.y0, p.cz, p.w, p.h, p.d, p.h <= 1.25);
         } else if (p.isEmissive) {
@@ -229,15 +249,10 @@ function openQuickPlanSummary() {
 }
 
 /**
- * Build the 100% REAL FULL 1:1 WALK-IN SIM 3 MODULE for `pool.js` when the player walks near
- * ANY block in The Overwalk City!
+ * Compile a built Sim 3 stage into a live Overwalk City interior entry payload.
  */
-export function buildOverwalkModuleInterior(bldg) {
+function compileOverwalkStage(bldg, stage, interiorTier = 'full') {
     const moduleId = bldg.overwalkModuleId;
-    const spec = OVERWALK_MODULE_BUILDERS[moduleId];
-    if (!spec) return null;
-
-    const stage = spec.build(NOOP_API, bldg.overwalkOpts || undefined);
     const grp = stage.group;
 
     // 1. Strip Holodeck-only artifacts (street_level roads, holodeck grid floor, NEXT/EXIT portals)
@@ -463,6 +478,94 @@ export function buildOverwalkModuleInterior(bldg) {
         interactables,
         updaters,
         onUnload,
-        activeFloor: 0
+        activeFloor: 0,
+        interiorTier
+    };
+}
+
+/**
+ * Build a live Overwalk City block for `pool.js`:
+ *  - M2 Residential defaults to Tier 1 fast walkable `'shell'` (`~3–4 ms`, sealed house facades +
+ *    ramps + Overwalk deck + Commons + Mailboxes) and lazily upgrades via multi-frame time-slicing
+ *    to Tier 2 `'full'` when the player approaches closely (`<= 18 m`)!
+ *  - Passing `{ forceFull: true }` (boot spawn, Edit Module live reload) builds `'full'` immediately.
+ */
+export function buildOverwalkModuleInterior(bldg, { forceFull = false } = {}) {
+    const moduleId = bldg.overwalkModuleId;
+    const spec = OVERWALK_MODULE_BUILDERS[moduleId];
+    if (!spec) return null;
+
+    const supportsShellTier = moduleId === 'm2_residential' || moduleId === 'm3_apartments' || moduleId === 'm6_skyscraper';
+    const useShellTier = supportsShellTier && !forceFull;
+    const seedOpt = supportsShellTier ? { blockSeed: bldg.seed || 1, towerSeed: bldg.seed || 1 } : null;
+    const buildOpts = useShellTier
+        ? { ...(bldg.overwalkOpts || {}), ...(seedOpt || {}), interiorMode: 'shell', skipStreetLevel: true }
+        : { ...(bldg.overwalkOpts || {}), ...(seedOpt || {}), skipStreetLevel: true };
+    const stage = spec.build(NOOP_API, buildOpts);
+    return compileOverwalkStage(bldg, stage, useShellTier ? 'shell' : 'full');
+}
+
+/**
+ * Create a time-sliced multi-frame upgrade job that progressively builds the full 1:1 walk-in
+ * interior for an M2 Residential, M3 Apartment, or M6 Skyscraper block within a ~3.5 ms frame budget.
+ */
+export function createOverwalkUpgradeJob(bldg) {
+    if (!bldg) return null;
+    let sliced = null;
+    if (bldg.overwalkModuleId === 'm2_residential') {
+        sliced = createTierLResidentialSlicedBuilder(NOOP_API, {
+            ...(bldg.overwalkOpts || {}),
+            blockSeed: bldg.seed || 1,
+            interiorMode: 'full',
+            skipStreetLevel: true
+        });
+    } else if (bldg.overwalkModuleId === 'm3_apartments') {
+        sliced = createTierLApartmentSlicedBuilder(NOOP_API, {
+            ...(bldg.overwalkOpts || {}),
+            blockSeed: bldg.seed || 1,
+            interiorMode: 'full',
+            skipStreetLevel: true
+        });
+    } else if (bldg.overwalkModuleId === 'm6_skyscraper') {
+        sliced = createTierLSkyscraperSlicedBuilder(NOOP_API, {
+            ...(bldg.overwalkOpts || {}),
+            towerSeed: bldg.seed || 1,
+            interiorMode: 'full',
+            skipStreetLevel: true
+        });
+    }
+    if (!sliced) return null;
+    let compiledResult = null;
+    let aborted = false;
+
+    return {
+        step(budgetMs = 3.5) {
+            if (aborted || compiledResult) return Boolean(compiledResult);
+            const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+            while (!sliced.isDone()) {
+                sliced.stepOne();
+                const elapsed = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
+                if (elapsed >= budgetMs) break;
+            }
+            if (sliced.isDone()) {
+                compiledResult = compileOverwalkStage(bldg, sliced.getStage(), 'full');
+                return true;
+            }
+            return false;
+        },
+        isDone() { return Boolean(compiledResult); },
+        getResult() { return compiledResult; },
+        abort() {
+            if (aborted) return;
+            aborted = true;
+            if (compiledResult && compiledResult.onUnload) {
+                for (let i = 0; i < compiledResult.onUnload.length; i++) {
+                    try { compiledResult.onUnload[i](); } catch {}
+                }
+            } else {
+                sliced.abort();
+            }
+            compiledResult = null;
+        }
     };
 }

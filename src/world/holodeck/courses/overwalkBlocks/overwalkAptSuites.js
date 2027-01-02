@@ -7,7 +7,7 @@
  * all 3 above-Overwalk stories is completely finished, furnished, and walk-tested to Code Compliance.
  */
 
-export function addAptCutoutWallX(H, x0, x1, z, baseY, wallH, thick, color, openings = []) {
+export function addAptCutoutWallX(H, x0, x1, z, baseY, wallH, thick, color, openings = [], wallOpts = null) {
     const sorted = [...openings].sort((a, b) => a.x0 - b.x0);
     let cur = x0;
     for (const op of sorted) {
@@ -22,7 +22,10 @@ export function addAptCutoutWallX(H, x0, x1, z, baseY, wallH, thick, color, open
             if (op.glass) {
                 H.addBox(cx, baseY + op.y0, z, ow, 0.06, thick + 0.04, '#1e293b', false);
                 H.addBox(cx, baseY + op.y1 - 0.06, z, ow, 0.06, thick + 0.04, '#1e293b', false);
-                H.addGlass(cx, baseY + op.y0 + 0.06, z, Math.max(0.1, ow - 0.04), Math.max(0.1, op.y1 - op.y0 - 0.12), 0.06, true, '#7dd3fc');
+                const glassOpts = (wallOpts && wallOpts.nightLit)
+                    ? { nightLit: true, nightLitMode: ow <= 4.5 ? 'pane' : 'grid', towerSeed: wallOpts.seed || 1, outNx: 0, outNz: wallOpts.outNz }
+                    : null;
+                H.addGlass(cx, baseY + op.y0 + 0.06, z, Math.max(0.1, ow - 0.04), Math.max(0.1, op.y1 - op.y0 - 0.12), 0.06, true, '#7dd3fc', glassOpts);
             }
         }
         cur = Math.max(cur, ox1);
@@ -30,7 +33,7 @@ export function addAptCutoutWallX(H, x0, x1, z, baseY, wallH, thick, color, open
     if (x1 > cur + 0.01) H.addBox((cur + x1) * 0.5, baseY, z, x1 - cur, wallH, thick, color, true);
 }
 
-export function addAptCutoutWallZ(H, zA, zB, x, baseY, wallH, thick, color, openings = []) {
+export function addAptCutoutWallZ(H, zA, zB, x, baseY, wallH, thick, color, openings = [], wallOpts = null) {
     const zMin = Math.min(zA, zB), zMax = Math.max(zA, zB);
     const norm = openings.map(o => ({ ...o, z0: Math.min(o.z0, o.z1), z1: Math.max(o.z0, o.z1) }))
         .sort((a, b) => a.z0 - b.z0);
@@ -47,7 +50,10 @@ export function addAptCutoutWallZ(H, zA, zB, x, baseY, wallH, thick, color, open
             if (op.glass) {
                 H.addBox(x, baseY + op.y0, cz, thick + 0.04, 0.06, od, '#1e293b', false);
                 H.addBox(x, baseY + op.y1 - 0.06, cz, thick + 0.04, 0.06, od, '#1e293b', false);
-                H.addGlass(x, baseY + op.y0 + 0.06, cz, 0.06, Math.max(0.1, op.y1 - op.y0 - 0.12), Math.max(0.1, od - 0.04), true, '#7dd3fc');
+                const glassOpts = (wallOpts && wallOpts.nightLit)
+                    ? { nightLit: true, nightLitMode: od <= 4.5 ? 'pane' : 'grid', towerSeed: wallOpts.seed || 1, outNx: wallOpts.outNx, outNz: 0 }
+                    : null;
+                H.addGlass(x, baseY + op.y0 + 0.06, cz, 0.06, Math.max(0.1, op.y1 - op.y0 - 0.12), Math.max(0.1, od - 0.04), true, '#7dd3fc', glassOpts);
             }
         }
         cur = Math.max(cur, oz1);
@@ -144,7 +150,7 @@ function addStandardWingSuite(H, x0, x1, sZ, y0, h, suiteNum, twoBed = false, be
  *  - South Wing: Resident Fitness & Cardio Club + Wellness Spa & Dry Cedar Sauna
  *  - East Wing:  Resident Café Bistro + Cinema/Game Lounge + East Grand Staircase (F1 -> F2)
  */
-export function buildAptFloor1Wings(H) {
+export function buildAptFloor1NorthWing(H, blockSeed = 1) {
     const y1 = 5.00, h1 = 3.56, extT = 0.24, intT = 0.14;
     const extCol = '#ddd5c7', intCol = '#e5dfd4';
 
@@ -162,7 +168,7 @@ export function buildAptFloor1Wings(H) {
         { x0:  -1.6, x1:   1.6, y0: 0.00, y1: 2.75, glass: false }, // North-Center Courtyard Portal (`3.2 m`)
         { x0:   2.6, x1:  11.0, y0: 0.40, y1: 2.85, glass: true },
         { x0:  13.0, x1:  22.0, y0: 0.40, y1: 2.85, glass: true }
-    ]);
+    ], { nightLit: true, seed: blockSeed, outNz: 1 });
     addAptCutoutWallX(H, -24.0, 24.0, -22.88, y1, h1, extT, extCol, [
         { x0: -21.5, x1: -18.8, y0: 0.85, y1: 2.60, glass: true },
         { x0: -16.5, x1: -13.0, y0: 0.85, y1: 2.60, glass: true },
@@ -170,7 +176,7 @@ export function buildAptFloor1Wings(H) {
         { x0:   0.0, x1:   3.1, y0: 0.85, y1: 2.60, glass: true },
         { x0:  11.0, x1:  15.5, y0: 0.85, y1: 2.60, glass: true },
         { x0:  17.5, x1:  21.5, y0: 0.85, y1: 2.60, glass: true }
-    ]);
+    ], { nightLit: true, seed: blockSeed, outNz: -1 });
     addAptCutoutWallX(H, -24.0, 24.0, -12.60, y1, h1, intT, intCol, [
         { x0: -16.7, x1: -15.3, y0: 0, y1: 2.40, glass: false }, // Suite 101 Entry
         { x0:  -0.7, x1:   0.7, y0: 0, y1: 2.40, glass: false }, // Suite 102 Entry
@@ -186,7 +192,14 @@ export function buildAptFloor1Wings(H) {
     for (const tx of [12.0, 19.2]) H.addBox(tx, y1 + 0.034, -19.2, 3.6, 0.78, 1.35, '#78350f', true);
     H.addBox(23.35, y1 + 0.034, -17.8, 0.54, 2.40, 6.6, '#5a3e28', true);
     H.addSign(16.0, y1 + 2.85, -12.50, 4.4, 0.44, 0, 1, 'RESIDENT CO-WORK LIBRARY', 'STUDY TABLES & QUIET LOUNGE', '#38bdf8');
+    });
+}
 
+export function buildAptFloor1SouthEastWings(H, blockSeed = 1) {
+    const y1 = 5.00, h1 = 3.56, extT = 0.24, intT = 0.14;
+    const extCol = '#ddd5c7', intCol = '#e5dfd4';
+
+    H.withZone('f1_walkin_wings', () => {
     // ---- B. SOUTH WING (`x = -24..+24, z = +10..+23`): FITNESS CLUB + WELLNESS SPA & SAUNA ----
     // Window stops cleanly at `x = +3.2` so the `x = +4.00` Fitness/Spa partition lands on a solid masonry pier (`INT-04`)!
     addAptCutoutWallX(H, -24.24, 24.24, 10.12, y1, h1, extT, extCol, [
@@ -195,13 +208,13 @@ export function buildAptFloor1Wings(H) {
         { x0:  -4.4, x1:   3.2, y0: 0.40, y1: 2.85, glass: true },
         { x0:   7.4, x1:  10.8, y0: 0.00, y1: 2.75, glass: false }, // Wellness Spa Courtyard Entry
         { x0:  12.4, x1:  22.0, y0: 0.40, y1: 2.85, glass: true }
-    ]);
+    ], { nightLit: true, seed: blockSeed, outNz: -1 });
     addAptCutoutWallX(H, -24.0, 24.0, 22.88, y1, h1, extT, extCol, [
         { x0: -17.5, x1: -11.0, y0: 0.90, y1: 2.60, glass: true },
         { x0:  -5.5, x1:   1.0, y0: 0.90, y1: 2.60, glass: true },
         { x0:   7.5, x1:  14.0, y0: 0.90, y1: 2.60, glass: true },
         { x0:  16.5, x1:  21.5, y0: 0.90, y1: 2.60, glass: true }
-    ]);
+    ], { nightLit: true, seed: blockSeed, outNz: 1 });
     addAptCutoutWallZ(H, 10.24, 22.76, -23.88, y1, h1, intT, intCol, [
         { z0: 14.0, z1: 16.4, y0: 0, y1: 2.50, glass: false } // West Lobby -> Fitness Club
     ]);
@@ -264,13 +277,13 @@ export function buildAptFloor1Wings(H) {
         { z0:  -8.0, z1:  -4.0, y0: 0.00, y1: 2.85, glass: false }, // East Main Entrance (`4.0 m`)
         { z0:  -2.0, z1:   8.0, y0: 0.40, y1: 2.85, glass: true },
         { z0:  10.5, z1:  20.5, y0: 0.40, y1: 2.85, glass: true }
-    ]);
-    addAptCutoutWallX(H, 24.0, 38.76, -22.88, y1, h1, extT, extCol, [{ x0: 27.2, x1: 35.8, y0: 0.40, y1: 2.85, glass: true }]);
-    addAptCutoutWallX(H, 24.0, 38.76,  22.88, y1, h1, extT, extCol, [{ x0: 27.2, x1: 35.8, y0: 0.40, y1: 2.85, glass: true }]);
+    ], { nightLit: true, seed: blockSeed, outNx: 1 });
+    addAptCutoutWallX(H, 24.0, 38.76, -22.88, y1, h1, extT, extCol, [{ x0: 27.2, x1: 35.8, y0: 0.40, y1: 2.85, glass: true }], { nightLit: true, seed: blockSeed, outNz: -1 });
+    addAptCutoutWallX(H, 24.0, 38.76,  22.88, y1, h1, extT, extCol, [{ x0: 27.2, x1: 35.8, y0: 0.40, y1: 2.85, glass: true }], { nightLit: true, seed: blockSeed, outNz: 1 });
     addAptCutoutWallZ(H, -10.0, 10.0, 24.12, y1, h1, extT, extCol, [
         { z0: -8.0, z1: -4.0, y0: 0.00, y1: 2.85, glass: false }, // East Courtyard Portal (`4.0 m`)
         { z0: -2.2, z1:  8.6, y0: 0.40, y1: 2.85, glass: true }
-    ]);
+    ], { nightLit: true, seed: blockSeed, outNx: -1 });
     // East Café Bistro (`z = -21..-10`) + Cinema/Game Lounge (`z = +15..+21.5`)
     H.addBox(36.4, y1 + 0.034, -15.5, 1.1, 1.02, 7.6, '#5c4028', true);
     H.addBox(36.4, y1 + 1.054, -15.5, 1.2, 0.06, 7.8, '#e2e8f0', false);
@@ -304,11 +317,16 @@ export function buildAptFloor1Wings(H) {
     });
 }
 
+export function buildAptFloor1Wings(H, blockSeed = 1) {
+    buildAptFloor1NorthWing(H, blockSeed);
+    buildAptFloor1SouthEastWings(H, blockSeed);
+}
+
 /**
  * FLOOR 2 COMPLETE 360° APARTMENT RING (`y2 = 8.80..12.16 m`) — ALL 8 COMPLETE SUITES + 4 BALCONIES
  * + DUAL FLOOR 2 -> ROOFTOP STAIRCASES (ZERO INACCESSIBLE ROOMS!)
  */
-export function buildAptFloor2Ring(H) {
+export function buildAptFloor2NorthHalf(H, blockSeed = 1) {
     const y2 = 8.80, h2 = 3.36, extT = 0.24, intT = 0.14;
     const extCol = '#ddd5c7', intCol = '#e5dfd4';
 
@@ -364,7 +382,7 @@ export function buildAptFloor2Ring(H) {
             { x0:  -9.6, x1:   9.6, y0: 0.65, y1: 2.65, glass: true },
             { x0:  11.2, x1:  13.6, y0: 0.00, y1: 2.50, glass: false }, // East Courtyard Balcony Door
             { x0:  15.2, x1:  22.0, y0: 0.65, y1: 2.65, glass: true }
-        ]);
+        ], { nightLit: true, seed: blockSeed, outNz: -sZ });
         for (const bx of [-12.4, 12.4]) {
             H.addBox(bx, 8.58, sZ * 8.90, 5.2, 0.22, 2.20, '#d8d0c0', true);
             H.addBox(bx, y2 + 0.015, zCourt, 2.40, 0.016, 0.24, '#465263', false); // Balcony doorway threshold (`INT-06`)
@@ -383,7 +401,7 @@ export function buildAptFloor2Ring(H) {
             { x0:   0.0, x1:   3.1, y0: 0.85, y1: 2.55, glass: true },
             { x0:  10.2, x1:  13.0, y0: 0.85, y1: 2.55, glass: true },
             { x0:  15.8, x1:  18.8, y0: 0.85, y1: 2.55, glass: true }
-        ]);
+        ], { nightLit: true, seed: blockSeed, outNz: sZ });
         addAptCutoutWallX(H, -24.0, 24.0, zCorr, y2, h2, intT, intCol, [
             { x0: -16.7, x1: -15.3, y0: 0, y1: 2.40, glass: false },
             { x0:  -0.7, x1:   0.7, y0: 0, y1: 2.40, glass: false },
@@ -397,13 +415,28 @@ export function buildAptFloor2Ring(H) {
             addAptCutoutWallZ(H, sZ * 12.67, sZ * 22.76, dx, y2, h2, intT, intCol, []);
         }
     }
-    // 6 Complete North & South Walk-In Suites (`201..206`)
+    // North Walk-In Suites (`201..203`)
     addStandardWingSuite(H, -23.88, -8.0, -1, y2, h2, 201, true,  '#1d4ed8');
     addStandardWingSuite(H,  -8.0,   8.0, -1, y2, h2, 202, false, '#047857');
     addStandardWingSuite(H,   8.0,  23.88, -1, y2, h2, 203, false, '#6d28d9');
+    });
+}
+
+export function buildAptFloor2SouthSuites(H) {
+    const y2 = 8.80, h2 = 3.36;
+    H.withZone('f2_walkin_wings', () => {
+    // South Walk-In Suites (`204..206`)
     addStandardWingSuite(H, -23.88, -8.0,  1, y2, h2, 204, true,  '#b45309');
     addStandardWingSuite(H,  -8.0,   8.0,  1, y2, h2, 205, false, '#1d4ed8');
     addStandardWingSuite(H,   8.0,  23.88,  1, y2, h2, 206, false, '#047857');
+    });
+}
+
+export function buildAptFloor2CornerCores(H, blockSeed = 1) {
+    const y2 = 8.80, h2 = 3.36, extT = 0.24, intT = 0.14;
+    const extCol = '#ddd5c7', intCol = '#e5dfd4';
+
+    H.withZone('f2_walkin_wings', () => {
 
     // 4. WEST & EAST WING EXTERIOR WALLS + CORNER SUITES (`207` SW & `208` NE) + SKY-LOUNGES + F2->ROOFTOP STAIRS!
     for (const sX of [-1, 1]) {
@@ -412,16 +445,16 @@ export function buildAptFloor2Ring(H) {
             { z0: -20.4, z1: -14.8, y0: 0.85, y1: 2.55, glass: true },
             { z0:  -8.0, z1:   8.0, y0: 0.65, y1: 2.65, glass: true },
             { z0:  14.8, z1:  20.4, y0: 0.85, y1: 2.55, glass: true }
-        ]);
+        ], { nightLit: true, seed: blockSeed, outNx: sX });
         addAptCutoutWallX(H, sX < 0 ? -38.76 : 24.0, sX < 0 ? -24.0 : 38.76, -22.88, y2, h2, extT, extCol, [
             { x0: sX < 0 ? -35.0 : 28.0, x1: sX < 0 ? -28.0 : 35.0, y0: 0.85, y1: 2.55, glass: true }
-        ]);
+        ], { nightLit: true, seed: blockSeed, outNz: -1 });
         addAptCutoutWallX(H, sX < 0 ? -38.76 : 24.0, sX < 0 ? -24.0 : 38.76,  22.88, y2, h2, extT, extCol, [
             { x0: sX < 0 ? -35.0 : 28.0, x1: sX < 0 ? -28.0 : 35.0, y0: 0.85, y1: 2.55, glass: true }
-        ]);
+        ], { nightLit: true, seed: blockSeed, outNz: 1 });
         addAptCutoutWallZ(H, -10.0, 10.0, sX * 24.12, y2, h2, extT, extCol, [
             { z0: -8.5, z1: 8.5, y0: 0.65, y1: 2.65, glass: true }
-        ]);
+        ], { nightLit: true, seed: blockSeed, outNx: -sX });
         // Sky-Lounge Seating overlooking Courtyard & Overwalk (`z = -3..+3`)
         H.addBox(sX * 35.4, y2 + 0.034, 0.0, 3.6, 0.014, 5.4, '#2e4057', false);
         H.addBox(sX * 36.8, y2 + 0.034, 0.0, 0.95, 0.80, 4.2, '#3b4252', true);
@@ -483,11 +516,17 @@ export function buildAptFloor2Ring(H) {
     });
 }
 
+export function buildAptFloor2Ring(H, blockSeed = 1) {
+    buildAptFloor2NorthHalf(H, blockSeed);
+    buildAptFloor2SouthSuites(H);
+    buildAptFloor2CornerCores(H, blockSeed);
+}
+
 /**
  * FLOOR 3 WALKABLE ROOFTOP SKY-GARDEN & WALK-IN GLASS PENTHOUSE PAVILIONS (`y3 = 12.60 m`)
  * Accessible directly from BOTH the West & East Staircores — ZERO unreachable roofs or hollow floors!
  */
-export function buildAptRooftopSkyGarden(H) {
+export function buildAptRooftopSkyGarden(H, blockSeed = 1) {
     const y3 = 12.60;
     const extT = 0.24, darkTrim = '#334155', roofCol = '#475569';
 
@@ -537,10 +576,10 @@ export function buildAptRooftopSkyGarden(H) {
             { x0: -14.8, x1: -2.4, y0: 0.30, y1: 2.95, glass: true },
             { x0:  -2.0, x1:  2.0, y0: 0.00, y1: 2.85, glass: false }, // Wide `4.0 m` open terrace entry
             { x0:   2.4, x1: 14.8, y0: 0.30, y1: 2.95, glass: true }
-        ]);
+        ], { nightLit: true, seed: blockSeed, outNz: -sz });
         addAptCutoutWallX(H, -16.12, 16.12, zOuter, y3, 3.40, extT, '#334155', [
             { x0: -14.8, x1: 14.8, y0: 0.30, y1: 2.95, glass: true }
-        ]);
+        ], { nightLit: true, seed: blockSeed, outNz: sz });
         addAptCutoutWallZ(H, zInner + sz * 0.12, zOuter - sz * 0.12, -16.0, y3, 3.40, extT, '#334155', [
             { z0: sz * 14.8, z1: sz * 19.2, y0: 0.00, y1: 2.85, glass: false } // Walk-through West portal
         ]);

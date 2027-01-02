@@ -193,6 +193,7 @@ export function addWalkInOverwalkHouse(H, sZ, label, bayCode, accentCol, houseKe
     const houseCtx = {
         sZ, mX, xOf, bw, bd, hw, faceDir, y1, h1, y2, h2, wallT, intT, extCol, intCol,
         houseKey,
+        blockSeed: opts.blockSeed || 1,
         zOf, zSpan, addCutoutWallX, addCutoutWallZ, addBedSet,
         itemOverrides: opts.itemOverrides || null
     };

@@ -21,7 +21,8 @@ import { addOverwalkExteriorRamps, addOverwalkOuterGuardrails } from './overwalk
  * Build Level 0 sunken arterial roads, Level 1 curbwalks, semi aprons, retaining shell,
  * and exterior 24-step Public Overwalk Stairs + 2 continuous 3D mitered glass balustrades.
  */
-export function addTowerStreetAndShell(H, bridgePorts = null) {
+export function addTowerStreetAndShell(H, bridgePorts = null, opts = {}) {
+    if (!opts.skipStreetLevel) {
     H.withZone('street_level', () => {
         // 4 Strictly Disjoint Level 0 Sunken Arterial Roads (broken yellow centerlines)
         H.addBox(0, -0.35, -39.7, 119.8, 0.43, 8.40, '#1e293b', true);
@@ -58,6 +59,7 @@ export function addTowerStreetAndShell(H, bridgePorts = null) {
         H.addPointLight(-49, 7.5,  10, 0xe0f2fe, 0.55, 28);
         H.addPointLight( 49, 7.5,  10, 0xe0f2fe, 0.55, 28);
     });
+    }
 
     // Level 1 Structural Retaining Shell (`92 × 60 m`, `y = 0.32..4.76`, ZERO corner overlaps!)
     H.addBox(0, 0.00, 0, 92.0, 0.32, 60.0, '#334155', true);
@@ -81,14 +83,22 @@ export function addTowerStreetAndShell(H, bridgePorts = null) {
         H.addBox(px, 0.32,  30.06, 0.44, 4.44, 0.14, '#475569', true);
     }
 
-    H.addSign(-46.12, 4.66, 20.4, 6.6, 0.52, -1, 0, 'TOWER LOADING DOCK • 4.4 M CLEAR', 'DELIVERY & MAILROOM VEHICLES ONLY', '#f59e0b');
-    H.addSign(-46.12, 3.65,  4.0, 4.8, 0.50, -1, 0, 'BUILDING SERVICE & MAILROOM • L1', 'FREIGHT DOCK • CORE STAIRS • MAIL CENTER', '#38bdf8');
-    H.addSign( 46.12, 4.66, 20.4, 6.2, 0.52,  1, 0, 'SERVICE DOCK EXIT • ONE WAY', 'TO SUNKEN ARTERIAL ROAD', '#f59e0b');
-    H.addSign( 46.12, 3.65, -4.0, 4.4, 0.50,  1, 0, 'EAST SERVICE EXIT', 'TO LEVEL 1 SIDEWALK & OVERWALK', '#38bdf8');
+    if (opts.addPortalBacking) {
+        H.addBox(-44.6, 0.32, 13.0, 0.20, 4.40, 24.0, '#111827', false);
+        H.addBox( 44.6, 0.32,  9.0, 0.20, 4.40, 32.0, '#111827', false);
+    }
+    if (!opts.skipSigns) {
+        H.addSign(-46.12, 4.66, 20.4, 6.6, 0.52, -1, 0, 'TOWER LOADING DOCK • 4.4 M CLEAR', 'DELIVERY & MAILROOM VEHICLES ONLY', '#f59e0b');
+        H.addSign(-46.12, 3.65,  4.0, 4.8, 0.50, -1, 0, 'BUILDING SERVICE & MAILROOM • L1', 'FREIGHT DOCK • CORE STAIRS • MAIL CENTER', '#38bdf8');
+        H.addSign( 46.12, 4.66, 20.4, 6.2, 0.52,  1, 0, 'SERVICE DOCK EXIT • ONE WAY', 'TO SUNKEN ARTERIAL ROAD', '#f59e0b');
+        H.addSign( 46.12, 3.65, -4.0, 4.4, 0.50,  1, 0, 'EAST SERVICE EXIT', 'TO LEVEL 1 SIDEWALK & OVERWALK', '#38bdf8');
+    }
 
     // Exterior Smooth Public Overwalk Ramps + 2 Continuous 3D Mitered Glass Balustrades (`INT-02`)
     addOverwalkExteriorRamps(H, { mode: 'standard' });
-    addOverwalkOuterGuardrails(H, { stairMode: 'standard', bridgePorts });
+    if (!opts.skipOuterGuardrails) {
+        addOverwalkOuterGuardrails(H, { stairMode: 'standard', bridgePorts });
+    }
 }
 
 /**
