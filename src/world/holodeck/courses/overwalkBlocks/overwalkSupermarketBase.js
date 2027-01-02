@@ -9,7 +9,7 @@
 
 import { createSemiMesh, createTrailerMesh } from '../../../../vehicles/semiMeshes.js';
 import { addIndustrialStairHandrails } from '../../../architecture/roomTopology.js';
-import { addOverwalkOuterGuardrails } from './overwalkOuterGuardrails.js';
+import { addOverwalkExteriorRamps, addOverwalkOuterGuardrails } from './overwalkOuterGuardrails.js';
 
 /**
  * Build Level 0 sunken roads, Level 1 curbwalks, semi aprons, retaining walls, and dual 24-step Public Overwalk Stairs.
@@ -79,17 +79,8 @@ export function addSupermarketStreetAndShell(H, bridgePorts = null) {
     H.addSign( 46.12, 4.66, 20.4, 6.2, 0.52,  1, 0, 'DELIVERY & GARAGE EXIT • ONE WAY', 'TO SUNKEN ARTERIAL ROAD', '#10b981');
     H.addSign( 46.12, 3.65, -4.0, 4.4, 0.50,  1, 0, 'EAST MARKET GARAGE EXIT', 'TO LEVEL 1 SIDEWALK & OVERWALK', '#38bdf8');
 
-    // Exterior 24-Step Public Overwalk Stairs + 2 Continuous 3D Mitered Glass Balustrades (`INT-02`)
-    for (let s = 0; s < 24; s++) {
-        const topY = 0.32 + (s + 1) * 0.195;
-        H.addBox(-47.065, 0.32, -2.19 - s * 0.38, 2.13, topY - 0.32, 0.38, '#d6cfc2', true);
-        H.addBox( 47.065, 0.32,  2.19 + s * 0.38, 2.13, topY - 0.32, 0.38, '#d6cfc2', true);
-    }
-    H.addBox(-47.10, 4.76, -12.37, 2.20, 0.24, 2.50, '#d8d0c0', true);
-    H.addBox(-47.92, 0.32, -13.34, 0.36, 4.44, 0.36, '#64748b', true);
-    H.addBox( 47.10, 4.76,  12.37, 2.20, 0.24, 2.50, '#d8d0c0', true);
-    H.addBox( 47.92, 0.32,  13.34, 0.36, 4.44, 0.36, '#64748b', true);
-
+    // Exterior Smooth Public Overwalk Ramps + 2 Continuous 3D Mitered Glass Balustrades (`INT-02`)
+    addOverwalkExteriorRamps(H, { mode: 'standard' });
     addOverwalkOuterGuardrails(H, { stairMode: 'standard', bridgePorts });
 }
 

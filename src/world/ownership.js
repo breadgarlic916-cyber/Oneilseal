@@ -122,12 +122,56 @@ export function getHouseSellValue(bldg) {
 export function assignStarterApartment(city) {
     if (!city || !city.buildings || !city.buildings.length) return null;
 
-    const apartments = city.buildings.filter(b => b.type === 'apartment' && b.floors >= 2);
+    const apartments = city.buildings.filter(b =>
+        (b.type === 'apartment' && b.floors >= 2) || b.overwalkModuleId === 'm3_apartments'
+    );
     const pool = apartments.length ? apartments : city.buildings.filter(b => b.type === 'apartment');
     if (!pool.length) return null;
 
     const bldg = pool[Math.floor(Math.random() * pool.length)];
     const buildingKey = getBuildingKey(bldg);
+    const ca = Math.cos(city.a);
+    const sa = Math.sin(city.a);
+    const originS = bldg.originS != null ? bldg.originS : (city.sc + bldg.lx * ca - bldg.ly * sa);
+    const originZ = bldg.originZ != null ? bldg.originZ : (city.zc + bldg.lx * sa + bldg.ly * ca);
+
+    // Overwalk City M3 Courtyard Apartments: place player cleanly inside a real walk-in Floor 1/2 suite!
+    if (bldg.overwalkModuleId === 'm3_apartments') {
+        const suites = [
+            { unitNum: 101, floor: 0, lx: -15.34, lz: -15.80, y: 5.04, dlx: 0, dlz: -1 },
+            { unitNum: 201, floor: 1, lx: -15.34, lz: -15.80, y: 8.84, dlx: 0, dlz: -1 },
+            { unitNum: 202, floor: 1, lx:   0.00, lz: -15.80, y: 8.84, dlx: 0, dlz: -1 },
+            { unitNum: 203, floor: 1, lx:  15.34, lz: -15.80, y: 8.84, dlx: 0, dlz: -1 }
+        ];
+        const pick = suites[Math.floor(Math.random() * suites.length)];
+        const ws = originS + pick.lx * ca - pick.lz * sa;
+        const wz = originZ + pick.lx * sa + pick.lz * ca;
+        const dirS = pick.dlx * ca - pick.dlz * sa;
+        const dirZ = pick.dlx * sa + pick.dlz * ca;
+        const starterApt = {
+            citySeed: city.seed,
+            cyl: city.cyl,
+            v: city.v,
+            thv: city.thv,
+            buildingKey,
+            building: bldg,
+            bldgS: originS,
+            bldgZ: originZ,
+            frontS: bldg.frontS != null ? bldg.frontS : originS,
+            frontZ: bldg.frontZ != null ? bldg.frontZ : originZ,
+            baseH: city.baseH || 8.0,
+            bldgH: bldg.h || 13.8,
+            unitNum: pick.unitNum,
+            unitId: `apt_${pick.unitNum}`,
+            floor: pick.floor,
+            theta: city.thv + ws / CONFIG.RADIUS,
+            z: wz,
+            absElev: (city.baseH || 8.0) + pick.y,
+            yaw: Math.atan2(dirS, dirZ)
+        };
+        home.starterApt = starterApt;
+        return starterApt;
+    }
 
     // Match `buildApartmentInterior()` deterministic layout math exactly
     const rnd = mulberry(bldg.seed * 31 + 207);
@@ -161,11 +205,6 @@ export function assignStarterApartment(city) {
     const spawnUX = wallUX + side * inOff;
     const spawnUZ = z0 + Math.min(2.75, unitLen * 0.26);
     const spawnLocalY = yBase + floor * fH + 0.04;
-
-    const ca = Math.cos(city.a);
-    const sa = Math.sin(city.a);
-    const originS = city.sc + bldg.lx * ca - bldg.ly * sa;
-    const originZ = city.zc + bldg.lx * sa + bldg.ly * ca;
 
     const lx = mirror * spawnUX;
     const lz = f * spawnUZ;

@@ -29,11 +29,39 @@ function subtractIntervals(start, end, cuts) {
 }
 
 /**
- * Emit the Level 2 (`y = 5.00 m`) outer perimeter glass guardrails and exterior stair balustrades.
+ * Emit the dual exterior Street-Road (`y = 0.00 m`) -> Overwalk Block (`y = 5.00 m`)
+ * smooth architectural pedestrian ramps, top landings, and road-grounded corner piers.
+ * Footings extend slightly below `y = 0.00 m` so they seat flush into the curved cylinder road
+ * with zero hover gap in live Overwalk City while remaining flush through Holodeck curbwalks.
  *
  * @param {object} H HolodeckBuilder instance
  * @param {object} [opts]
- * @param {'standard'|'park'} [opts.stairMode='standard'] Exterior stair placement (`M2..M9` vs `M10 Park`)
+ * @param {'standard'|'park'} [opts.mode='standard'] Exterior ramp placement (`M2..M9` vs `M10 Park`)
+ */
+export function addOverwalkExteriorRamps(H, { mode = 'standard' } = {}) {
+    if (mode === 'park') {
+        H.addRampZ({ cx: -47.065, width: 2.13, zStart:  14.00, zEnd:  23.12, yStart: -0.10, yEnd: 5.00, yBase: -0.16, color: '#d6cfc2', solid: true });
+        H.addRampZ({ cx:  47.065, width: 2.13, zStart: -14.00, zEnd: -23.12, yStart: -0.10, yEnd: 5.00, yBase: -0.16, color: '#d6cfc2', solid: true });
+        H.addBox(-47.10,  4.76,  24.37, 2.20, 0.24, 2.50, '#d8d0c0', true);
+        H.addBox(-47.92, -0.16,  25.34, 0.36, 4.92, 0.36, '#64748b', true);
+        H.addBox( 47.10,  4.76, -24.37, 2.20, 0.24, 2.50, '#d8d0c0', true);
+        H.addBox( 47.92, -0.16, -25.34, 0.36, 4.92, 0.36, '#64748b', true);
+    } else {
+        H.addRampZ({ cx: -47.065, width: 2.13, zStart: -2.00, zEnd: -11.12, yStart: -0.04, yEnd: 5.00, yBase: -0.14, color: '#d6cfc2', solid: true });
+        H.addRampZ({ cx:  47.065, width: 2.13, zStart:  2.00, zEnd:  11.12, yStart: -0.04, yEnd: 5.00, yBase: -0.14, color: '#d6cfc2', solid: true });
+        H.addBox(-47.10,  4.76, -12.37, 2.20, 0.24, 2.50, '#d8d0c0', true);
+        H.addBox(-47.92, -0.14, -13.34, 0.36, 4.90, 0.36, '#64748b', true);
+        H.addBox( 47.10,  4.76,  12.37, 2.20, 0.24, 2.50, '#d8d0c0', true);
+        H.addBox( 47.92, -0.14,  13.34, 0.36, 4.90, 0.36, '#64748b', true);
+    }
+}
+
+/**
+ * Emit the Level 2 (`y = 5.00 m`) outer perimeter glass guardrails and exterior ramp balustrades.
+ *
+ * @param {object} H HolodeckBuilder instance
+ * @param {object} [opts]
+ * @param {'standard'|'park'} [opts.stairMode='standard'] Exterior ramp placement (`M2..M9` vs `M10 Park`)
  * @param {object|null} [opts.bridgePorts=null] Live Overwalk City neighbor flags `{ hasN, hasS, hasE, hasW }`
  */
 export function addOverwalkOuterGuardrails(H, { stairMode = 'standard', bridgePorts = null } = {}) {
@@ -41,44 +69,44 @@ export function addOverwalkOuterGuardrails(H, { stairMode = 'standard', bridgePo
     if (!bridgePorts) {
         if (stairMode === 'park') {
             H.addGuardrailPath([
-                [-48.18, 0.32,  14.00], [-48.18, 5.00,  23.12], [-48.18, 5.00,  25.58],
-                [-45.96, 5.00,  25.58], [-45.96, 5.00,  29.96], [ 45.96, 5.00,  29.96], [ 45.96, 5.00, -23.12]
+                [-48.18, -0.08,  14.00], [-48.18, 5.00,  23.12], [-48.18, 5.00,  25.58],
+                [-45.96,  5.00,  25.58], [-45.96, 5.00,  29.96], [ 45.96, 5.00,  29.96], [ 45.96, 5.00, -23.12]
             ], 5.00, 1.02, true);
             H.addGuardrailPath([
-                [ 48.18, 0.32, -14.00], [ 48.18, 5.00, -23.12], [ 48.18, 5.00, -25.58],
-                [ 45.96, 5.00, -25.58], [ 45.96, 5.00, -29.96], [-45.96, 5.00, -29.96], [-45.96, 5.00,  23.12]
+                [ 48.18, -0.08, -14.00], [ 48.18, 5.00, -23.12], [ 48.18, 5.00, -25.58],
+                [ 45.96,  5.00, -25.58], [ 45.96, 5.00, -29.96], [-45.96, 5.00, -29.96], [-45.96, 5.00,  23.12]
             ], 5.00, 1.02, true);
         } else {
             H.addGuardrailPath([
-                [-48.18, 0.32,  -2.00], [-48.18, 5.00, -11.12], [-48.18, 5.00, -13.58],
-                [-45.96, 5.00, -13.58], [-45.96, 5.00, -29.96], [ 45.96, 5.00, -29.96], [ 45.96, 5.00,  11.12]
+                [-48.18, -0.04,  -2.00], [-48.18, 5.00, -11.12], [-48.18, 5.00, -13.58],
+                [-45.96,  5.00, -13.58], [-45.96, 5.00, -29.96], [ 45.96, 5.00, -29.96], [ 45.96, 5.00,  11.12]
             ], 5.00, 1.02, true);
             H.addGuardrailPath([
-                [ 48.18, 0.32,   2.00], [ 48.18, 5.00,  11.12], [ 48.18, 5.00,  13.58],
-                [ 45.96, 5.00,  13.58], [ 45.96, 5.00,  29.96], [-45.96, 5.00,  29.96], [-45.96, 5.00, -11.12]
+                [ 48.18, -0.04,   2.00], [ 48.18, 5.00,  11.12], [ 48.18, 5.00,  13.58],
+                [ 45.96,  5.00,  13.58], [ 45.96, 5.00,  29.96], [-45.96, 5.00,  29.96], [-45.96, 5.00, -11.12]
             ], 5.00, 1.02, true);
         }
         return;
     }
 
-    // 2. Live Overwalk City mode: exterior stair balustrades + precision edge segments with open
+    // 2. Live Overwalk City mode: exterior ramp balustrades + precision edge segments with open
     //    `4.02 m` walkable sky-bridge portals wherever an adjacent block or Highway Gateway connects!
     const { hasN, hasS, hasE, hasW, gateWN, gateWS, gateEN, gateES } = bridgePorts;
 
-    // Exterior Public Stair outer balustrades (West & East)
+    // Exterior Public Ramp outer balustrades (West & East)
     if (stairMode === 'park') {
         H.addGuardrailPath([
-            [-48.18, 0.32,  14.00], [-48.18, 5.00,  23.12], [-48.18, 5.00,  25.58], [-45.96, 5.00,  25.58]
+            [-48.18, -0.08,  14.00], [-48.18, 5.00,  23.12], [-48.18, 5.00,  25.58], [-45.96, 5.00,  25.58]
         ], 5.00, 1.02, true);
         H.addGuardrailPath([
-            [ 48.18, 0.32, -14.00], [ 48.18, 5.00, -23.12], [ 48.18, 5.00, -25.58], [ 45.96, 5.00, -25.58]
+            [ 48.18, -0.08, -14.00], [ 48.18, 5.00, -23.12], [ 48.18, 5.00, -25.58], [ 45.96, 5.00, -25.58]
         ], 5.00, 1.02, true);
     } else {
         H.addGuardrailPath([
-            [-48.18, 0.32,  -2.00], [-48.18, 5.00, -11.12], [-48.18, 5.00, -13.58], [-45.96, 5.00, -13.58]
+            [-48.18, -0.04,  -2.00], [-48.18, 5.00, -11.12], [-48.18, 5.00, -13.58], [-45.96, 5.00, -13.58]
         ], 5.00, 1.02, true);
         H.addGuardrailPath([
-            [ 48.18, 0.32,   2.00], [ 48.18, 5.00,  11.12], [ 48.18, 5.00,  13.58], [ 45.96, 5.00,  13.58]
+            [ 48.18, -0.04,   2.00], [ 48.18, 5.00,  11.12], [ 48.18, 5.00,  13.58], [ 45.96, 5.00,  13.58]
         ], 5.00, 1.02, true);
     }
 

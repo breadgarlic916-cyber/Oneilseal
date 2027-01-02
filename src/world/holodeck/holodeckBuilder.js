@@ -783,6 +783,134 @@ export function createHolodeckBuilder() {
     };
 
     /**
+     * Add a smooth, solid 6-face sloped architectural ramp running along the Z axis
+     * (`zStart` at `yStart` -> `zEnd` at `yEnd`, bottom seated flush at `yBase`), with
+     * analytical outward normals, world-space tile UVs (zero step seams!), and fine
+     * micro-stepped AABB colliders for buttery-smooth walking & riding.
+     */
+    const addRampZ = ({
+        cx, width, zStart, zEnd, yStart, yEnd,
+        yBase = Math.min(yStart, yEnd),
+        color = '#d6cfc2',
+        solid = true,
+        colliderSteps = 32
+    }) => {
+        const x0 = cx - width * 0.5;
+        const x1 = cx + width * 0.5;
+        const za = Math.min(zStart, zEnd);
+        const zb = Math.max(zStart, zEnd);
+        const ya = zStart <= zEnd ? yStart : yEnd;
+        const yb = zStart <= zEnd ? yEnd : yStart;
+        const dz = zb - za;
+        const dy = yb - ya;
+        const maxH = Math.max(0.05, Math.max(ya, yb) - yBase);
+        const texSpec = resolveHolodeckTextureSpec(color, width, maxH, dz);
+        const tile = texSpec ? texSpec.tileSize : 3.0;
+
+        const B00 = [x0, yBase, za], B10 = [x1, yBase, za];
+        const B11 = [x1, yBase, zb], B01 = [x0, yBase, zb];
+        const T00 = [x0, ya, za],    T10 = [x1, ya, za];
+        const T11 = [x1, yb, zb],    T01 = [x0, yb, zb];
+
+        const pos = [];
+        const norm = [];
+        const uv = [];
+        const pushTri = (a, b, c, nx, ny, nz, uvA, uvB, uvC) => {
+            pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+            norm.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+            uv.push(uvA[0], uvA[1], uvB[0], uvB[1], uvC[0], uvC[1]);
+        };
+        const pushQuad = (a, b, c, d, nx, ny, nz, uvA, uvB, uvC, uvD) => {
+            pushTri(a, b, c, nx, ny, nz, uvA, uvB, uvC);
+            pushTri(a, c, d, nx, ny, nz, uvA, uvC, uvD);
+        };
+
+        // 1. Top sloped walking deck (outward normal points +Y & downhill)
+        const slopeLen = Math.hypot(dz, dy);
+        const tNy = dz / Math.max(1e-6, slopeLen);
+        const tNz = -dy / Math.max(1e-6, slopeLen);
+        pushQuad(
+            T00, T01, T11, T10, 0, tNy, tNz,
+            [x0 / tile, 0], [x0 / tile, slopeLen / tile], [x1 / tile, slopeLen / tile], [x1 / tile, 0]
+        );
+
+        // 2. Bottom base face (-Y)
+        pushQuad(
+            B00, B10, B11, B01, 0, -1, 0,
+            [x0 / tile, za / tile], [x1 / tile, za / tile], [x1 / tile, zb / tile], [x0 / tile, zb / tile]
+        );
+
+        // 3. West side face (x = x0, -X) — skip degenerate triangle at zero-height toe
+        if (yb > yBase + 1e-4) {
+            pushTri(B00, B01, T01, -1, 0, 0, [za / tile, yBase / tile], [zb / tile, yBase / tile], [zb / tile, yb / tile]);
+        }
+        if (ya > yBase + 1e-4) {
+            pushTri(B00, T01, T00, -1, 0, 0, [za / tile, yBase / tile], [zb / tile, yb / tile], [za / tile, ya / tile]);
+        }
+
+        // 4. East side face (x = x1, +X)
+        if (ya > yBase + 1e-4) {
+            pushTri(B11, B10, T10, 1, 0, 0, [zb / tile, yBase / tile], [za / tile, yBase / tile], [za / tile, ya / tile]);
+        }
+        if (yb > yBase + 1e-4) {
+            pushTri(B11, T10, T11, 1, 0, 0, [zb / tile, yBase / tile], [za / tile, ya / tile], [zb / tile, yb / tile]);
+        }
+
+        // 5. Vertical end abutment faces (-Z at za, +Z at zb) where height > 0
+        if (ya > yBase + 1e-4) {
+            pushQuad(
+                B10, B00, T00, T10, 0, 0, -1,
+                [x1 / tile, yBase / tile], [x0 / tile, yBase / tile], [x0 / tile, ya / tile], [x1 / tile, ya / tile]
+            );
+        }
+        if (yb > yBase + 1e-4) {
+            pushQuad(
+                B01, B11, T11, T01, 0, 0, 1,
+                [x0 / tile, yBase / tile], [x1 / tile, yBase / tile], [x1 / tile, yb / tile], [x0 / tile, yb / tile]
+            );
+        }
+
+        const geo = trackGeo(new THREE.BufferGeometry());
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        geo.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        geo.computeBoundingSphere();
+
+        const mat = getMat(color, {}, texSpec);
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.frustumCulled = false;
+        activeParent.add(mesh);
+
+        // Smooth micro-stepped invisible AABB colliders along the exact ramp slope
+        if (solid) {
+            const steps = Math.max(8, colliderSteps);
+            for (let s = 0; s < steps; s++) {
+                const z0s = zStart + (s / steps) * (zEnd - zStart);
+                const z1s = zStart + ((s + 1) / steps) * (zEnd - zStart);
+                const topYs = yStart + ((s + 1) / steps) * (yEnd - yStart);
+                addCollider(x0, x1, yBase, topYs, z0s, z1s);
+            }
+        }
+
+        // Coarse distant-shell (> 48 m) silhouette primitives only (never added to live scene!)
+        if (!inPortalBuild && activeZoneName !== 'street_level') {
+            const lodSlices = 10;
+            const sliceD = dz / lodSlices;
+            for (let s = 0; s < lodSlices; s++) {
+                const frac = (s + 0.5) / lodSlices;
+                const cz = za + dz * frac;
+                const h = Math.max(0.18, (ya + dy * frac) - yBase);
+                primitives.push({
+                    kind: 'box', zone: activeZoneName, cx, y0: yBase, cz,
+                    w: width, h, d: sliceD, color, isGlass: false, isEmissive: false
+                });
+            }
+        }
+
+        return mesh;
+    };
+
+    /**
      * Register a 3D architectural module bounding volume (used by Module Explore outlines & HUD).
      */
     const addModuleVolume = ({ key, id, slotId, houseKey, moduleId, isEmpty = false, defaultHouseModuleId = null, label, tier = 'room', parentId = null, x0, x1, y0, y1, z0, z1 }) => {
@@ -822,6 +950,7 @@ export function createHolodeckBuilder() {
         virtualLights,
         primitives,
         addBox,
+        addRampZ,
         addCyl,
         addGlass,
         addSwingDoor,

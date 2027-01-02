@@ -77,7 +77,7 @@ export function planCityBlocks(c) {
     if (c && c.layoutStyle === 'master_terraces') {
         return planMasterTerraceCity(c);
     }
-    if (c && c.layoutStyle && c.layoutStyle !== DEFAULT_CITY_STYLE) {
+    if (c && c.layoutStyle && c.layoutStyle !== 'classic_grid') {
         return planStyledCityBlocks(c);
     }
     if (c) {

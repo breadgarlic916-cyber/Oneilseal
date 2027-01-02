@@ -27,7 +27,7 @@ import {
     buildAptFloor2Ring,
     buildAptRooftopSkyGarden
 } from './overwalkAptSuites.js';
-import { addOverwalkOuterGuardrails } from './overwalkOuterGuardrails.js';
+import { addOverwalkExteriorRamps, addOverwalkOuterGuardrails } from './overwalkOuterGuardrails.js';
 
 export function buildTierLApartmentBlockStage(api, opts = {}) {
     const H = createHolodeckBuilder();
@@ -94,17 +94,9 @@ export function buildTierLApartmentBlockStage(api, opts = {}) {
     buildAptUnderBlockGarage(H);
 
     // =========================================================================
-    // 3. EXTERIOR 24-STEP PUBLIC OVERWALK STAIRS + 2 SEAMLESS MITERED BALUSTRADES
+    // 3. EXTERIOR SMOOTH PUBLIC OVERWALK RAMPS + 2 SEAMLESS MITERED BALUSTRADES
     // =========================================================================
-    for (let s = 0; s < 24; s++) {
-        const topY = 0.32 + (s + 1) * 0.195;
-        H.addBox(-47.065, 0.32, -2.19 - s * 0.38, 2.13, topY - 0.32, 0.38, '#d6cfc2', true);
-        H.addBox( 47.065, 0.32,  2.19 + s * 0.38, 2.13, topY - 0.32, 0.38, '#d6cfc2', true);
-    }
-    H.addBox(-47.10, 4.76, -12.37, 2.20, 0.24, 2.50, '#d8d0c0', true);
-    H.addBox(-47.92, 0.32, -13.34, 0.36, 4.44, 0.36, '#64748b', true);
-    H.addBox( 47.10, 4.76,  12.37, 2.20, 0.24, 2.50, '#d8d0c0', true);
-    H.addBox( 47.92, 0.32,  13.34, 0.36, 4.44, 0.36, '#64748b', true);
+    addOverwalkExteriorRamps(H, { mode: 'standard' });
 
     // =========================================================================
     // 4. DISJOINT 7-SLAB LEVEL 2 OVERWALK DECK (`92 × 60 m`, `y = 4.76..5.00 m`)

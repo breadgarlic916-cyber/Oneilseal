@@ -18,7 +18,7 @@ import { planCityBlocks } from '../cityPlan.js';
 import { buildCity, disposeCity, refreshCityYardSigns } from '../cities.js';
 import { preloadBuildingInterior } from '../interiors.js';
 import { assignStarterApartment, reconcileOwnedHomesForCity } from '../ownership.js';
-import { getCityStyle } from './registry.js';
+import { getCityStyle, DEFAULT_CITY_STYLE } from './registry.js';
 import { showToast } from '../../ui/hud.js';
 
 /**
@@ -179,7 +179,7 @@ export function applyCityLayoutStyle(c, styleId) {
     if (!c) return false;
     const style = getCityStyle(styleId);
     if (!style) return false;
-    if ((c.layoutStyle || 'classic_grid') === style.id) {
+    if ((c.layoutStyle || DEFAULT_CITY_STYLE) === style.id) {
         showToast(`City is already using ${style.name}`);
         return false;
     }

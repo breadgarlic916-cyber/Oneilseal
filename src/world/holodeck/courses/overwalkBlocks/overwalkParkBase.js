@@ -7,7 +7,7 @@
  * for Sim 3 • Module 10: Tier L Overwalk Sanctuary Park Block (`92 × 60 m`)
  */
 
-import { addOverwalkOuterGuardrails } from './overwalkOuterGuardrails.js';
+import { addOverwalkExteriorRamps, addOverwalkOuterGuardrails } from './overwalkOuterGuardrails.js';
 
 export function addParkStreetAndShell(H, bridgePorts = null) {
     H.withZone('street_level', () => {
@@ -96,19 +96,10 @@ export function addParkStreetAndShell(H, bridgePorts = null) {
     }
 
     // =========================================================================
-    // EXTERIOR 24-STEP PUBLIC OVERWALK STAIRS (`0.32 → 5.00 m`)
-    // West Stair (`z = +14.00..+23.12`, climbs South) & East Stair (`z = -14.00..-23.12`, climbs North)
+    // EXTERIOR SMOOTH PUBLIC OVERWALK RAMPS (`0.32 → 5.00 m`)
+    // West Ramp (`z = +14.00..+23.12`, climbs South) & East Ramp (`z = -14.00..-23.12`, climbs North)
     // =========================================================================
-    for (let s = 0; s < 24; s++) {
-        const topY = 0.32 + (s + 1) * 0.195;
-        H.addBox(-47.065, 0.32,  14.19 + s * 0.38, 2.13, topY - 0.32, 0.38, '#d6cfc2', true);
-        H.addBox( 47.065, 0.32, -14.19 - s * 0.38, 2.13, topY - 0.32, 0.38, '#d6cfc2', true);
-    }
-    // Top Landings (`z = +23.12..+25.62` on West, `z = -25.62..-23.12` on East) + Grounded Corner Piers
-    H.addBox(-47.10, 4.76,  24.37, 2.20, 0.24, 2.50, '#d8d0c0', true);
-    H.addBox(-47.92, 0.32,  25.34, 0.36, 4.44, 0.36, '#64748b', true);
-    H.addBox( 47.10, 4.76, -24.37, 2.20, 0.24, 2.50, '#d8d0c0', true);
-    H.addBox( 47.92, 0.32, -25.34, 0.36, 4.44, 0.36, '#64748b', true);
+    addOverwalkExteriorRamps(H, { mode: 'park' });
 
     // =========================================================================
     // LEVEL 2 OVERWALK PROMENADE RING (`4.10 m` wide, `y = 4.76..5.00 m`, strictly disjoint corners)

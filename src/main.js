@@ -127,10 +127,15 @@ function spawnPlayerInCityApartment() {
         const facing = cityHall.facing || 1;
         const rc = Math.cos(rot);
         const rs = Math.sin(rot);
-        const frontDist = 40.0; // Clear travertine forecourt between twin reflecting pools, facing grand stairs
+        const isOverwalkHall = cityHall.overwalkModuleId === 'm8_city_hall';
+        const frontDist = isOverwalkHall ? 22.5 : 40.0; // Overwalk +5.0 m Ceremonial Promenade vs Classic travertine forecourt
         const lz = frontDist * facing;
         const spawnS = originS - lz * rs;
         const spawnZ = originZ + lz * rc;
+
+        if (isOverwalkHall) {
+            preloadBuildingInterior(cityHall);
+        }
 
         player.cylinder = startCity.cyl;
         player.theta = startCity.thv + spawnS / CONFIG.RADIUS;
@@ -143,11 +148,17 @@ function spawnPlayerInCityApartment() {
         player.onGround = true;
 
         const baseH = (startCity.baseH || 0) + (cityHall.elevOff || 0);
-        const supH = getSupportHeight(player.theta, player.z, baseH + 1.0, 0.42);
         const gAt = groundAt(player.theta, player.z);
-        player.h = Math.max(0, supH - gAt);
+        if (isOverwalkHall) {
+            player.h = Math.max(0, (baseH + 5.04) - gAt);
+        } else {
+            const supH = getSupportHeight(player.theta, player.z, baseH + 1.0, 0.42);
+            player.h = Math.max(0, supH - gAt);
+        }
 
-        showToast('DEV SPAWN • City Hall Civic Plaza (Library & Civic District nearby)');
+        showToast(isOverwalkHall
+            ? 'DEV SPAWN • Overwalk City Hall Civic Plaza (Library & Civic District nearby)'
+            : 'DEV SPAWN • City Hall Civic Plaza (Library & Civic District nearby)');
         return;
     }
 

@@ -12,7 +12,7 @@ import { riverS, sstep, vnoise } from '../../math.js';
 import { sampleCityElevGrid } from './siteGrading.js';
 import { sampleMasterTerraceElev } from './masterPlanner/terraceGrading.js';
 
-export const DEFAULT_CITY_STYLE = 'classic_grid';
+export const DEFAULT_CITY_STYLE = 'overwalk_city';
 
 const CITY_STYLES = new Map();
 
@@ -42,7 +42,7 @@ export function getAllCityStyles() {
  */
 export function getCityElevationAt(c, s, z) {
     const baseH = c && c.baseH != null ? c.baseH : 8.0;
-    if (!c || !c.layoutStyle || c.layoutStyle === DEFAULT_CITY_STYLE) return baseH;
+    if (!c || !c.layoutStyle || c.layoutStyle === 'classic_grid' || c.layoutStyle === 'overwalk_city') return baseH;
 
     const dx = s - c.sc;
     const dz = z - c.zc;
@@ -128,21 +128,8 @@ export function computeRawCityElevOff(c, x, y) {
 }
 
 /* ============================================================================
- * BUILT-IN CITY LAYOUT STYLES (2-CITY LINEUP: DEFAULT STARTING + THE OVERWALK)
+ * BUILT-IN CITY LAYOUT STYLES (2-CITY LINEUP: THE OVERWALK [DEFAULT] + CLASSIC)
  * ============================================================================ */
-
-registerCityStyle('classic_grid', {
-    name: 'Default Starting City',
-    shortName: 'Default City',
-    tagline: 'Original flat +8.0 m orbital grid with classic blocks, neighborhood parks, central roundabout & concrete canal quays.',
-    streetSummary: 'Orthogonal 104×128 m Grid',
-    elevationSummary: 'Flat (+8.0 m)',
-    parkSummary: 'Oval Neighborhood Parks',
-    canalSummary: 'Concrete Quays & Grid Bridges',
-    canalStyle: 'concrete',
-    accent: '#38bdf8',
-    badgeClass: 'bg-sky-500/20 text-sky-200 border-sky-400/40'
-});
 
 registerCityStyle('overwalk_city', {
     name: 'The Overwalk City',
@@ -155,4 +142,17 @@ registerCityStyle('overwalk_city', {
     canalStyle: 'esplanade',
     accent: '#34d399',
     badgeClass: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/45'
+});
+
+registerCityStyle('classic_grid', {
+    name: 'Classic Starting City',
+    shortName: 'Classic City',
+    tagline: 'Original flat +8.0 m orbital grid with classic blocks, neighborhood parks, central roundabout & concrete canal quays.',
+    streetSummary: 'Orthogonal 104×128 m Grid',
+    elevationSummary: 'Flat (+8.0 m)',
+    parkSummary: 'Oval Neighborhood Parks',
+    canalSummary: 'Concrete Quays & Grid Bridges',
+    canalStyle: 'concrete',
+    accent: '#38bdf8',
+    badgeClass: 'bg-sky-500/20 text-sky-200 border-sky-400/40'
 });

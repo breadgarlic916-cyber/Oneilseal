@@ -109,7 +109,7 @@ export function openMunicipalStyleUI(city) {
     openDevicePanel({
         id: 'municipal_city_style',
         title: 'City Hall Room 1B — City Selection Studio',
-        subtitle: 'Preview & Switch Live Between Default Starting City and The Overwalk City',
+        subtitle: 'Preview & Switch Live Between The Overwalk City and Classic Starting City',
         widthClass: 'max-w-5xl',
         buildBody: (container) => {
             statusEl = document.createElement('div');

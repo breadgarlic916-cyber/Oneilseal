@@ -15,6 +15,7 @@ import { DATUM } from './terrain.js';
 import { planValleyHydrology } from './hydrologyPlan.js';
 import { planCityBlocks } from './cityPlan.js';
 import { planCitySupermarket } from './citySupermarket.js';
+import { DEFAULT_CITY_STYLE } from './cityStyles/registry.js';
 import {
     MACRO_CONST,
     cityWorldSignedRimDist,
@@ -304,6 +305,7 @@ export function planValleys(seed, cyl) {
                 cyl, v, rs, r,
                 rx, ry,
                 isOval: true,
+                layoutStyle: DEFAULT_CITY_STYLE,
                 windowTunnelOverride: distToWindow < MACRO_CONST.WINDOW_RIVER_SETBACK,
                 tier: 3,
                 tierRadii: [t1R, t2R, t3R],
