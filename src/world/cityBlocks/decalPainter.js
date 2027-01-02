@@ -780,10 +780,10 @@ export function buildCityDecalTiles(c, grp, { blockPaintList, cityChargerPads = 
                 ctx.fillStyle = '#000';
                 for (let pk = 0; pk < c.overwalkParkBasins.length; pk++) {
                     const pb = c.overwalkParkBasins[pk];
-                    // Expand cutout by +0.6 m (strictly inside the 4.10 m concrete perimeter walls)
-                    // so bilinear canvas edge filtering never leaves a fringe inside the sunken basin!
-                    const hw = pb.hw + 0.6;
-                    const hd = pb.hd + 0.6;
+                    // Expand cutout by +2.4 m (still 1.70 m strictly inside the 4.10 m concrete perimeter walls)
+                    // so bilinear + mipmap filtering on the 1536 px decal canvas NEVER bleeds a fringe inside the park!
+                    const hw = pb.hw + 2.4;
+                    const hd = pb.hd + 2.4;
                     ctx.fillRect(pb.bx - hw, pb.by - hd, hw * 2, hd * 2);
                 }
                 ctx.globalCompositeOperation = 'source-over';

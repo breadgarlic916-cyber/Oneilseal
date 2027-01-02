@@ -213,7 +213,15 @@ function findNearestEInteraction() {
         }
         for (const door of entry.doors) {
             if (Math.abs(pl.y - door.y0) > 2.2) continue;
-            const d = Math.hypot(pl.x - door.lx, pl.z - door.lz);
+            let dx = pl.x - door.lx;
+            let dz = pl.z - door.lz;
+            // For wide roll-up overhead garage doors, measure distance to the nearest point along the full door face
+            if (door.isOverhead && door.width > 2.5) {
+                const halfSpan = Math.max(0, door.width * 0.5 - 0.4);
+                if (door.alongX) dx = Math.max(0, Math.abs(dx) - halfSpan);
+                else dz = Math.max(0, Math.abs(dz) - halfSpan);
+            }
+            const d = Math.hypot(dx, dz);
             if (d < bestDoorDist) {
                 bestDoorDist = d;
                 bestDoor = { kind: 'door', entry, door };

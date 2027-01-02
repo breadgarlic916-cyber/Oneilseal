@@ -30,6 +30,7 @@
             <div><span class="text-slate-400">TIME:</span> <span id="hud-time" class="text-white">10:00</span></div>
             <div><span class="text-slate-400">BALANCE:</span> <span id="hud-money" class="text-emerald-300 font-semibold">250 Aero</span></div>
             <div><span class="text-slate-400">LOADS:</span> <span id="hud-loads" class="text-amber-300 font-semibold">0</span></div>
+            <div id="hud-module-row" class="hidden col-span-2 truncate"><span class="text-slate-400">MODULE:</span> <span id="hud-module" class="text-sky-300 font-semibold">None</span></div>
         </div>
         <div class="mt-2 pt-2 border-t border-slate-700/60 text-[10px] text-slate-400 flex justify-between">
             <span>L: 32 km &bull; Ø: 8 km</span>
@@ -37,30 +38,48 @@
         </div>
     </div>
 
-    <!-- Top-Right Quick Actions -->
-    <div class="fixed top-4 right-4 z-20 flex flex-col gap-2 items-end">
-        <button id="btn-swap-cyl" class="hud-panel hover:bg-sky-600/40 active:scale-95 transition px-3 py-2 rounded-lg text-xs font-semibold text-sky-200 border border-sky-400/30 cursor-pointer flex items-center gap-1.5">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg>
-            <span>Cross Cap to Cyl B</span>
+    <!-- Top-Right Collapsible Quick Actions Menu -->
+    <div id="hud-top-right" class="fixed top-4 right-4 z-20 flex flex-col gap-2 items-end">
+        <button id="btn-hud-menu-open" type="button" tabindex="-1" class="hud-panel hover:bg-sky-600/40 active:scale-95 transition px-3.5 py-2 rounded-lg text-xs font-semibold text-sky-200 border border-sky-400/35 cursor-pointer flex items-center gap-1.5">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
+            <span>Menu</span>
         </button>
-        <button id="btn-speed-toggle" class="hud-panel hover:bg-emerald-600/40 active:scale-95 transition px-3 py-2 rounded-lg text-xs font-semibold text-emerald-200 border border-emerald-400/30 cursor-pointer">
-            Mode: Walk (4.2 m/s)
-        </button>
-        <button id="btn-view-mode" class="hud-panel hover:bg-amber-600/40 active:scale-95 transition px-3 py-2 rounded-lg text-xs font-semibold text-amber-200 border border-amber-400/30 cursor-pointer">
-            View: Inside (1.7m)
-        </button>
-        <button id="btn-night" class="hud-panel hover:bg-indigo-600/40 active:scale-95 transition px-3 py-2 rounded-lg text-xs font-semibold text-indigo-200 border border-indigo-400/30 cursor-pointer">
-            Switch to Night (N)
-        </button>
-        <button id="btn-time" class="hud-panel hover:bg-slate-600/40 active:scale-95 transition px-3 py-2 rounded-lg text-xs font-semibold text-slate-200 border border-slate-400/30 cursor-pointer">
-            Clock 10:00 &bull; 1x
-        </button>
-        <button id="btn-goto-dc" class="hud-panel hover:bg-cyan-600/40 active:scale-95 transition px-3 py-2 rounded-lg text-xs font-semibold text-cyan-200 border border-cyan-400/30 cursor-pointer">
-            Go to Dist. Center
-        </button>
-        <button id="btn-beacons" class="hud-panel hover:bg-teal-600/40 active:scale-95 transition px-3 py-2 rounded-lg text-xs font-semibold text-teal-200 border border-teal-400/30 cursor-pointer">
-            Beacons: Truck Only (M)
-        </button>
+        <div id="hud-quick-actions" class="hidden flex-col gap-2 items-end">
+            <div id="hud-actions-list" class="flex flex-col gap-2 items-end">
+                <button id="btn-swap-cyl" type="button" tabindex="-1" class="hud-panel hover:bg-sky-600/40 active:scale-95 transition px-3 py-2 rounded-lg text-xs font-semibold text-sky-200 border border-sky-400/30 cursor-pointer flex items-center gap-1.5">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg>
+                    <span>Cross Cap to Cyl B</span>
+                </button>
+                <button id="btn-speed-toggle" type="button" tabindex="-1" class="hud-panel hover:bg-emerald-600/40 active:scale-95 transition px-3 py-2 rounded-lg text-xs font-semibold text-emerald-200 border border-emerald-400/30 cursor-pointer">
+                    Mode: Walk (4.2 m/s)
+                </button>
+                <button id="btn-view-mode" type="button" tabindex="-1" class="hud-panel hover:bg-amber-600/40 active:scale-95 transition px-3 py-2 rounded-lg text-xs font-semibold text-amber-200 border border-amber-400/30 cursor-pointer">
+                    View: Inside (1.7m)
+                </button>
+                <button id="btn-night" type="button" tabindex="-1" class="hud-panel hover:bg-indigo-600/40 active:scale-95 transition px-3 py-2 rounded-lg text-xs font-semibold text-indigo-200 border border-indigo-400/30 cursor-pointer">
+                    Switch to Night (N)
+                </button>
+                <button id="btn-time" type="button" tabindex="-1" class="hud-panel hover:bg-slate-600/40 active:scale-95 transition px-3 py-2 rounded-lg text-xs font-semibold text-slate-200 border border-slate-400/30 cursor-pointer">
+                    Clock 10:00 &bull; 1x
+                </button>
+                <button id="btn-goto-dc" type="button" tabindex="-1" class="hud-panel hover:bg-cyan-600/40 active:scale-95 transition px-3 py-2 rounded-lg text-xs font-semibold text-cyan-200 border border-cyan-400/30 cursor-pointer">
+                    Go to Dist. Center
+                </button>
+                <button id="btn-beacons" type="button" tabindex="-1" class="hud-panel hover:bg-teal-600/40 active:scale-95 transition px-3 py-2 rounded-lg text-xs font-semibold text-teal-200 border border-teal-400/30 cursor-pointer">
+                    Beacons: Truck Only (M)
+                </button>
+                <button id="btn-module-explore" type="button" tabindex="-1" class="hud-panel hover:bg-sky-600/40 active:scale-95 transition px-3 py-2 rounded-lg text-xs font-semibold text-slate-200 border border-slate-400/30 cursor-pointer">
+                    Module Explore: OFF
+                </button>
+                <button id="btn-edit-module" type="button" tabindex="-1" class="hidden hud-panel hover:bg-amber-600/40 active:scale-95 transition px-3 py-2 rounded-lg text-xs font-semibold text-amber-200 border border-amber-400/40 cursor-pointer">
+                    Edit Module
+                </button>
+            </div>
+            <button id="btn-hud-menu-close" type="button" tabindex="-1" class="hud-panel hover:bg-rose-600/35 active:scale-95 transition px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-200 border border-slate-400/35 cursor-pointer flex items-center gap-1.5">
+                <span>Close</span>
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"/></svg>
+            </button>
+        </div>
     </div>
 
     <!-- Electric Semi-Truck & Dispatch HUD (Visible during Logistics Mode) -->

@@ -22,6 +22,8 @@ export function createHolodeckBuilder() {
     let inPortalBuild = false;
     const colliders = [];
     const triggers = [];
+    const doors = [];
+    const moduleVolumes = [];
     const disposables = [];
     const virtualLights = [];
     const primitives = [];
@@ -615,6 +617,197 @@ export function createHolodeckBuilder() {
         }
     };
 
+    /**
+     * Add a framed, hinged swinging interior door inside a wall cutout opening (`x, y0, z`).
+     * The door leaf & handle sit inside a `THREE.Group` pivot so live Overwalk City can swing it
+     * interactively via `[E]` while `optimizeStaticZones()` keeps the pivot untouched!
+     */
+    const addSwingDoor = ({
+        x, y0, z,
+        width = 1.30, height = 2.35, wallThick = 0.14,
+        alongX = true, swingSign = 1,
+        label = 'Bedroom Door',
+        leafColor = '#8b5e3c', frameColor = '#5c4028', handleColor = '#d4af37',
+        slotId = null, moduleId = null
+    }) => {
+        const frameT = 0.055;
+        const frameD = wallThick + 0.04;
+        const eps = 0.003;
+        const innerW = Math.max(0.50, width - frameT * 2 - eps * 2);
+        const innerH = Math.max(1.80, height - frameT - eps);
+        const leafClearY = 0.032; // Clears +31 mm hardwood flooring cleanly (zero z-fighting!)
+        const leafW = innerW - 0.016;
+        const leafH = innerH - leafClearY - 0.012;
+        const leafThick = 0.052;
+
+        // 3-piece interior wood door casing strictly inside the opening (0 wall face overlap!)
+        if (alongX) {
+            const jOff = width * 0.5 - frameT * 0.5 - eps;
+            addBox(x - jOff, y0 + leafClearY, z, frameT, height - leafClearY - eps, frameD, frameColor, false);
+            addBox(x + jOff, y0 + leafClearY, z, frameT, height - leafClearY - eps, frameD, frameColor, false);
+            addBox(x, y0 + height - frameT - eps, z, innerW, frameT, frameD, frameColor, false);
+        } else {
+            const jOff = width * 0.5 - frameT * 0.5 - eps;
+            addBox(x, y0 + leafClearY, z - jOff, frameD, height - leafClearY - eps, frameT, frameColor, false);
+            addBox(x, y0 + leafClearY, z + jOff, frameD, height - leafClearY - eps, frameT, frameColor, false);
+            addBox(x, y0 + height - frameT - eps, z, frameD, frameT, innerW, frameColor, false);
+        }
+
+        // Hinged door leaf + dual-sided recessed brass lever handle
+        const pivot = new THREE.Group();
+        pivot.name = `door_pivot_${slotId || 'room'}`;
+        const leafMat = getMat(leafColor, { rough: 0.72, metal: 0.06, textureSpec: false });
+        const handleMat = getMat(handleColor, { rough: 0.28, metal: 0.78, textureSpec: false });
+        const leafGeo = trackGeo(new THREE.BoxGeometry(
+            alongX ? leafW : leafThick,
+            leafH,
+            alongX ? leafThick : leafW
+        ));
+        const leafMesh = new THREE.Mesh(leafGeo, leafMat);
+        leafMesh.frustumCulled = false;
+
+        const handleGeo = trackGeo(new THREE.BoxGeometry(
+            alongX ? 0.14 : (leafThick + 0.08),
+            0.045,
+            alongX ? (leafThick + 0.08) : 0.14
+        ));
+        const handleMesh = new THREE.Mesh(handleGeo, handleMat);
+        handleMesh.frustumCulled = false;
+
+        if (alongX) {
+            pivot.position.set(x - leafW * 0.5, y0 + leafClearY, z);
+            leafMesh.position.set(leafW * 0.5, leafH * 0.5, 0);
+            handleMesh.position.set(leafW - 0.16, 0.98, 0);
+        } else {
+            pivot.position.set(x, y0 + leafClearY, z - leafW * 0.5);
+            leafMesh.position.set(0, leafH * 0.5, leafW * 0.5);
+            handleMesh.position.set(0, 0.98, leafW - 0.16);
+        }
+        pivot.add(leafMesh, handleMesh);
+        activeParent.add(pivot);
+
+        doors.push({
+            lx: x,
+            lz: z,
+            y0,
+            width,
+            height,
+            wallThick,
+            alongX,
+            swingSign,
+            isExterior: Boolean(slotId === 'front_door'),
+            label,
+            pivot,
+            slotId,
+            moduleId
+        });
+        return pivot;
+    };
+
+    /**
+     * Add a functional roll-up sectional overhead garage door (animates smoothly upward in
+     * `interiors.js` via `isOverhead`, `overheadBaseY`, and `overheadTravel` with dynamic collision).
+     */
+    const addOverheadDoor = ({
+        x, y0, z, width = 8.62, height = 3.24, thickness = 0.16, alongX = true,
+        label = 'Garage Door', panelColor = '#1e293b', ribColor = '#475569',
+        slotId = 'garage_bay', moduleId = null
+    }) => {
+        const pivot = new THREE.Group();
+        pivot.name = `overhead_door_${slotId || 'garage'}`;
+        pivot.position.set(x, y0, z);
+
+        const bodyMat = getMat(panelColor, { rough: 0.58, metal: 0.24, textureSpec: false });
+        const ribMat  = getMat(ribColor,   { rough: 0.48, metal: 0.35, textureSpec: false });
+        const winMat  = getMat('#64748b',  { rough: 0.22, metal: 0.45, textureSpec: false });
+
+        const bodyGeo = trackGeo(new THREE.BoxGeometry(
+            alongX ? width : thickness,
+            height,
+            alongX ? thickness : width
+        ));
+        const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
+        bodyMesh.position.set(0, height * 0.5, 0);
+        bodyMesh.frustumCulled = false;
+        pivot.add(bodyMesh);
+
+        // Horizontal sectional panel ribs on both exterior & interior faces (zero z-fighting!)
+        const ribGeo = trackGeo(new THREE.BoxGeometry(
+            alongX ? (width - 0.18) : (thickness + 0.04),
+            0.055,
+            alongX ? (thickness + 0.04) : (width - 0.18)
+        ));
+        for (let ry = 0.54; ry < height - 0.30; ry += 0.54) {
+            const rib = new THREE.Mesh(ribGeo, ribMat);
+            rib.position.set(0, ry, 0);
+            rib.frustumCulled = false;
+            pivot.add(rib);
+        }
+
+        // Upper frosted glass transom lites along the top panel section
+        const liteCount = Math.max(2, Math.floor(width / 1.55));
+        const liteW = (width - 0.60) / liteCount - 0.16;
+        const liteGeo = trackGeo(new THREE.BoxGeometry(
+            alongX ? liteW : (thickness + 0.03),
+            0.34,
+            alongX ? (thickness + 0.03) : liteW
+        ));
+        for (let li = 0; li < liteCount; li++) {
+            const u = -width * 0.5 + 0.30 + (li + 0.5) * ((width - 0.60) / liteCount);
+            const lite = new THREE.Mesh(liteGeo, winMat);
+            lite.position.set(alongX ? u : 0, height - 0.36, alongX ? 0 : u);
+            lite.frustumCulled = false;
+            pivot.add(lite);
+        }
+
+        activeParent.add(pivot);
+        doors.push({
+            lx: x,
+            lz: z,
+            y0,
+            width,
+            height,
+            wallThick: thickness + 0.10,
+            alongX,
+            swingSign: 1,
+            isOverhead: true,
+            overheadBaseY: y0,
+            overheadTravel: Math.max(0.5, height - 0.24),
+            isExterior: true,
+            label,
+            pivot,
+            slotId,
+            moduleId
+        });
+        return pivot;
+    };
+
+    /**
+     * Register a 3D architectural module bounding volume (used by Module Explore outlines & HUD).
+     */
+    const addModuleVolume = ({ key, id, slotId, houseKey, moduleId, isEmpty = false, defaultHouseModuleId = null, label, tier = 'room', parentId = null, x0, x1, y0, y1, z0, z1 }) => {
+        const vol = {
+            key: key || `${parentId ? parentId + ':' : ''}${id || moduleId}`,
+            id: id || moduleId,
+            slotId: slotId || id || moduleId,
+            houseKey: houseKey || parentId || id,
+            moduleId: moduleId != null ? moduleId : null,
+            isEmpty: Boolean(isEmpty),
+            defaultHouseModuleId,
+            label: label || id || moduleId,
+            tier,
+            parentId,
+            x0: Math.min(x0, x1),
+            x1: Math.max(x0, x1),
+            y0: Math.min(y0, y1),
+            y1: Math.max(y0, y1),
+            z0: Math.min(z0, z1),
+            z1: Math.max(z0, z1)
+        };
+        moduleVolumes.push(vol);
+        return vol;
+    };
+
     return {
         get baseFloorY() { return baseFloorY; },
         group,
@@ -623,12 +816,17 @@ export function createHolodeckBuilder() {
         optimizeStaticZones,
         colliders,
         triggers,
+        doors,
+        moduleVolumes,
         disposables,
         virtualLights,
         primitives,
         addBox,
         addCyl,
         addGlass,
+        addSwingDoor,
+        addOverheadDoor,
+        addModuleVolume,
         addGuardrailPath,
         addStairRail,
         addHolodeckFloor,

@@ -40,6 +40,7 @@ import { assignStarterApartment } from './world/ownership.js';
 import { updateHomeBeacon } from './world/homeBeacon.js';
 import { updateWeather } from './world/weather.js';
 import { updateGroundWetness } from './world/groundWetness.js';
+import { updateModuleExplorer } from './world/architecture/moduleExplorer.js';
 import { updateWorldStreaming } from './world/streaming.js';
 import {
     isBlocked3D,
@@ -293,6 +294,7 @@ function animate() {
     if (holodeck.active && holodeck.scene) {
         updateCursorMode();
         updateHolodeck(dt);
+        updateModuleExplorer();
         world.renderer.render(holodeck.scene, world.camera);
         return;
     }
@@ -512,6 +514,7 @@ function animate() {
     updateWeather(dt);
     updateGroundWetness(dt);
     updateTelemetryHud();
+    updateModuleExplorer();
     world.renderer.render(world.scene, world.camera);
 }
 

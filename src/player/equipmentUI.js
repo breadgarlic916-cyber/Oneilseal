@@ -401,6 +401,7 @@ export function initEquipmentUI() {
         hudBtn = document.createElement('button');
         hudBtn.id = 'btn-equipment';
         hudBtn.type = 'button';
+        hudBtn.tabIndex = -1;
         hudBtn.className = anchor.className;
         hudBtn.classList.remove('border-emerald-400/60', 'text-emerald-200');
         hudBtn.textContent = 'Gear (P)';

@@ -39,8 +39,18 @@ export function applyDevModeUI(dom) {
     toggleEl(dom.btnViewMode, DEV_CONFIG.allowExteriorOrbit);
     toggleEl(dom.btnSpeedToggle, DEV_CONFIG.allowSpeedCheat);
     toggleEl(dom.btnNight, DEV_CONFIG.allowTimeSkip);
-    toggleEl(dom.btnTime, DEV_CONFIG.allowTimeSkip);
     toggleEl(dom.btnGotoDc, DEV_CONFIG.allowGotoDC);
+
+    // Clock stays visible in BOTH normal & dev modes, while changing time speed is strictly DEV_MODE only!
+    if (dom.btnTime) {
+        dom.btnTime.style.display = '';
+        dom.btnTime.disabled = !DEV_CONFIG.allowTimeSkip;
+        dom.btnTime.classList.toggle('cursor-pointer', DEV_CONFIG.allowTimeSkip);
+        dom.btnTime.classList.toggle('hover:bg-slate-600/40', DEV_CONFIG.allowTimeSkip);
+        dom.btnTime.classList.toggle('active:scale-95', DEV_CONFIG.allowTimeSkip);
+        dom.btnTime.classList.toggle('cursor-default', !DEV_CONFIG.allowTimeSkip);
+        dom.btnTime.classList.toggle('pointer-events-none', !DEV_CONFIG.allowTimeSkip);
+    }
 
     // Subtle DEV badge in top-right HUD when DEV_MODE is active
     let badge = document.getElementById('dev-mode-badge');

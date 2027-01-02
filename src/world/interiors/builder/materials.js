@@ -403,7 +403,9 @@ export function disposeInteriorGroup(grp) {
             o.dispose && o.dispose();
         } else if (o.isMesh) {
             if (o.geometry && o.geometry !== M.boxGeo && o.geometry !== M.cylGeo) o.geometry.dispose();
-            if (o.material && !sharedSet.has(o.material)) o.material.dispose();
+            if (o.material && !sharedSet.has(o.material) && !(o.material.userData && o.material.userData.shared)) {
+                o.material.dispose();
+            }
         }
     });
 }

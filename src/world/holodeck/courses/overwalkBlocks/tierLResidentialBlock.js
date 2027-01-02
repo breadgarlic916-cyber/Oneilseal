@@ -13,8 +13,44 @@
 
 import { createHolodeckBuilder } from '../../holodeckBuilder.js';
 import { createSemiMesh, createTrailerMesh } from '../../../../vehicles/semiMeshes.js';
-import { addExteriorOverwalkHouse, addWalkInOverwalkHouse } from './overwalkTwoStoryHouse.js';
 import { addOverwalkOuterGuardrails } from './overwalkOuterGuardrails.js';
+import {
+    OVERWALK_HOUSE_MODULE_IDS,
+    resolveHouseMirrorX,
+    buildHouseModuleAtSlot
+} from '../../../architecture/houseModules/overwalkHouseModules.js';
+
+export const RESIDENTIAL_BLOCK_LOTS = Object.freeze([
+    Object.freeze({ houseKey: 'houseN1', lotCode: 'LOT N1', bayCode: 'BAY N1', label: 'HOUSE N1 • FULL 2-STORY WALK-IN', offsetX: -23.4, sZ: -1, facing: 'south', defaultModId: OVERWALK_HOUSE_MODULE_IDS.CLASSIC,          accentCol: '#f59e0b' }),
+    Object.freeze({ houseKey: 'houseN2', lotCode: 'LOT N2', bayCode: 'BAY N2', label: 'HOUSE N2 • FULL 2-STORY WALK-IN', offsetX:   0.0, sZ: -1, facing: 'south', defaultModId: OVERWALK_HOUSE_MODULE_IDS.CLASSIC,          accentCol: '#34d399' }),
+    Object.freeze({ houseKey: 'houseN3', lotCode: 'LOT N3', bayCode: 'BAY N3', label: 'HOUSE N3 • FULL 2-STORY WALK-IN', offsetX:  23.4, sZ: -1, facing: 'south', defaultModId: OVERWALK_HOUSE_MODULE_IDS.CLASSIC,          accentCol: '#38bdf8' }),
+    Object.freeze({ houseKey: 'houseS1', lotCode: 'LOT S1', bayCode: 'BAY S1', label: 'HOUSE S1 • FULL 2-STORY WALK-IN', offsetX: -23.4, sZ:  1, facing: 'north', defaultModId: OVERWALK_HOUSE_MODULE_IDS.CLASSIC_MIRRORED, accentCol: '#38bdf8' }),
+    Object.freeze({ houseKey: 'houseS2', lotCode: 'LOT S2', bayCode: 'BAY S2', label: 'HOUSE S2 • FULL 2-STORY WALK-IN', offsetX:   0.0, sZ:  1, facing: 'north', defaultModId: OVERWALK_HOUSE_MODULE_IDS.CLASSIC_MIRRORED, accentCol: '#34d399' }),
+    Object.freeze({ houseKey: 'houseS3', lotCode: 'LOT S3', bayCode: 'BAY S3', label: 'HOUSE S3 • FULL 2-STORY WALK-IN', offsetX:  23.4, sZ:  1, facing: 'north', defaultModId: OVERWALK_HOUSE_MODULE_IDS.CLASSIC_MIRRORED, accentCol: '#f59e0b' })
+]);
+
+function resolveLotModuleId(lot, opts) {
+    const map = opts.houseModuleIds;
+    if (map && Object.prototype.hasOwnProperty.call(map, lot.houseKey)) return map[lot.houseKey];
+    const legacyKey = `${lot.houseKey}ModuleId`;
+    if (Object.prototype.hasOwnProperty.call(opts, legacyKey)) return opts[legacyKey];
+    return lot.defaultModId;
+}
+
+function resolveLotRoomModules(lot, opts) {
+    const map = opts.houseRoomModules && opts.houseRoomModules[lot.houseKey];
+    const legacyRoom = opts[`${lot.houseKey}RoomModules`];
+    const legacyBed = opts[`${lot.houseKey}Modules`];
+    if (!map && !legacyRoom && !legacyBed) return null;
+    return { ...(legacyBed || {}), ...(legacyRoom || {}), ...(map || {}) };
+}
+
+function resolveLotItemOverrides(lot, opts) {
+    const map = opts.houseItemOverrides && opts.houseItemOverrides[lot.houseKey];
+    const legacy = opts[`${lot.houseKey}ItemOverrides`];
+    if (!map && !legacy) return null;
+    return { ...(legacy || {}), ...(map || {}) };
+}
 
 export function buildTierLResidentialBlockStage(api, opts = {}) {
     const H = createHolodeckBuilder();
@@ -131,28 +167,6 @@ export function buildTierLResidentialBlockStage(api, opts = {}) {
         H.addBox(0, 4.70, lz, 82.0, 0.06, 0.28, '#e0f2fe', false, { emissive: '#bae6fd', emissiveIntensity: 1.25 });
     }
 
-    // 4 Sealed 18.0 m Wide 2-Car Private Neighbor Bays directly under Houses N1, N3, S1, S3 (`ZERO side gaps!`)
-    for (const [bx, bz, sZ, label] of [
-        [-23.4, -11.7, -1, 'BAY N1 • WEST ESTATE (2-CAR)'],
-        [ 23.4, -11.7, -1, 'BAY N3 • EAST ESTATE (2-CAR)'],
-        [-23.4,  11.7,  1, 'BAY S1 • WEST ESTATE (2-CAR)'],
-        [ 23.4,  11.7,  1, 'BAY S3 • EAST ESTATE (2-CAR)']
-    ]) {
-        const fDir = -sZ;
-        H.addBox(bx - 9.0, 0.32, sZ * 20.7, 0.34, 4.44, 18.0, '#64748b', true);
-        H.addBox(bx + 9.0, 0.32, sZ * 20.7, 0.34, 4.44, 18.0, '#64748b', true);
-        H.addBox(bx, 0.32, bz, 0.56, 3.25, 0.36, '#475569', true);
-        for (const sDoor of [-1, 1]) {
-            const dx = bx + sDoor * 4.52;
-            H.addBox(dx, 0.32, bz, 8.62, 3.25, 0.30, '#1e293b', true);
-            for (let ry = 0.90; ry <= 3.10; ry += 0.55) {
-                H.addBox(dx, ry, bz + fDir * 0.17, 8.20, 0.05, 0.04, '#475569', false);
-            }
-        }
-        H.addBox(bx, 3.57, bz, 18.34, 1.19, 0.36, '#475569', true);
-        H.addSign(bx, 4.18, bz + fDir * 0.22, 6.2, 0.56, 0, fDir, label, 'SEALED PRIVATE DOUBLE BAY', '#94a3b8');
-    }
-
     // Side Visitor Parking & Urban Delivery Van Zone (`|x| = 36..44, |z| = 14..26`)
     for (const [vx, vz, col] of [[-39.0, -16.5, '#38bdf8'], [-39.0, -21.5, '#e2e8f0'], [39.0, 16.5, '#f59e0b']]) {
         H.addBox(vx, 0.44, vz, 4.1, 0.68, 1.88, col, true);
@@ -180,13 +194,51 @@ export function buildTierLResidentialBlockStage(api, opts = {}) {
 
     // =========================================================================
     // 4. DISJOINT LEVEL 2 OVERWALK DECK (`92 × 60 m`, `y = 4.76..5.00 m`)
-    //    Exact zero-overlap mosaic around N2 & S2 Garage Stairwells (`x = +5.00..+8.76, |z| = 20.50..25.36`)!
+    //    Adapts ALL 6 houses' garage stairwell cutouts cleanly (`+5.00..+8.76` or `-8.76..-5.00`
+    //    around each house's `offsetX`, or solid deck whenever any lot is set to `None`!)
     // =========================================================================
-    H.addBox((-46.00 + 5.00) * 0.5, 4.76, 0.00, 51.00, 0.24, 60.00, '#c8c0b2', true);
-    H.addBox((8.76 + 46.00) * 0.5,  4.76, 0.00, 37.24, 0.24, 60.00, '#c8c0b2', true);
-    H.addBox(6.88, 4.76,   0.00, 3.76, 0.24, 41.00, '#c8c0b2', true);
-    H.addBox(6.88, 4.76, -27.68, 3.76, 0.24,  4.64, '#c8c0b2', true);
-    H.addBox(6.88, 4.76,  27.68, 3.76, 0.24,  4.64, '#c8c0b2', true);
+    const resolvedLots = RESIDENTIAL_BLOCK_LOTS.map(lot => ({
+        ...lot,
+        houseModuleId: resolveLotModuleId(lot, opts),
+        roomModules: resolveLotRoomModules(lot, opts),
+        itemOverrides: resolveLotItemOverrides(lot, opts)
+    }));
+
+    const addDeckBandWithCutouts = (zMin, zMax, cutouts = []) => {
+        const zMid = (zMin + zMax) * 0.5;
+        const zLen = zMax - zMin;
+        const sorted = cutouts
+            .map(([a, b]) => [Math.min(a, b), Math.max(a, b)])
+            .sort((p, q) => p[0] - q[0]);
+        let cur = -46.00;
+        for (let i = 0; i < sorted.length; i++) {
+            const [c0, c1] = sorted[i];
+            if (c0 > cur + 0.01) {
+                H.addBox((cur + c0) * 0.5, 4.76, zMid, c0 - cur, 0.24, zLen, '#c8c0b2', true);
+            }
+            cur = Math.max(cur, c1);
+        }
+        if (46.00 > cur + 0.01) {
+            H.addBox((cur + 46.00) * 0.5, 4.76, zMid, 46.00 - cur, 0.24, zLen, '#c8c0b2', true);
+        }
+    };
+
+    const northCutouts = [];
+    const southCutouts = [];
+    for (let i = 0; i < resolvedLots.length; i++) {
+        const lot = resolvedLots[i];
+        if (!lot.houseModuleId) continue;
+        const mX = resolveHouseMirrorX(lot.houseModuleId, lot.sZ);
+        const span = [lot.offsetX + mX * 5.00, lot.offsetX + mX * 8.76];
+        if (lot.sZ < 0) northCutouts.push(span);
+        else southCutouts.push(span);
+    }
+
+    addDeckBandWithCutouts(-30.00, -25.36, []);
+    addDeckBandWithCutouts(-25.36, -20.50, northCutouts);
+    addDeckBandWithCutouts(-20.50,  20.50, []);
+    addDeckBandWithCutouts( 20.50,  25.36, southCutouts);
+    addDeckBandWithCutouts( 25.36,  30.00, []);
 
     // TWO unified, seamlessly mitered 3D Glass Balustrades (opens cleanly at live city sky-bridges!)
     addOverwalkOuterGuardrails(H, { stairMode: 'standard', bridgePorts: opts.bridgePorts || null });
@@ -239,18 +291,34 @@ export function buildTierLResidentialBlockStage(api, opts = {}) {
     H.addCyl(0, 5.36, 0, 0.48, 0.90, '#cbd5e1', false, {}, 20);
     H.addCyl(0, 6.24, 0, 0.68, 0.08, '#7dd3fc', false, { emissive: '#38bdf8', emissiveIntensity: 1.0 }, 20);
 
-    addExteriorOverwalkHouse(H, -23.4, -18.7, 18.0, 14.0,  1, '#ddd2c1', '#475569', '#f59e0b', 'HOUSE N1 • FAMILY ESTATE');
-    addExteriorOverwalkHouse(H,  23.4, -18.7, 18.0, 14.0,  1, '#d3c8b9', '#334155', '#38bdf8', 'HOUSE N3 • FAMILY ESTATE');
-    addExteriorOverwalkHouse(H, -23.4,  18.7, 18.0, 14.0, -1, '#d5cab9', '#334155', '#38bdf8', 'HOUSE S1 • FAMILY ESTATE');
-    addExteriorOverwalkHouse(H,  23.4,  18.7, 18.0, 14.0, -1, '#dcd0bf', '#475569', '#f59e0b', 'HOUSE S3 • FAMILY ESTATE');
+    // Diegetic House Lot Mailboxes for ALL 6 Lots (`N1..N3` & `S1..S3`) on each house's paved entry apron
+    // (`x = offsetX + 3.35, |z| = 9.15`: clear of porch posts & Commons lawn, persists even when lot is None!)
+    for (let i = 0; i < resolvedLots.length; i++) {
+        const lot = resolvedLots[i];
+        const mx = lot.offsetX + 3.35;
+        const mz = lot.sZ * 9.15;
+        const faceDir = -lot.sZ;
+        H.addBox(mx, 5.00, mz, 0.30, 0.08, 0.30, '#64748b', true);
+        H.addBox(mx, 5.08, mz, 0.12, 0.96, 0.12, '#334155', true);
+        H.addBox(mx, 6.04, mz, 0.30, 0.26, 0.50, '#1e293b', true);
+        H.addBox(mx, 6.06, mz + faceDir * 0.26, 0.24, 0.20, 0.03, '#cbd5e1', false);
+        H.addBox(mx + 0.17, 6.14, mz + faceDir * 0.08, 0.03, 0.20, 0.05, '#ef4444', false);
+        H.addBox(mx + 0.17, 6.30, mz + faceDir * 0.14, 0.03, 0.07, 0.11, '#ef4444', false);
+        H.addBox(mx, 5.76, mz + faceDir * 0.07, 0.18, 0.12, 0.02, '#fde68a', false, { emissive: '#f59e0b', emissiveIntensity: 0.9 });
+        H.addSign(mx, 6.46, mz + faceDir * 0.06, 0.72, 0.24, 0, faceDir, lot.lotCode, 'HOUSE MAILBOX', '#f59e0b');
+    }
+
     H.addPointLight(0, 15.0, 0, 0xfef3c7, 0.48, 56);
     });
 
     // =========================================================================
-    // 6. TWO FULL-SCALE WALK-IN 18.0 × 14.0 m TWO-STORY ESTATES (`N2` & `S2`)
+    // 6. ALL SIX FULL-SCALE WALK-IN 18.0 × 14.0 m HOUSE MODULES (`N1, N2, N3, S1, S2, S3`)
+    //    Each lot sits in its exact block position facing across the central Commons (`south` / `north`)
+    //    and owns all 13 of its internal room/space modules & typed room items!
     // =========================================================================
-    addWalkInOverwalkHouse(H, -1, 'HOUSE N2 • FULL 2-STORY WALK-IN', 'BAY N2', '#34d399', 'houseN2');
-    addWalkInOverwalkHouse(H,  1, 'HOUSE S2 • FULL 2-STORY WALK-IN', 'BAY S2', '#34d399', 'houseS2');
+    for (let hi = 0; hi < resolvedLots.length; hi++) {
+        buildHouseModuleAtSlot(H, resolvedLots[hi]);
+    }
 
     H.addPortal(-48.8, 0.32, 12.6, 'MODULE 3 • TIER L APARTMENTS', '#22d3ee', 0, -1);
     H.addTrigger('owb_m2_exit', -48.8, 12.6, 1.4, 1.4, () => api.nextStage(), true, -0.2, 2.6);
@@ -258,75 +326,67 @@ export function buildTierLResidentialBlockStage(api, opts = {}) {
 
     // =========================================================================
     // 7. SAFE VERTICAL TIER & INTERIOR ZONE VISIBILITY CULLING (`PERF-03`)
-    //    NEVER hides an enterable house interior or window-visible interior!
-    //    Only culls strictly occluded vertical tiers (garage <-> Commons) &
-    //    the opposite house's deep interior when enclosed inside one house.
+    //    Scales cleanly across ALL 6 walk-in house modules: keeps all 6 outer shells visible
+    //    while culling occluded deep interiors of the other 5 houses when inside one house!
     // =========================================================================
     const setZone = (name, vis) => {
         const z = H.zones.get(name);
         if (z && z.visible !== vis) z.visible = vis;
     };
     const updateZoneVisibility = (p) => {
-        const inHouseN2 = p.y >= 4.7 && Math.abs(p.x) <= 8.8 && p.z <= -11.9 && p.z >= -25.5;
-        const inHouseS2 = p.y >= 4.7 && Math.abs(p.x) <= 8.8 && p.z >=  11.9 && p.z <=  25.5;
-        const inGarage  = p.y < 4.55 && Math.abs(p.x) <= 45.2 && Math.abs(p.z) <= 29.4;
+        let activeHouseLot = null;
+        if (p.y >= 4.7) {
+            for (let i = 0; i < resolvedLots.length; i++) {
+                const lot = resolvedLots[i];
+                const inX = Math.abs(p.x - lot.offsetX) <= 8.8;
+                const inZ = lot.sZ < 0 ? (p.z <= -11.9 && p.z >= -25.5) : (p.z >= 11.9 && p.z <= 25.5);
+                if (inX && inZ) { activeHouseLot = lot; break; }
+            }
+        }
+        const inGarage = p.y < 4.55 && Math.abs(p.x) <= 45.2 && Math.abs(p.z) <= 29.4;
 
-        if (inHouseN2) {
-            const nearN2Stair = p.x >= 3.2 && p.z <= -18.0 && p.y < 7.8;
-            setZone('garage_interior', nearN2Stair);
+        if (activeHouseLot) {
+            const nearStair = Math.abs(p.x - activeHouseLot.offsetX) >= 3.2 && Math.abs(p.z) >= 18.0 && p.y < 7.8;
+            setZone('garage_interior', nearStair);
             setZone('street_level', false);
             setZone('commons_exterior', true);
-            setZone('houseN2_shell', true);
-            setZone('houseN2_f1_interior', true);
-            setZone('houseN2_f2_interior', true);
-            setZone('houseS2_shell', true);
-            setZone('houseS2_f1_interior', false);
-            setZone('houseS2_f2_interior', false);
-        } else if (inHouseS2) {
-            const nearS2Stair = p.x >= 3.2 && p.z >= 18.0 && p.y < 7.8;
-            setZone('garage_interior', nearS2Stair);
-            setZone('street_level', false);
-            setZone('commons_exterior', true);
-            setZone('houseS2_shell', true);
-            setZone('houseS2_f1_interior', true);
-            setZone('houseS2_f2_interior', true);
-            setZone('houseN2_shell', true);
-            setZone('houseN2_f1_interior', false);
-            setZone('houseN2_f2_interior', false);
+            for (let i = 0; i < resolvedLots.length; i++) {
+                const lot = resolvedLots[i];
+                const isMine = lot.houseKey === activeHouseLot.houseKey;
+                setZone(`${lot.houseKey}_shell`, true);
+                setZone(`${lot.houseKey}_f1_interior`, isMine);
+                setZone(`${lot.houseKey}_f2_interior`, isMine);
+            }
         } else if (inGarage) {
-            // Enable full house (shell + F1 + F2 ceiling!) as soon as player enters its private bay!
-            const inBayN2 = p.x >= -9.5 && p.x <= 9.5 && p.z <= -11.0;
-            const inBayS2 = p.x >= -9.5 && p.x <= 9.5 && p.z >=  11.0;
             setZone('garage_interior', true);
             setZone('street_level', Math.abs(p.x) >= 26);
             setZone('commons_exterior', false);
-            setZone('houseN2_shell', inBayN2);
-            setZone('houseN2_f1_interior', inBayN2);
-            setZone('houseN2_f2_interior', inBayN2);
-            setZone('houseS2_shell', inBayS2);
-            setZone('houseS2_f1_interior', inBayS2);
-            setZone('houseS2_f2_interior', inBayS2);
+            for (let i = 0; i < resolvedLots.length; i++) {
+                const lot = resolvedLots[i];
+                const inBay = Math.abs(p.x - lot.offsetX) <= 9.5 && (lot.sZ < 0 ? p.z <= -11.0 : p.z >= 11.0);
+                setZone(`${lot.houseKey}_shell`, inBay);
+                setZone(`${lot.houseKey}_f1_interior`, inBay);
+                setZone(`${lot.houseKey}_f2_interior`, inBay);
+            }
         } else if (p.y >= 4.55) {
-            // Outside on Level 2 Commons / Overwalk — entire garage below slab culled, BOTH houses 100% visible!
             setZone('garage_interior', false);
             setZone('street_level', true);
             setZone('commons_exterior', true);
-            setZone('houseN2_shell', true);
-            setZone('houseN2_f1_interior', true);
-            setZone('houseN2_f2_interior', true);
-            setZone('houseS2_shell', true);
-            setZone('houseS2_f1_interior', true);
-            setZone('houseS2_f2_interior', true);
+            for (let i = 0; i < resolvedLots.length; i++) {
+                const k = resolvedLots[i].houseKey;
+                setZone(`${k}_shell`, true);
+                setZone(`${k}_f1_interior`, true);
+                setZone(`${k}_f2_interior`, true);
+            }
         } else {
-            // Outside on Level 0/1 sunken streets — BOTH houses 100% visible through windows; garage culled on solid N/S flanks!
             setZone('street_level', true);
             setZone('commons_exterior', true);
-            setZone('houseN2_shell', true);
-            setZone('houseN2_f1_interior', true);
-            setZone('houseN2_f2_interior', true);
-            setZone('houseS2_shell', true);
-            setZone('houseS2_f1_interior', true);
-            setZone('houseS2_f2_interior', true);
+            for (let i = 0; i < resolvedLots.length; i++) {
+                const k = resolvedLots[i].houseKey;
+                setZone(`${k}_shell`, true);
+                setZone(`${k}_f1_interior`, true);
+                setZone(`${k}_f2_interior`, true);
+            }
             setZone('garage_interior', Math.abs(p.x) <= 62 && Math.abs(p.z) <= 24);
         }
     };

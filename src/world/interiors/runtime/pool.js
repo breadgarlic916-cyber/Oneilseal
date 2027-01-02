@@ -312,6 +312,7 @@ export function loadEntry(target) {
         bb: [target.originS - padS, target.originZ - padS, target.originS + padS, target.originZ + padS],
         boxes: compiled.boxes,
         doors: compiled.doors || [],
+        moduleVolumes: compiled.moduleVolumes || [],
         shutters: compiled.shutters || [],
         lumastats: compiled.lumastats || [],
         zoneLightMats: compiled.zoneLightMats || {},

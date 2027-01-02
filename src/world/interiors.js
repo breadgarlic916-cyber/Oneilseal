@@ -124,7 +124,7 @@ export function updateInteriors(dt) {
                         d.slideR.position.z = shift;
                     }
                 } else {
-                    d.pivot.rotation.y = d.anim * (Math.PI * 0.48);
+                    d.pivot.rotation.y = d.anim * (Math.PI * 0.48) * (d.swingSign || 1);
                 }
             }
         }
@@ -158,7 +158,7 @@ export function updateInteriors(dt) {
         BASEMENT_CUT_UNIFORMS.uBasementActive.value = 0.0;
     }
 
-    // Activate pixel-exact cylinder terrain cutout for the 12 nearest Sunken Sanctuary Park basins
+    // Activate pixel-exact cylinder terrain cutout for ALL Sunken Sanctuary Park basins (up to 32)
     // in Overwalk Cities so coarse cylinder land triangles NEVER protrude through `-1.80 m` parks!
     const nearParks = [];
     for (let ci = 0; ci < built.cities.length; ci++) {
@@ -175,8 +175,9 @@ export function updateInteriors(dt) {
             const ws = c.sc + pb.bx * ca - pb.by * sa;
             const wz = c.zc + pb.bx * sa + pb.by * ca;
             const d2 = (pS - ws) * (pS - ws) + (player.z - wz) * (player.z - wz);
-            if (d2 < 1200 * 1200) {
-                nearParks.push({ ws, wz, thv: c.thv, hw: pb.hw + 0.35, hd: pb.hd + 0.35, ca, sa, d2 });
+            if (d2 < 3000 * 3000) {
+                // Expand cutout +2.4 m into the solid 4.10 m perimeter retaining wall (`1.70 m` inside outer face)
+                nearParks.push({ ws, wz, thv: c.thv, hw: pb.hw + 2.4, hd: pb.hd + 2.4, ca, sa, d2 });
             }
         }
     }

@@ -89,10 +89,10 @@ export function planOverwalkCity(c) {
                 distC, ovalNorm, h0,
                 rivDist: minRivDist,
                 nearRiver,
-                tier: ovalNorm <= 0.55 ? 1 : (ovalNorm <= 0.78 ? 2 : 3),
-                district: nearRiver ? 'park' : 'residential',
-                zone: nearRiver ? 'overwalk_park' : 'overwalk_residential',
-                overwalkModuleId: nearRiver ? 'm10_park' : 'm2_residential',
+                tier: ovalNorm <= 0.42 ? 1 : (ovalNorm <= 0.68 ? 2 : 3),
+                district: 'residential',
+                zone: 'overwalk_residential',
+                overwalkModuleId: 'm2_residential',
                 padElevOff: 0,
                 plot: null,
                 reservedSlot: 0,
@@ -104,15 +104,15 @@ export function planOverwalkCity(c) {
         }
     }
 
-    // Helper: claim ONE pure `92 × 60 m` dry Tier L block for a landmark Sim 3 module
+    // Helper: claim ONE pure `92 × 60 m` Tier L block for a landmark Sim 3 module
     const claimSingleLandmark = (zone, moduleId, district, landmark, prefList) => {
         let pick = null;
         for (const [pi, pj] of prefList) {
             const b = blocks.get(`${pi},${pj}`);
-            if (b && !b.landmark && !b.nearRiver) { pick = b; break; }
+            if (b && !b.landmark) { pick = b; break; }
         }
         if (!pick) {
-            pick = list.filter(b => !b.landmark && !b.nearRiver).sort((a, b) => a.distC - b.distC)[0] || null;
+            pick = list.filter(b => !b.landmark).sort((a, b) => a.distC - b.distC)[0] || null;
         }
         if (!pick) return null;
         pick.zone = zone;
@@ -122,14 +122,18 @@ export function planOverwalkCity(c) {
         return pick;
     };
 
-    // 2. Seat the 4 Core Civic & Commercial Landmark Sim 3 Modules (`92 × 60 m` each!)
-    const hallBlk = claimSingleLandmark('city_hall',     'm8_city_hall',   'civic',      'city_hall',     [[0, 0], [-1, 0], [1, 0], [0, -1], [-1, -1]]);
-    const libBlk  = claimSingleLandmark('library',       'm7_library',     'civic',      'library',       [[-1, 0], [1, 0], [-2, 0], [0, 1], [-1, 1]]);
-    const mallBlk = claimSingleLandmark('shopping_mall', 'm5_mall',        'commercial', 'shopping_mall', [[0, -1], [-1, -1], [1, -1], [1, 0], [-2, -1]]);
-    const mktBlk  = claimSingleLandmark('supermarket',   'm9_supermarket', 'commercial', 'supermarket',   [[2, -1], [-2, -1], [2, 0], [-2, 0], [1, -1]]);
-    // Add 2 extra neighborhood Supermarkets (M9) in outer East & West quadrants!
-    claimSingleLandmark('supermarket', 'm9_supermarket', 'commercial', 'supermarket_east', [[5, 0], [4, 0], [4, -1], [3, 0]]);
-    claimSingleLandmark('supermarket', 'm9_supermarket', 'commercial', 'supermarket_west', [[-6, 0], [-5, 0], [-5, -1], [-4, 0]]);
+    // =========================================================================
+    // 2. ANCHOR LANDMARKS — CLEAN, MEMORABLE ORIENTATION ALONG MAIN BOULEVARD (`y = 0`)
+    //    - Civic Heart (South of Main Blvd, `j = 0`): City Hall `(0, 0)` + Central Library `(-1, 0)`
+    //    - Retail Spine (North of Main Blvd, `j = -1`): Flagship Mall `(0, -1)` + Central Market `(-1, -1)`
+    //    - West & East Boulevard Town Centers (`j = -1`): Neighborhood Supermarkets at `(-6, -1)` & `(+5, -1)`
+    // =========================================================================
+    const hallBlk  = claimSingleLandmark('city_hall',     'm8_city_hall',   'civic',      'city_hall',        [[0, 0], [-1, 0], [1, 0]]);
+    const libBlk   = claimSingleLandmark('library',       'm7_library',     'civic',      'library',          [[-1, 0], [1, 0], [-2, 0]]);
+    const mallBlk  = claimSingleLandmark('shopping_mall', 'm5_mall',        'commercial', 'shopping_mall',    [[0, -1], [-1, -1], [1, -1]]);
+    const mktBlk   = claimSingleLandmark('supermarket',   'm9_supermarket', 'commercial', 'supermarket',      [[-1, -1], [1, -1], [2, -1]]);
+    const mktEast  = claimSingleLandmark('supermarket',   'm9_supermarket', 'commercial', 'supermarket_east', [[5, -1], [5, 0], [4, -1], [4, 0]]);
+    const mktWest  = claimSingleLandmark('supermarket',   'm9_supermarket', 'commercial', 'supermarket_west', [[-6, -1], [-6, 0], [-5, -1], [-5, 0]]);
 
     // Sync `c.mkt` semi delivery dock point onto the Overwalk Supermarket's Level 1 receiving apron
     if (mktBlk && c.mkt) {
@@ -140,73 +144,120 @@ export function planOverwalkCity(c) {
         c.mkt.dockZ = dz;
     }
 
-    // 3. Pair Dedicated 4-Deck Parking Garages (M4) directly adjacent to City Hall, Library, Mall & Supermarket!
-    const anchors = [hallBlk, libBlk, mallBlk, mktBlk].filter(Boolean);
-    const garageUsed = new Set();
-    for (const anc of anchors) {
-        const ring = [
-            [anc.i + 1, anc.j], [anc.i - 1, anc.j],
-            [anc.i, anc.j + 1], [anc.i, anc.j - 1]
-        ];
-        for (const [gi, gj] of ring) {
+    // =========================================================================
+    // 3. DEDICATED 4-DECK PARKING GARAGES (`M4`) — STRICTLY PAIRED WITH CIVIC,
+    //    MALL & TOWN CENTER HUBS (NEVER RANDOMLY SCATTERED IN NEIGHBORHOODS!)
+    // =========================================================================
+    const claimGarage = (prefList) => {
+        for (const [gi, gj] of prefList) {
             const gb = blocks.get(`${gi},${gj}`);
-            if (gb && !gb.landmark && gb.overwalkModuleId === 'm2_residential' && !garageUsed.has(gb.key)) {
+            if (gb && !gb.landmark && gb.overwalkModuleId !== 'm4_garage') {
                 gb.zone = 'overwalk_garage';
                 gb.overwalkModuleId = 'm4_garage';
                 gb.district = 'commercial';
-                garageUsed.add(gb.key);
-                break;
+                return gb;
             }
         }
-    }
+        return null;
+    };
+    // Civic Garage (beside City Hall), Mall Garage (beside Mall), Downtown West/East Garages, & Town Center Garages
+    claimGarage([[1, 0], [-2, 0], [0, 1]]);
+    claimGarage([[1, -1], [2, -1], [0, -2]]);
+    claimGarage([[-2, -1], [-2, 0], [-3, -1]]);
+    if (mktEast) claimGarage([[mktEast.i - 1, mktEast.j], [mktEast.i + 1, mktEast.j], [mktEast.i, mktEast.j + 1]]);
+    if (mktWest) claimGarage([[mktWest.i + 1, mktWest.j], [mktWest.i - 1, mktWest.j], [mktWest.i, mktWest.j + 1]]);
 
-    // 4. Zone Remaining Tier L Blocks across our exact Sim 3 Modules (`M2, M3, M4, M6, M10`)
+    // =========================================================================
+    // 4. CLEAN, COHESIVE CONCENTRIC DISTRICTS (ZERO SALT-AND-PEPPER MIXING!)
+    //    - Downtown Skyscraper Core (`M6`): Unified central oval (`ovalNorm <= 0.36` & `|j| <= 3`)
+    //    - Mid-Rise Courtyard Apartment Belt (`M3`): Clean surrounding ring (`0.36 < ovalNorm <= 0.67`)
+    //    - Outer Residential Commons (`M2`): Peaceful outer crescent (`ovalNorm > 0.67`)
+    // =========================================================================
     for (let k = 0; k < list.length; k++) {
         const b = list[k];
-        if (b.landmark || b.overwalkModuleId === 'm4_garage' || b.overwalkModuleId === 'm10_park') continue;
+        if (b.landmark || b.overwalkModuleId === 'm4_garage') continue;
 
-        if (b.distC < 300 && Math.abs(b.j) <= 2 && b.h0 < 0.56) {
+        const downtownNorm = Math.hypot(b.bx / (rx * 0.30), b.by / (ry * 0.34));
+        const midriseNorm  = Math.hypot(b.bx / (rx * 0.65), b.by / (ry * 0.66));
+
+        if (downtownNorm <= 1.0) {
             b.zone = 'overwalk_skyscraper';
             b.overwalkModuleId = 'm6_skyscraper';
             b.district = 'downtown';
-        } else if (b.ovalNorm < 0.62) {
-            if (b.h0 < 0.10) {
-                b.zone = 'overwalk_park';
-                b.overwalkModuleId = 'm10_park';
-                b.district = 'park';
-            } else if (b.h0 < 0.18) {
-                b.zone = 'overwalk_garage';
-                b.overwalkModuleId = 'm4_garage';
-                b.district = 'commercial';
-            } else {
-                b.zone = 'overwalk_apartments';
-                b.overwalkModuleId = 'm3_apartments';
-                b.district = 'midrise';
-            }
+        } else if (midriseNorm <= 1.0) {
+            b.zone = 'overwalk_apartments';
+            b.overwalkModuleId = 'm3_apartments';
+            b.district = 'midrise';
         } else {
-            if (b.h0 < 0.09) {
-                b.zone = 'overwalk_park';
-                b.overwalkModuleId = 'm10_park';
-                b.district = 'park';
-            } else if (b.h0 < 0.24) {
-                b.zone = 'overwalk_apartments';
-                b.overwalkModuleId = 'm3_apartments';
-                b.district = 'midrise';
-            } else {
-                b.zone = 'overwalk_residential';
-                b.overwalkModuleId = 'm2_residential';
-                b.district = 'residential';
-            }
+            b.zone = 'overwalk_residential';
+            b.overwalkModuleId = 'm2_residential';
+            b.district = 'residential';
         }
     }
 
-    // 5. Record Sunken Sanctuary Park Basins (`83.8 × 51.8 m`) for ground cutout & `-1.80 m` walkability!
-    const parkBasins = [];
-    for (let k = 0; k < list.length; k++) {
-        if (list[k].overwalkModuleId === 'm10_park') {
-            parkBasins.push({ bx: list[k].bx, by: list[k].by, hw: 41.9, hd: 25.9 });
+    // =========================================================================
+    // 5. EVENLY DISTRIBUTED SANCTUARY RIVER PARKS (`M10`) ACROSS ALL DISTRICTS!
+    //    Strict minimum-spacing rule (`~270 m` apart -> ZERO touching/clumped parks,
+    //    ZERO park deserts — every block in every district is within 1–2 blocks of a park!):
+    //      Pass A: Periodic Signature River Oasis Parks along the buried river corridor
+    //      Pass B: Evenly spaced Neighborhood Sanctuary Parks across Downtown, Apartments & Residential
+    // =========================================================================
+    const chosenParks = [];
+    const canPlacePark = (b, minDistM = 255) => {
+        if (!b || b.landmark || b.overwalkModuleId === 'm4_garage' || b.overwalkModuleId === 'm10_park') {
+            return false;
+        }
+        // Keep the immediate Civic & Mall core frontage `(i ∈ [-1..1], j ∈ [-1..0])` crisp
+        if (Math.abs(b.i) <= 1 && (b.j === 0 || b.j === -1)) return false;
+        for (let p = 0; p < chosenParks.length; p++) {
+            const pk = chosenParks[p];
+            // Never allow two parks to touch orthogonally or diagonally, and enforce smooth physical spacing!
+            if (Math.abs(b.i - pk.i) <= 1 && Math.abs(b.j - pk.j) <= 1) return false;
+            if (Math.hypot(b.bx - pk.bx, b.by - pk.by) < minDistM) return false;
+        }
+        return true;
+    };
+    const assignPark = (b) => {
+        b.zone = 'overwalk_park';
+        b.overwalkModuleId = 'm10_park';
+        b.district = 'park';
+        chosenParks.push(b);
+    };
+
+    // Pass A: Signature River Sanctuary Parks surfacing cleanly every ~270 m along the buried river corridor!
+    const riverCandidates = list
+        .filter(b => b.nearRiver)
+        .sort((a, b) => (a.by - b.by) || (a.rivDist - b.rivDist));
+    for (let k = 0; k < riverCandidates.length; k++) {
+        if (canPlacePark(riverCandidates[k], 265)) {
+            assignPark(riverCandidates[k]);
         }
     }
+
+    // Pass B: Greedy max-coverage neighborhood park spread across ALL remaining districts
+    //         Uses a clean staggered lattice preference (`(i + j) % 3`) + deterministic tiebreak
+    //         so parks feel evenly spaced across Downtown, Mid-Rise Apartments & Residential Commons!
+    const parkCandidates = list
+        .filter(b => !b.landmark && b.overwalkModuleId !== 'm4_garage' && b.overwalkModuleId !== 'm10_park')
+        .sort((a, b) => {
+            // Prefer staggered 3x3 grid nodes first for natural even coverage, then deterministic hash
+            const aGrid = (((a.i % 3) + 3) % 3 === 1 && ((a.j % 3) + 3) % 3 === 1) ? 0 : 1;
+            const bGrid = (((b.i % 3) + 3) % 3 === 1 && ((b.j % 3) + 3) % 3 === 1) ? 0 : 1;
+            if (aGrid !== bGrid) return aGrid - bGrid;
+            return a.h0 - b.h0;
+        });
+
+    for (let k = 0; k < parkCandidates.length; k++) {
+        const cand = parkCandidates[k];
+        // Keep Downtown skyline tight (wider `320 m` spacing inside Downtown, `265 m` in Apartments/Residential)
+        const minSpace = cand.district === 'downtown' ? 320 : 265;
+        if (canPlacePark(cand, minSpace)) {
+            assignPark(cand);
+        }
+    }
+
+    // Record Sunken Sanctuary Park Basins (`83.8 × 51.8 m`) for GPU terrain cutout & `-1.80 m` walkability!
+    const parkBasins = chosenParks.map(b => ({ bx: b.bx, by: b.by, hw: 41.9, hd: 25.9 }));
 
     // 6. Corner-Aligned `+5.00 m` Pedestrian Sky-Bridges strictly between TWO real adjacent blocks!
     //    Aligned 1:1 with each block's `4.10 m` outer Overwalk Promenades (`x = ±43.95` & `z = ±27.95`)

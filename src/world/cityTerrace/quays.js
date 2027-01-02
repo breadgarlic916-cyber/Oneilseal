@@ -287,6 +287,55 @@ export function buildCityPerimeterWall(c, terraceR, baseH, pushBox) {
     if (!c.canalOutfalls) c.canalOutfalls = [];
     let perimOutfallAccum = 64;
 
+    // Helper for `overwalk_city`: seal any full OR partial river-crossing perimeter segment `[a0, a1]`
+    // with the overhead concrete culvert portal header, a full-depth watertight dark tunnel bulkhead,
+    // and a heavy industrial steel river intake grate extending all the way down to `-7.50 m` (deep
+    // below the riverbed) so you can NEVER see or swim under the Overwalk City canal!
+    const emitOverwalkCulvertSpan = (a0, a1) => {
+        const pA = ovalRimPoint(c, a0);
+        const pB = ovalRimPoint(c, a1);
+        const chord = Math.hypot(pB.s - pA.s, pB.z - pA.z);
+        if (chord < 0.20) return;
+        const segL = chord + 0.55;
+        const ms = (pA.s + pB.s) * 0.5;
+        const mz = (pA.z + pB.z) * 0.5;
+        const mHead = Math.atan2(pB.z - pA.z, pB.s - pA.s);
+        const pMid = ovalRimPoint(c, (a0 + a1) * 0.5);
+        const outS = pMid.outS;
+        const outZ = pMid.outZ;
+        const tS = Math.cos(mHead);
+        const tZ = Math.sin(mHead);
+
+        const headerBot = baseH - 2.60;
+        const grateBot = -7.50; // Deeply buried 2-4 m below the carved riverbed (-3.5..-5.5 m)
+        const grateH = headerBot - grateBot;
+
+        // 1. Concrete Culvert Portal Header Beam + Top Overlook Parapet & Coping Cap
+        pushBox(ms, mz, segL, 2.80, 3.60, headerBot, mHead, '#475569', true);
+        pushBox(ms, mz, segL, 0.96, 0.45, baseH + 0.12, mHead, '#cbd5e1', true);
+        pushBox(ms, mz, segL, 0.12, 0.52, baseH + 1.08, mHead, '#475569', false);
+
+        // 2. Full-Depth Solid Recessed Dark Culvert Bulkhead (`y = -7.50 .. headerBot`)
+        //    Completely blocks all sightlines under the city slab & riverbed (above AND below water!)
+        pushBox(ms - outS * 0.85, mz - outZ * 0.85, segL + 0.20, grateH, 1.40, grateBot, mHead, '#09111f', true);
+
+        // 3. Heavy Industrial Steel Culvert Intake Grate (`y = -7.50 .. headerBot`)
+        //    Tight `1.05 m` bar pitch (`0.83 m` clear < `0.90 m` player diameter) + horizontal cross-ties!
+        const barBaseS = ms + outS * 0.50;
+        const barBaseZ = mz + outZ * 0.50;
+        const nBars = Math.max(1, Math.round(chord / 1.05));
+        const pitch = chord / nBars;
+        for (let bi = 0; bi < nBars; bi++) {
+            const u = -chord * 0.5 + (bi + 0.5) * pitch;
+            pushBox(barBaseS + tS * u, barBaseZ + tZ * u, 0.22, grateH, 0.28, grateBot, mHead, '#475569', true);
+        }
+        const tieS = ms + outS * 0.72;
+        const tieZ = mz + outZ * 0.72;
+        for (let ty = grateBot + 1.90; ty < headerBot - 0.55; ty += 2.20) {
+            pushBox(tieS, tieZ, segL, 0.26, 0.20, ty, mHead, '#334155', true);
+        }
+    };
+
     for (let k = 0; k < nSegs; k++) {
         const ang0 = k * dAng;
         const ang1 = (k + 1) * dAng;
@@ -299,18 +348,8 @@ export function buildCityPerimeterWall(c, terraceR, baseH, pushBox) {
         const dm = rvAtAng(midAng);
         const d1 = rvAtAng(ang1);
         if (d0 < QUAY_WALL_DIST && dm < QUAY_WALL_DIST && d1 < QUAY_WALL_DIST) {
-            // In `overwalk_city`, span a massive Sub-Terrace River Culvert Portal header overhead
-            // so the valley river enters/exits cleanly UNDER the covered +8.0 m city road & Green Rim Collar!
             if (c.layoutStyle === 'overwalk_city') {
-                const pA = ovalRimPoint(c, ang0);
-                const pB = ovalRimPoint(c, ang1);
-                const segL = Math.hypot(pB.s - pA.s, pB.z - pA.z) + 0.5;
-                const ms = (pA.s + pB.s) * 0.5;
-                const mz = (pA.z + pB.z) * 0.5;
-                const mHead = Math.atan2(pB.z - pA.z, pB.s - pA.s);
-                pushBox(ms, mz, segL, 2.8, 3.6, baseH - 2.60, mHead, '#475569', true);
-                pushBox(ms, mz, segL, 1.05, 0.55, baseH + 0.08, mHead, '#cbd5e1', true);
-                pushBox(ms, mz, segL, 4.6, 0.40, baseH - 7.20, mHead, '#09111f', false);
+                emitOverwalkCulvertSpan(ang0, ang1);
             }
             continue;
         }
@@ -338,6 +377,9 @@ export function buildCityPerimeterWall(c, terraceR, baseH, pushBox) {
                 const m = (lo + hi) * 0.5;
                 if (rvAtAng(m) < QUAY_WALL_DIST) lo = m; else hi = m;
             }
+            if (c.layoutStyle === 'overwalk_city') {
+                emitOverwalkCulvertSpan(ang0, hi);
+            }
             aStart = Math.max(aStart, hi);
             portalCornerAng = hi;
         } else if (d0 >= QUAY_WALL_DIST && d1 < QUAY_WALL_DIST) {
@@ -345,6 +387,9 @@ export function buildCityPerimeterWall(c, terraceR, baseH, pushBox) {
             for (let it = 0; it < 7; it++) {
                 const m = (lo + hi) * 0.5;
                 if (rvAtAng(m) >= QUAY_WALL_DIST) lo = m; else hi = m;
+            }
+            if (c.layoutStyle === 'overwalk_city') {
+                emitOverwalkCulvertSpan(lo, ang1);
             }
             aEnd = Math.min(aEnd, lo);
             portalCornerAng = lo;

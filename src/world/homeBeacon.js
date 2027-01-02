@@ -168,6 +168,7 @@ export function initHomeBeaconUI() {
         hudBtn = document.createElement('button');
         hudBtn.id = 'btn-home-beacon';
         hudBtn.type = 'button';
+        hudBtn.tabIndex = -1;
         hudBtn.className = dom.btnBeacons.className;
         hudBtn.textContent = 'Home Beacon: OFF (K)';
         hudBtn.addEventListener('click', (e) => {

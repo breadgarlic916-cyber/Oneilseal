@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import { CONFIG, VALLEY_W, TIME_SPEEDS } from '../config.js';
+import { DEV_CONFIG } from '../devMode.js';
 import { world, player, uiState, timeState, weatherState, lightingState, shuttleRide, activeCylGroup } from '../state.js';
 import { wrapAngle, mulberry, riverS, forestD, terrainH, sstep } from '../math.js';
 import { DATUM } from './terrain.js';
@@ -24,10 +25,10 @@ const LAND_HEIGHT_SEGS = 512;
 /**
  * Shared GPU uniforms for clipping the cylinder land strip strictly inside:
  *  1. The solid foundation walls of a house the player is currently inside (`BASEMENT_CUT_UNIFORMS`)
- *  2. The 12 nearest Sunken Sanctuary Park interior basins in Overwalk Cities (`PARK_CUT_UNIFORMS`)
+ *  2. Up to 32 Sunken Sanctuary Park interior basins in Overwalk Cities (`PARK_CUT_UNIFORMS`)
  *     so coarse 128x512 cylinder terrain triangles NEVER protrude through sunken `-1.80 m` parks!
  */
-export const MAX_PARK_CUTS = 12;
+export const MAX_PARK_CUTS = 32;
 
 export const BASEMENT_CUT_UNIFORMS = {
     uBasementActive: { value: 0.0 },
@@ -1020,7 +1021,9 @@ export function updateDayNight(dt) {
     const clock = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
     dom.hudTime.textContent = clock;
 
-    const t1 = 'Clock ' + clock + ' \u2022 ' + TIME_SPEEDS[timeState.timeSpeedIdx] + 'x';
+    const t1 = DEV_CONFIG.allowTimeSkip
+        ? ('Clock ' + clock + ' \u2022 ' + TIME_SPEEDS[timeState.timeSpeedIdx] + 'x')
+        : ('Clock ' + clock);
     const nextIdx = timeState.timeTarget !== null && timeState.targetPhaseIdx !== null
         ? (timeState.targetPhaseIdx + 1) % MIRROR_PHASES.length
         : getNextPhaseIdx(tod);

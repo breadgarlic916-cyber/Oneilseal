@@ -29,16 +29,18 @@ let riverWaterTex = null;
 let riverWaterMat = null;
 let foamTex = null;
 let foamMat = null;
+let waterfallFoamMat = null;
 let spillwayWaterMat = null;
 let bankOpaqueMat = null;
 let bankFeatherMat = null;
 
 /**
- * Shared animated river water & downstream-aligned spillway whitewater materials.
+ * Shared animated river water & downstream-aligned spillway/waterfall whitewater materials.
+ * Exported so Overwalk Sanctuary Parks share the exact live-scrolling cylinder water system!
  */
-function getRiverWaterMaterials() {
-    if (riverWaterMat && foamMat && spillwayWaterMat) {
-        return { riverWaterMat, foamMat, spillwayWaterMat };
+export function getRiverWaterMaterials() {
+    if (riverWaterMat && foamMat && waterfallFoamMat && spillwayWaterMat) {
+        return { riverWaterMat, foamMat, waterfallFoamMat, spillwayWaterMat };
     }
 
     // 1. Flowing azure river surface texture (V axis = downstream along river)
@@ -98,6 +100,7 @@ function getRiverWaterMaterials() {
         side: THREE.DoubleSide,
         depthWrite: false
     });
+    riverWaterMat.userData.shared = true;
 
     spillwayWaterMat = new THREE.MeshStandardMaterial({
         map: riverWaterTex,
@@ -109,6 +112,7 @@ function getRiverWaterMaterials() {
         side: THREE.DoubleSide,
         depthWrite: false
     });
+    spillwayWaterMat.userData.shared = true;
 
     // 2. Downstream-aligned whitewater spillway foam texture (streaks run strictly along V/Y)
     const fc = document.createElement('canvas');
@@ -151,8 +155,20 @@ function getRiverWaterMaterials() {
         side: THREE.DoubleSide,
         depthWrite: false
     });
+    foamMat.userData.shared = true;
 
-    return { riverWaterMat, foamMat, spillwayWaterMat };
+    waterfallFoamMat = new THREE.MeshBasicMaterial({
+        map: foamTex,
+        color: 0xe0f2fe,
+        transparent: true,
+        opacity: 0.68,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false
+    });
+    waterfallFoamMat.userData.shared = true;
+
+    return { riverWaterMat, foamMat, waterfallFoamMat, spillwayWaterMat };
 }
 
 /**

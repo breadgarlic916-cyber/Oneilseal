@@ -15,7 +15,96 @@
  *    SE Kinetic Half-Court & Bleachers, NE Twin Bocce Terrace)
  */
 
+import * as THREE from 'three';
+import { getRiverWaterMaterials } from '../../../hydrology.js';
+
 const Y0 = -1.80; // True Sunken Level 0 Park Floor (`2.12 m` below Level 1 street curbwalk!)
+
+/**
+ * Add a horizontal animated flowing-water surface quad directly into the active zone group
+ * with UVs oriented strictly along `flowDir` (`'+x'`, `'-x'`, `'+z'`, `'-z'`) so the shared
+ * `riverWaterTex` scrolls smoothly in the exact real current direction!
+ */
+function addFlowingWaterSurface(H, zGrp, cx, y, cz, w, d, flowDir, mat, vRepeatScale = 12.0, recordDistShell = true) {
+    const x0 = cx - w * 0.5, x1 = cx + w * 0.5;
+    const z0 = cz - d * 0.5, z1 = cz + d * 0.5;
+    const pos = new Float32Array([
+        x0, y, z0,  x1, y, z0,  x1, y, z1,
+        x0, y, z0,  x1, y, z1,  x0, y, z1
+    ]);
+    const norm = new Float32Array([
+        0, 1, 0,  0, 1, 0,  0, 1, 0,
+        0, 1, 0,  0, 1, 0,  0, 1, 0
+    ]);
+    let u00, v00, u10, v10, u11, v11, u01, v01;
+    if (flowDir === '+x') {
+        const vr = w / vRepeatScale;
+        u00 = 0; v00 = 0;  u10 = 0; v10 = vr;  u11 = 1; v11 = vr;  u01 = 1; v01 = 0;
+    } else if (flowDir === '-x') {
+        const vr = w / vRepeatScale;
+        u00 = 1; v00 = vr; u10 = 1; v10 = 0;   u11 = 0; v11 = 0;   u01 = 0; v01 = vr;
+    } else if (flowDir === '+z') {
+        const vr = d / vRepeatScale;
+        u00 = 0; v00 = 0;  u10 = 1; v10 = 0;   u11 = 1; v11 = vr;  u01 = 0; v01 = vr;
+    } else {
+        const vr = d / vRepeatScale;
+        u00 = 1; v00 = vr; u10 = 0; v10 = vr;  u11 = 0; v11 = 0;   u01 = 1; v01 = 0;
+    }
+    const uv = new Float32Array([
+        u00, v00,  u10, v10,  u11, v11,
+        u00, v00,  u11, v11,  u01, v01
+    ]);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 2;
+    zGrp.add(mesh);
+    H.disposables.push(geo);
+
+    // Record a clean river-blue exterior shell primitive so distant (> 48 m) `ext` parks match!
+    if (recordDistShell && H.primitives) {
+        H.primitives.push({
+            kind: 'box', cx, y0: y - 0.04, cz, w, h: 0.04, d,
+            color: '#206cb8', isGlass: false, isEmissive: false, zone: 'park_sanctuary'
+        });
+    }
+}
+
+/**
+ * Add a vertical animated cascading waterfall sheet scrolling strictly downward (`-Y`)!
+ */
+function addCascadingWaterfallSheet(H, zGrp, cx, yBot, yTop, cz, w, faceDirZ, mat, vRepeatScale = 4.5) {
+    const x0 = cx - w * 0.5, x1 = cx + w * 0.5;
+    const vr = (yTop - yBot) / vRepeatScale;
+    const nz = faceDirZ >= 0 ? 1 : -1;
+    const pos = new Float32Array([
+        x0, yTop, cz,  x1, yTop, cz,  x1, yBot, cz,
+        x0, yTop, cz,  x1, yBot, cz,  x0, yBot, cz
+    ]);
+    const norm = new Float32Array([
+        0, 0, nz,  0, 0, nz,  0, 0, nz,
+        0, 0, nz,  0, 0, nz,  0, 0, nz
+    ]);
+    // v = 0 at crest (yTop) -> v = vr at plunge pool (yBot) so negative offset.y scrolls DOWNWARD!
+    const uv = new Float32Array([
+        0, 0,  1, 0,  1, vr,
+        0, 0,  1, vr, 0, vr
+    ]);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 3;
+    zGrp.add(mesh);
+    H.disposables.push(geo);
+}
 
 function addBlossomOrShadeTree(H, x, y0, z, isBlossom = false) {
     H.addBox(x, y0, z, 1.80, 0.42, 1.80, '#5c4028', true);
@@ -41,40 +130,46 @@ function addParkBench(H, cx, y0, cz, alongX = true, backDir = 1) {
 }
 
 export function buildParkSanctuaryGround(H) {
-    H.withZone('park_sanctuary', () => {
+    const { riverWaterMat, spillwayWaterMat, waterfallFoamMat } = getRiverWaterMaterials();
+
+    H.withZone('park_sanctuary', (zSanc) => {
         // =========================================================================
-        // 1. DEEP SUB-ROAD FLOWING RIVER CANAL & CENTRAL MOAT (`y_water = -2.26 m`)
-        //    6 strictly disjoint rectangles wrapping the Central Sanctuary Island (`-9.6..+9.6, -5.2..+5.2`)
+        // 1. DEEP SUB-ROAD FLOWING RIVER CANAL & CENTRAL MOAT (`y_water = -2.24 m`)
+        //    Solid dark river-slate cobble bed (`-3.10..-2.50`) beneath REAL translucent
+        //    animated flowing river water (`riverWaterMat`) streaming West -> East around the island!
         // =========================================================================
-        const waterRects = [
-            [-29.00,  0.00, 34.00,  6.40], // West Canal (`-46.00..-12.00, -3.20..+3.20`, flush to West culvert backing!)
+        const bedRects = [
+            [-29.00,  0.00, 34.00,  6.40], // West Canal (`-46.00..-12.00, -3.20..+3.20`)
             [-10.80,  0.00,  2.40, 15.20], // West Moat Arm
             [  0.00, -6.40, 19.20,  2.40], // North Moat Arm
             [  0.00,  6.40, 19.20,  2.40], // South Moat Arm
             [ 10.80,  0.00,  2.40, 15.20], // East Moat Arm
-            [ 29.00,  0.00, 34.00,  6.40]  // East Canal (`+12.00..+46.00, -3.20..+3.20`, flush to East culvert backing!)
+            [ 29.00,  0.00, 34.00,  6.40]  // East Canal (`+12.00..+46.00, -3.20..+3.20`)
         ];
-        for (const [wx, wz, ww, wd] of waterRects) {
-            H.addBox(wx, -3.10, wz, ww, 0.60, wd, '#0f172a', true);
-            H.addBox(wx, -2.50, wz, ww, 0.24, wd, '#0284c7', false, {
-                rough: 0.12, metal: 0.18, emissive: '#0369a1', emissiveIntensity: 0.58
-            });
+        for (const [wx, wz, ww, wd] of bedRects) {
+            H.addBox(wx, -3.10, wz, ww, 0.60, wd, '#162433', true);
         }
-        // Subtle glowing water current shimmer streaks (`+18 mm` above `-2.26 m` water surface)
-        for (const [fx, fz] of [
-            [-36, -1.1], [-29, 1.0], [-18, -0.8], [-15, 1.2],
-            [15, -1.0], [20, 1.1], [31, -0.7], [37, 0.9],
-            [-4, -6.4], [5, -6.4], [-5, 6.4], [4, 6.4]
-        ]) {
-            H.addBox(fx, -2.242, fz, 4.2, 0.015, 0.18, '#7dd3fc', false, { emissive: '#38bdf8', emissiveIntensity: 1.25 });
-        }
+
+        // Animated translucent flowing water surfaces strictly oriented along real current directions!
+        const WATER_Y = -2.24;
+        addFlowingWaterSurface(H, zSanc, -29.00, WATER_Y,  0.00, 34.00,  6.40, '+x', riverWaterMat, 14.0);
+        addFlowingWaterSurface(H, zSanc,  29.00, WATER_Y,  0.00, 34.00,  6.40, '+x', riverWaterMat, 14.0);
+        addFlowingWaterSurface(H, zSanc,   0.00, WATER_Y, -6.40, 19.20,  2.40, '+x', riverWaterMat, 12.0);
+        addFlowingWaterSurface(H, zSanc,   0.00, WATER_Y,  6.40, 19.20,  2.40, '+x', riverWaterMat, 12.0);
+        // West moat splits outward from West Canal (`z=0`) North (`-z`) and South (`+z`) around the island
+        addFlowingWaterSurface(H, zSanc, -10.80, WATER_Y, -3.80,  2.40,  7.60, '-z', riverWaterMat, 12.0);
+        addFlowingWaterSurface(H, zSanc, -10.80, WATER_Y,  3.80,  2.40,  7.60, '+z', riverWaterMat, 12.0);
+        // East moat converges back inward from North & South into East Canal (`z=0`)
+        addFlowingWaterSurface(H, zSanc,  10.80, WATER_Y, -3.80,  2.40,  7.60, '+z', riverWaterMat, 12.0);
+        addFlowingWaterSurface(H, zSanc,  10.80, WATER_Y,  3.80,  2.40,  7.60, '-z', riverWaterMat, 12.0);
+
         // Floating green lily pads & warm glowing zen water lanterns in the canals
         for (const [lx, lz] of [
             [-34, 1.4], [-32, -1.5], [-19, 1.6], [-17, -1.4],
             [17, 1.5], [19, -1.4], [33, 1.4], [35, -1.5],
             [-10.8, -3.0], [-10.8, 3.0], [10.8, -3.0], [10.8, 3.0]
         ]) {
-            H.addCyl(lx, -2.25, lz, 0.34, 0.03, '#22c55e', false, {}, 10);
+            H.addCyl(lx, -2.23, lz, 0.34, 0.03, '#22c55e', false, {}, 10);
         }
         for (const [zx, zz] of [[-16.0, 0.0], [16.0, 0.0], [-34.5, 0.0], [34.5, 0.0]]) {
             H.addCyl(zx, -2.50, zz, 0.24, 1.15, '#475569', true, {}, 8);
@@ -150,10 +245,13 @@ export function buildParkSanctuaryGround(H) {
             // East Wing (`+12.00..+41.90`): Cedar Boardwalk (`3.20..5.80`) + Stone Promenade (`5.80..16.80`)
             H.addBox( 26.95, -2.04, sz *  4.50, 29.90, 0.24,  2.60, '#b48a60', true);
             H.addBox( 26.95, -2.04, sz * 11.30, 29.90, 0.24, 11.00, '#dfd8ca', true);
-            // Canal quay foundation skirts below boardwalks down to riverbed (`-2.50..-2.04`, seals water edge cleanly!)
+            // Complete 360° canal & moat quay foundation skirts below boardwalks/promenades down to riverbed (`-2.50..-2.04`)
+            // Strictly disjoint corners (`0` overlaps, `0` gaps under the boardwalk or stone promenade!)
             H.addBox(-26.95, -2.50, sz *  3.35, 29.90, 0.46,  0.30, '#475569', true);
             H.addBox( 26.95, -2.50, sz *  3.35, 29.90, 0.46,  0.30, '#475569', true);
-            H.addBox(  0.00, -2.50, sz *  7.75, 24.00, 0.46,  0.30, '#475569', true);
+            H.addBox(  0.00, -2.50, sz *  7.75, 24.60, 0.46,  0.30, '#475569', true);
+            H.addBox(-12.15, -2.50, sz *  5.55,  0.30, 0.46,  4.10, '#475569', true);
+            H.addBox( 12.15, -2.50, sz *  5.55,  0.30, 0.46,  4.10, '#475569', true);
 
             // Warm waterfront bollard lamps along the Cedar Boardwalks
             for (const lx of [-38.0, -30.5, -16.5, 16.5, 30.5, 38.0]) {
@@ -161,16 +259,20 @@ export function buildParkSanctuaryGround(H) {
                 H.addBox(lx, Y0 + 1.05, sz * 3.55, 0.22, 0.22, 0.22, '#fde68a', false, { emissive: '#fbbf24', emissiveIntensity: 1.5 });
             }
 
-            // Twin 3.04 m Cascading Illuminated Terrace Waterfalls (`x = -30.50` & `+25.60`)
+            // Twin 3.04 m Cascading Animated Terrace Waterfalls (`x = -30.50` & `+25.60`)
             // East basin spans `x = +24.00..+27.20`, leaving a full `3.00 m` unobstructed landing (`+27.20..+30.20`) before Flight 2!
             for (const wx of [-30.50, 25.60]) {
-                H.addBox(wx, Y0 + 0.36, sz * 16.73, 2.60, 3.04, 0.14, '#38bdf8', true, {
-                    emissive: '#0284c7', emissiveIntensity: 1.05, rough: 0.10, metal: 0.15
-                });
+                const faceDirZ = -sz; // South wall (`sz=+1`) faces North (`-Z`), North wall (`sz=-1`) faces South (`+Z`)
+                // Stone waterfall plunge basin + dark slate basin floor
                 H.addBox(wx, Y0,        sz * 15.95, 3.20, 0.36, 1.70, '#475569', true);
-                H.addBox(wx, Y0 + 0.36, sz * 15.95, 2.60, 0.04, 1.20, '#0ea5e9', false, {
-                    emissive: '#38bdf8', emissiveIntensity: 1.15
-                });
+                H.addBox(wx, Y0 + 0.36, sz * 15.95, 2.60, 0.02, 1.20, '#162433', false);
+                // Solid thin backing wall collider behind waterfall (`0.08 m` inset at `±16.76`) + live scrolling water & foam sheets!
+                H.addBox(wx, Y0 + 0.36, sz * 16.76, 2.60, 3.04, 0.08, '#1e3a5f', true);
+                addCascadingWaterfallSheet(H, zSanc, wx, Y0 + 0.38, Y0 + 3.40, sz * 16.69, 2.56, faceDirZ, spillwayWaterMat, 4.5);
+                addCascadingWaterfallSheet(H, zSanc, wx, Y0 + 0.38, Y0 + 3.40, sz * 16.65, 2.48, faceDirZ, waterfallFoamMat, 3.0);
+                // Animated shimmering plunge pool surface + whitewater splash foam
+                addFlowingWaterSurface(H, zSanc, wx, Y0 + 0.39, sz * 15.95, 2.58, 1.18, faceDirZ > 0 ? '+z' : '-z', spillwayWaterMat, 4.0, false);
+                addFlowingWaterSurface(H, zSanc, wx, Y0 + 0.405, sz * 16.22, 2.40, 0.56, faceDirZ > 0 ? '+z' : '-z', waterfallFoamMat, 2.5, false);
             }
         }
 
@@ -179,7 +281,8 @@ export function buildParkSanctuaryGround(H) {
         // =========================================================================
         // (A) SOUTH-WEST: CHERRY-BLOSSOM & KOI LOTUS REFLECTION GARDEN
         H.addBox(-21.50, Y0,        13.00, 10.60, 0.34, 2.80, '#e2e8f0', true);
-        H.addBox(-21.50, Y0 + 0.34, 13.00,  9.80, 0.04, 2.10, '#0ea5e9', false, { emissive: '#0284c7', emissiveIntensity: 0.65 });
+        H.addBox(-21.50, Y0 + 0.34, 13.00,  9.80, 0.02, 2.10, '#162433', false);
+        addFlowingWaterSurface(H, zSanc, -21.50, Y0 + 0.37, 13.00, 9.76, 2.06, '+x', riverWaterMat, 10.0, false);
         for (const [lx, lz] of [[-24.8, 12.8], [-22.6, 13.3], [-20.0, 12.7], [-18.0, 13.2]]) {
             H.addCyl(lx, Y0 + 0.38, lz, 0.28, 0.03, '#22c55e', false, {}, 10);
         }

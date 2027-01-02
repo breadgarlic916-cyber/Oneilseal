@@ -32,6 +32,8 @@ import {
 import { toggleBeaconMode } from '../logistics/dispatch.js';
 import { initHomeBeaconUI, toggleHomeBeacon } from '../world/homeBeacon.js';
 import { initEquipmentUI, toggleEquipmentUI } from '../player/equipmentUI.js';
+import { toggleModuleExplore } from '../world/architecture/moduleExplorer.js';
+import { openModuleEditorUI } from '../world/architecture/moduleEditorUI.js';
 import { interactInterior, unloadActiveInterior, toggleAutoInteriors } from '../world/interiors.js';
 import { initCursorMode, toggleCursorMode, exitCursorMode, closeDevicePanel } from './cursorMode.js';
 import { holodeck } from '../world/holodeck/holodeckState.js';
@@ -100,6 +102,14 @@ export function setupEvents() {
 
     window.addEventListener('keydown', (e) => {
         initWeatherAudio();
+
+        // Prevent Spacebar (jump/brake) from EVER re-activating a previously clicked HUD button!
+        const activeEl = document.activeElement;
+        const isTypingField = activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT');
+        if (e.code === 'Space' && !isTypingField) {
+            e.preventDefault();
+            if (activeEl && activeEl.tagName === 'BUTTON') activeEl.blur();
+        }
 
         // [Tab] switches cleanly between Camera Control and Free Mouse Control without pause overlay
         if (e.code === 'Tab') {
@@ -331,6 +341,28 @@ export function setupEvents() {
         }
     });
 
+    // Immediately release focus from any clicked HUD/UI button so Spacebar or Enter NEVER re-triggers it
+    document.addEventListener('click', (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest('button') : null;
+        if (btn) queueMicrotask(() => btn.blur());
+    }, true);
+
+    // Top-Right Collapsible Menu: open via top-right button, close via bottom button (left-click)
+    if (dom.btnHudMenuOpen && dom.btnHudMenuClose && dom.hudQuickActions) {
+        dom.btnHudMenuOpen.addEventListener('click', (e) => {
+            if (e.button !== 0) return;
+            dom.hudQuickActions.classList.remove('hidden');
+            dom.hudQuickActions.classList.add('flex');
+            dom.btnHudMenuOpen.classList.add('hidden');
+        });
+        dom.btnHudMenuClose.addEventListener('click', (e) => {
+            if (e.button !== 0) return;
+            dom.hudQuickActions.classList.add('hidden');
+            dom.hudQuickActions.classList.remove('flex');
+            dom.btnHudMenuOpen.classList.remove('hidden');
+        });
+    }
+
     dom.btnEnter.addEventListener('click', () => {
         initWeatherAudio();
         if (uiState.activeDeviceUI) closeDevicePanel(true);
@@ -364,6 +396,18 @@ export function setupEvents() {
         gotoNearestDC(toggleViewMode);
     });
     dom.btnBeacons.addEventListener('click', toggleBeaconMode);
+    if (dom.btnModuleExplore) {
+        dom.btnModuleExplore.addEventListener('click', (e) => {
+            if (e.button !== 0) return;
+            toggleModuleExplore();
+        });
+    }
+    if (dom.btnEditModule) {
+        dom.btnEditModule.addEventListener('click', (e) => {
+            if (e.button !== 0) return;
+            openModuleEditorUI();
+        });
+    }
 
     document.querySelectorAll('.touch-btn[data-key]').forEach(btn => {
         const code = btn.getAttribute('data-key');

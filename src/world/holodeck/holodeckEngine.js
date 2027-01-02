@@ -135,7 +135,7 @@ function updateDynamicLightPool(px, py, pz) {
 function setDefaultHabitatHUDVisible(visible) {
     if (typeof document === 'undefined') return;
     if (!visible) {
-        const topRightBar = dom.btnBeacons ? dom.btnBeacons.parentElement : null;
+        const topRightBar = document.getElementById('hud-top-right') || (dom.btnBeacons ? dom.btnBeacons.parentElement : null);
         const targets = [
             document.getElementById('hud-top-left'),
             topRightBar,

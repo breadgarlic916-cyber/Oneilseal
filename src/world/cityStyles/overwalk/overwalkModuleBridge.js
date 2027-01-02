@@ -16,7 +16,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../../../config.js';
 import { player, bike } from '../../../state.js';
 import { wrapAngle, groundAt } from '../../../math.js';
-import { buildTierLResidentialBlockStage } from '../../holodeck/courses/overwalkBlocks/tierLResidentialBlock.js';
+import { buildTierLResidentialBlockStage, RESIDENTIAL_BLOCK_LOTS } from '../../holodeck/courses/overwalkBlocks/tierLResidentialBlock.js';
 import { buildTierLApartmentBlockStage } from '../../holodeck/courses/overwalkBlocks/tierLApartmentBlock.js';
 import { buildTierLParkingGarageBlockStage } from '../../holodeck/courses/overwalkBlocks/tierLParkingGarageBlock.js';
 import { buildTierLMallBlockStage } from '../../holodeck/courses/overwalkBlocks/tierLMallBlock.js';
@@ -33,6 +33,7 @@ import { openSensoryPodUI } from '../../holodeck/holodeckEngine.js';
 import { openHoverbikeWorkshopUI } from '../../interiors/mallShops/hoverbikeWorkshop.js';
 import { openDevicePanel } from '../../../ui/cursorMode.js';
 import { ACTIVE_IMPLEMENTATION_PLAN } from '../../interiors/libraryPlanWing.js';
+import { openHouseMailboxEditorUI } from '../../architecture/moduleEditorUI.js';
 
 export const OVERWALK_MODULE_BUILDERS = Object.freeze({
     m2_residential: { build: buildTierLResidentialBlockStage, h: 12.6, col: '#e5ded0', roofCol: '#64748b', label: 'Overwalk Residential Commons (M2)' },
@@ -65,10 +66,13 @@ const SHELL_TEMPLATE_CACHE = new Map();
 function shouldKeepForExteriorShell(p, moduleId) {
     // Skip street roads/curbs outside the `92 × 60 m` block + exterior stair envelope
     if (Math.abs(p.cx) > 48.6 || Math.abs(p.cz) > 30.6) return false;
-    // Skip hidden Level 1 indoor parking/freight interiors & interior-only house rooms (outer shells stay!)
-    if (p.zone === 'garage' || p.zone === 'apt_garage' || p.zone === 'mall_freight' ||
-        p.zone === 'tower_dock' || p.zone === 'civic_dock' || p.zone === 'market_receiving' ||
-        p.zone === 'house_interior' || p.zone === 'house_interiors') {
+    // Skip hidden Level 1 indoor parking/freight/basement interiors & interior-only house rooms (outer shells stay!)
+    if (p.zone === 'garage_interior' || p.zone === 'freight_hub' || p.zone === 'service_basement' ||
+        p.zone === 'civic_basement' || p.zone === 'market_receiving' ||
+        p.zone === 'garage' || p.zone === 'apt_garage' || p.zone === 'mall_freight' ||
+        p.zone === 'tower_dock' || p.zone === 'civic_dock' ||
+        p.zone === 'house_interior' || p.zone === 'house_interiors' ||
+        (p.zone && (p.zone.endsWith('_f1_interior') || p.zone.endsWith('_f2_interior')))) {
         return false;
     }
     // Always keep the complete M6 Skyscraper architectural tower shaft, sky-garden setback, crown & spire!
@@ -190,9 +194,11 @@ function makeModuleInteractable(bldg, grp, { ux, y0, uz, label, prompt, radius =
     const item = {
         label,
         prompt,
+        lx: ux,
+        lz: uz,
         worldS,
         worldZ,
-        y0: (bldg.baseH || 0) + y0,
+        y0,
         radius,
         maxClickDist: 8.5,
         hitMesh,
@@ -330,6 +336,17 @@ export function buildOverwalkModuleInterior(bldg) {
             radius: 4.6, hitSize: [4.6, 2.2, 4.6],
             onInteract: () => openHoverbikeWorkshopUI('kestrel_courier')
         });
+    } else if (moduleId === 'm2_residential') {
+        for (let i = 0; i < RESIDENTIAL_BLOCK_LOTS.length; i++) {
+            const lot = RESIDENTIAL_BLOCK_LOTS[i];
+            addInt({
+                ux: lot.offsetX + 3.35, y0: 5.00, uz: lot.sZ * 9.15,
+                label: `${lot.lotCode} Mailbox • House Module`,
+                prompt: `[E] / [Tab]+Click: Edit House Module (${lot.lotCode})`,
+                radius: 3.2, hitSize: [1.1, 1.8, 1.1],
+                onInteract: () => openHouseMailboxEditorUI(bldg, lot.houseKey)
+            });
+        }
     }
 
     // 4. Revamped Open-City Zone Visibility:
@@ -338,8 +355,8 @@ export function buildOverwalkModuleInterior(bldg) {
     //    far above them, and only cull upper floors when genuinely enclosed deep under a solid
     //    Level 1 transfer ceiling (`ly < 4.20 && |lx| <= 41.0 && |lz| <= 25.0`).
     const UNDERGROUND_ZONES = new Set([
-        'garage', 'apt_garage', 'mall_freight', 'service_basement',
-        'tower_dock', 'civic_dock', 'market_receiving'
+        'garage_interior', 'freight_hub', 'service_basement',
+        'civic_basement', 'market_receiving'
     ]);
     const hasEnclosedBasement = moduleId !== 'm10_park' && moduleId !== 'm4_garage';
     const updaters = [];
@@ -387,11 +404,52 @@ export function buildOverwalkModuleInterior(bldg) {
         }
     ];
 
+    // Convert modular swinging doors (`stage.doors`, e.g. Overwalk house bedroom modules!)
+    // into live interactive `[E]` swinging doors with dynamic open/closed world-space `colBox`!
+    const doors = [];
+    const rawDoors = stage.doors || [];
+    for (let i = 0; i < rawDoors.length; i++) {
+        const sd = rawDoors[i];
+        const ws = bldg.originS + sd.lx * rc - sd.lz * rs;
+        const wz = bldg.originZ + sd.lx * rs + sd.lz * rc;
+        const colBox = [
+            ws, wz,
+            (sd.alongX ? sd.width : (sd.wallThick || 0.14) + 0.06) * 0.5,
+            (sd.alongX ? (sd.wallThick || 0.14) + 0.06 : sd.width) * 0.5,
+            baseH + sd.y0,
+            baseH + sd.y0 + sd.height,
+            rc, rs
+        ];
+        doors.push({
+            lx: sd.lx,
+            lz: sd.lz,
+            y0: sd.y0,
+            width: sd.width,
+            height: sd.height,
+            alongX: sd.alongX,
+            label: sd.label || 'Door',
+            open: false,
+            anim: 0,
+            pivot: sd.pivot,
+            swingSign: sd.swingSign || 1,
+            isOverhead: Boolean(sd.isOverhead),
+            overheadBaseY: sd.overheadBaseY != null ? sd.overheadBaseY : sd.y0,
+            overheadTravel: sd.overheadTravel != null ? sd.overheadTravel : Math.max(0.5, sd.height - 0.24),
+            isSliding: false,
+            isExterior: Boolean(sd.isExterior),
+            accessTag: null,
+            slotId: sd.slotId || null,
+            moduleId: sd.moduleId || null,
+            colBox
+        });
+    }
+
     return {
         compiled: {
             grp,
             boxes: new Float32Array(boxList),
-            doors: [],
+            doors,
+            moduleVolumes: stage.moduleVolumes || [],
             shutters: [],
             lumastats: [],
             zoneLightMats: {},
